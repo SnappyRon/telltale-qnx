@@ -4,6 +4,8 @@ A digital car instrument cluster whose safety core runs on **QNX 8.0**. Isolated
 
 Status: work in progress for the QNX Global Hackathon 2026 (Automotive & Mobility).
 
+**Working now:** the QNX safety core ([qnx_core/](qnx_core/README.md)): isolated sensor processes, a supervisor that restarts a crashed sensor in under 10 ms, a hub resource manager at `/dev/vehicle`, signed telemetry that blocks forged packets, and a live JSON stream on TCP 9090. Next: the SwiftUI cockpit and the AI co-pilot.
+
 - QNX version: 8.0 (SDP 8.0, QNX Everywhere)
 - Target: QEMU aarch64le on Apple Silicon
 - Toolchain: qcc / gcc from SDP 8.0, run in Docker
