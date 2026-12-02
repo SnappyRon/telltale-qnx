@@ -123,7 +123,7 @@ static int render_json(char *buf, size_t size)
         g.tamper_count, g.replay_count, g.thermal_warning ? "true" : "false");
     for (int i = 0; i < SENSOR_COUNT && n < (int)size; i++) {
         const struct sensor_state *s = &g.s[i];
-        long age = s->last_rx_us ? (long)((now - s->last_rx_us) / 1000) : -1;
+        long age = !s->last_rx_us ? -1 : now > s->last_rx_us ? (long)((now - s->last_rx_us) / 1000) : 0;
         n += snprintf(buf + n, size - n,
             "%s{\"name\":\"%s\",\"state\":\"%s\",\"pid\":%d,\"priority\":%d,\"age_ms\":%ld,"
             "\"latency_us\":%llu,\"worst_latency_us\":%llu,\"reports\":%u,\"restarts\":%u,\"last_recovery_us\":%llu}",
@@ -165,7 +165,7 @@ static void handle_report(message_context_t *ctp)
     hub_reply_t rep = { 0 };
     uint64_t now = cockpit_now_us();
 
-    if (ctp->info.msglen < sizeof *r || r->sensor_id >= SENSOR_COUNT) {
+    if ((size_t)ctp->info.msglen < sizeof *r || r->sensor_id >= SENSOR_COUNT) {
         rep.status = EINVAL;
         MsgReply(ctp->rcvid, EOK, &rep, sizeof rep);
         return;
@@ -250,7 +250,7 @@ static void handle_supervisor(message_context_t *ctp)
 {
     const sup_event_t *e = (const sup_event_t *)ctp->msg;
     MsgReply(ctp->rcvid, EOK, NULL, 0);
-    if (ctp->info.msglen < sizeof *e) return;
+    if ((size_t)ctp->info.msglen < sizeof *e) return;
 
     if (e->event == SUP_HUB_STARTED) {
         event("hub", "HUB_RESTARTED", "previous hub pid %d died, back in %.3f ms",
@@ -293,11 +293,14 @@ static void *watchdog_thread(void *arg)
     cockpit_set_fifo(WATCHDOG_PRIO);
     for (;;) {
         usleep(SENSOR_PERIOD_MS * 1000 / 2);
-        uint64_t now = cockpit_now_us();
         for (int i = 0; i < SENSOR_COUNT; i++) {
             pthread_mutex_lock(&g.lock);
+            /* Read the clock while holding the lock: on SMP the dispatch thread
+             * can store a newer last_rx_us on the other core between an earlier
+             * clock read and this check, and now - last_rx_us would wrap around. */
+            uint64_t now = cockpit_now_us();
             struct sensor_state *s = &g.s[i];
-            uint64_t age_ms = s->last_rx_us ? (now - s->last_rx_us) / 1000 : 0;
+            uint64_t age_ms = (s->last_rx_us && now > s->last_rx_us) ? (now - s->last_rx_us) / 1000 : 0;
             int went_stale = 0, kill_pid = 0;
             if (s->state == ST_OK && age_ms > SENSOR_STALE_MS) { s->state = ST_STALE; went_stale = 1; }
             if (s->state == ST_STALE && age_ms > SENSOR_HUNG_MS && !s->watchdog_killed && s->pid > 0) {
