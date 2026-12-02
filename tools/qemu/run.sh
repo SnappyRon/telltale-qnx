@@ -12,6 +12,14 @@ cd "$QNX_TARGET_DIR"
 
 [[ -f output/ifs.bin && -f output/disk-qemu.vmdk ]] || { echo "No image yet. Run tools/qemu/build-image.sh"; exit 1; }
 
+if pid=$(pgrep -f "qemu-system-aarch64.*$QNX_TARGET_DIR/output\|qemu-system-aarch64.*output/ifs.bin" | head -1) && [[ -n "$pid" ]]; then
+  echo "QNX is already running (QEMU pid $pid). Nothing to do."
+  echo "  Log in:       tools/qemu/ssh.sh"
+  echo "  Deploy code:  tools/qemu/deploy-core.sh"
+  echo "  To restart it, quit the running one first (Ctrl-A then X in its terminal, or: kill $pid)."
+  exit 0
+fi
+
 # Ports bind to 127.0.0.1 only, so the VM is not reachable from your network.
 exec qemu-system-aarch64 \
   -machine virt -cpu cortex-a57 -smp 2 -accel tcg -m 1G \
