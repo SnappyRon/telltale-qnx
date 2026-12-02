@@ -12,7 +12,7 @@ cd "$QNX_TARGET_DIR"
 
 [[ -f output/ifs.bin && -f output/disk-qemu.vmdk ]] || { echo "No image yet. Run tools/qemu/build-image.sh"; exit 1; }
 
-if pid=$(pgrep -f "qemu-system-aarch64.*$QNX_TARGET_DIR/output\|qemu-system-aarch64.*output/ifs.bin" | head -1) && [[ -n "$pid" ]]; then
+if pid=$(pgrep -f "qemu-system-aarch64 .*-kernel output/ifs.bin" | head -1) && [[ -n "$pid" ]]; then
   echo "QNX is already running (QEMU pid $pid). Nothing to do."
   echo "  Log in:       tools/qemu/ssh.sh"
   echo "  Deploy code:  tools/qemu/deploy-core.sh"
