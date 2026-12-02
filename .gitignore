@@ -1,0 +1,10 @@
+.DS_Store
+*.o
+build/
+output/
+*.bin
+.env
+__pycache__/
+.venv/
+DerivedData/
+xcuserdata/

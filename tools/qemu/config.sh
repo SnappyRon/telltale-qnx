@@ -1,0 +1,14 @@
+# Shared settings for the QNX 8.0 aarch64le QEMU target. Sourced by the other scripts.
+QNX_TARGET_DIR="${QNX_TARGET_DIR:-$HOME/qnx-targets/qemu-aarch64le}"  # build output (QNX binaries, never commit)
+QNX_HOSTNAME="${QNX_HOSTNAME:-qnx-cockpit}"
+QNX_SSH_PORT="${QNX_SSH_PORT:-2222}"           # Mac localhost:2222 -> QNX :22
+QNX_TELEMETRY_PORT="${QNX_TELEMETRY_PORT:-9090}"  # Mac localhost:9090 -> QNX :9090
+QNX_SSH_KEY="${QNX_SSH_KEY:-$HOME/.ssh/qnx_qemu_ed25519}"
+QNX_SSH_USER="${QNX_SSH_USER:-root}"
+
+qnx_ssh_opts=(
+  -p "$QNX_SSH_PORT" -i "$QNX_SSH_KEY"
+  -o IdentitiesOnly=yes -o StrictHostKeyChecking=no
+  -o "UserKnownHostsFile=$QNX_TARGET_DIR/output/ssh_known_hosts"
+  -o ConnectTimeout=5 -o LogLevel=ERROR
+)

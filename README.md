@@ -1,0 +1,18 @@
+# QNX Self-Healing Digital Cockpit
+
+A digital car instrument cluster whose safety core runs on **QNX 8.0**. Isolated sensor processes, a real-time watchdog that restarts crashed components in microseconds, signed telemetry, and a macOS cockpit with an AI co-pilot.
+
+Status: work in progress for the QNX Global Hackathon 2026 (Automotive & Mobility).
+
+- QNX version: 8.0 (SDP 8.0, QNX Everywhere)
+- Target: QEMU aarch64le on Apple Silicon
+- Toolchain: qcc / gcc from SDP 8.0, run in Docker
+
+See `SETUP.md` for environment setup.
+
+## Acknowledgements
+
+- The QEMU launch flags and the `sshd-auth` image fix in `tools/qemu/` are based on
+  [evaaliya/qnx-macos-qemu](https://github.com/evaaliya/qnx-macos-qemu) (Apache-2.0).
+- QNX SDP 8.0 is used under the free QNX Everywhere non-commercial license. No QNX
+  binaries are included in this repository; build them with your own license.
