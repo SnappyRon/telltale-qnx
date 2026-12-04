@@ -574,6 +574,45 @@ export function createMockServer(options?: {
     };
   }
 
+  function validateControlRequest(req: http.IncomingMessage): string | null {
+    const rawHost = req.headers.host;
+    const hostHeader = (Array.isArray(rawHost) ? rawHost[0] : rawHost ?? '').trim();
+    if (!hostHeader) {
+      return 'Missing Host header';
+    }
+
+    const rawOrigin = req.headers.origin;
+    if (rawOrigin !== undefined) {
+      const originStr = (Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin).trim();
+      try {
+        const originUrl = new URL(originStr);
+        if (originUrl.protocol !== 'http:' && originUrl.protocol !== 'https:') {
+          return `Disallowed Origin scheme: ${originUrl.protocol}`;
+        }
+        if (originUrl.host.toLowerCase() !== hostHeader.toLowerCase()) {
+          return `Foreign Origin rejected (${originUrl.host} !== ${hostHeader})`;
+        }
+      } catch {
+        return `Invalid Origin header: ${originStr}`;
+      }
+    }
+
+    const rawCt = req.headers['content-type'];
+    const ctHeader = Array.isArray(rawCt) ? rawCt[0] : rawCt ?? '';
+    const mediaType = ctHeader.split(';')[0].trim().toLowerCase();
+    if (mediaType !== 'application/json') {
+      return `Content-Type must be application/json (got "${mediaType || 'missing'}")`;
+    }
+
+    const rawDriver = req.headers['x-telltale-driver'];
+    const driverHeader = (Array.isArray(rawDriver) ? rawDriver[0] : rawDriver ?? '').trim();
+    if (driverHeader !== '1') {
+      return 'Missing or invalid X-Telltale-Driver: 1 header';
+    }
+
+    return null;
+  }
+
   function sendJson(res: http.ServerResponse, status: number, payload: unknown) {
     const body = JSON.stringify(payload);
     res.writeHead(status, {
@@ -745,6 +784,14 @@ export function createMockServer(options?: {
     }
 
     if (req.method === 'POST' && pathname === '/api/control') {
+      const rejectionReason = validateControlRequest(req);
+      if (rejectionReason) {
+        console.warn(`[telltale-mock] 403 POST /api/control: ${rejectionReason}`);
+        req.resume();
+        sendJson(res, 403, { ok: false, error: `Forbidden: ${rejectionReason}` });
+        return;
+      }
+
       let raw = '';
       req.setEncoding('utf8');
       req.on('data', (chunk: string) => {

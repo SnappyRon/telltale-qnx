@@ -452,6 +452,61 @@ button:focus-visible {
   border-color: var(--accent);
 }
 
+.hold-resume-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.hold-resume-btn:hover,
+.hold-resume-btn.is-holding {
+  border-color: var(--accent);
+  background: #13263a;
+}
+
+.hold-mini-ring {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.in-car-confirm-bar {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: #101926;
+  border: 1px solid var(--accent-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.in-car-confirm-text {
+  font-size: 12px;
+  color: #e0f2fe;
+  line-height: 1.25;
+}
+
+.in-car-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .discreet-toggle-row {
   display: flex;
   align-items: center;
