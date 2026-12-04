@@ -107,6 +107,15 @@ static void exec_child(const struct child *child, int notify_fd)
         _exit(EXIT_FAILURE);
     }
 
+    if (child->uid != 0) {
+        /* Untrusted / non-root children never inherit root's super.log descriptor. */
+        int null_fd = open("/dev/null", O_WRONLY);
+        if (null_fd == -1 || dup2(null_fd, STDOUT_FILENO) == -1 ||
+            dup2(null_fd, STDERR_FILENO) == -1 ||
+            (null_fd > STDERR_FILENO && close(null_fd) == -1)) {
+            _exit(EXIT_FAILURE);
+        }
+    }
     if (child->uid == TT_CRASHD) {
         const unsigned grant = PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AOP_INHERIT_YES;
         int status = procmgr_ability(0, grant | PROCMGR_AID_PATHSPACE,

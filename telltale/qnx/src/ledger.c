@@ -111,6 +111,19 @@ int tt_ledger_open(struct tt_ledger *ledger)
     if (ledger->fd == -1)
         return -1;
     int status = tt_verify(ledger->fd, ledger->key, &ledger->chain);
+    if (status == 0) {
+        uint64_t min_entries = 0;
+        if (tt_load(TT_LEDGER_COUNT_FILE, &min_entries, sizeof min_entries) == 0) {
+            if (ledger->chain.entries < min_entries)
+                status = 1;
+        } else if (errno != ENOENT) {
+            return -1;
+        }
+        if (status == 0 && ledger->chain.entries >= min_entries &&
+            tt_store(TT_LEDGER_COUNT_FILE, &ledger->chain.entries,
+                     sizeof ledger->chain.entries, true) == -1)
+            return -1;
+    }
     ledger->writable = status == 0;
     return status;
 }
@@ -158,6 +171,9 @@ int tt_receipt(struct tt_ledger *ledger, int64_t ts_ms, const char *client,
     ++ledger->chain.entries;
     ledger->chain.size += (off_t)len;
     memcpy(ledger->chain.previous, mac, sizeof mac);
+    if (tt_store(TT_LEDGER_COUNT_FILE, &ledger->chain.entries,
+                 sizeof ledger->chain.entries, false) == -1)
+        perror("cache ledger entry count");
     return 0;
 
 failed:

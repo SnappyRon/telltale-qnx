@@ -135,15 +135,21 @@ static int change_mode(enum tt_mode next)
         perror("persist location mode");
         if (next < previous) {
             mode = TT_UNFOLLOW;
-            ++generation;
+            if (previous != TT_UNFOLLOW)
+                ++generation;
+            leases[CLOUD].active = false;
             tt_event(events_fd, "{\"type\":\"mode\",\"mode\":\"%s\"}", tt_mode_name[mode]);
         }
         return err;
     }
 
     mode = next;
-    if (next < previous)
+    /* Only unfollow permanently revokes open cloud handles; sharing -> discreet
+     * downgrades open cloud handles seamlessly to city precision on next read. */
+    if (next == TT_UNFOLLOW && previous != TT_UNFOLLOW)
         ++generation;
+    if (next != previous)
+        leases[CLOUD].active = false;
     tt_event(events_fd, "{\"type\":\"mode\",\"mode\":\"%s\"}", tt_mode_name[mode]);
     return EOK;
 }
@@ -170,12 +176,18 @@ static int open_device(resmgr_context_t *ctp, io_open_t *msg, RESMGR_HANDLE_T *h
         return status;
 
     if (attr == &location_attr) {
+        bool metadata_only = (msg->connect.subtype == _IO_CONNECT_COMBINE ||
+                              msg->connect.subtype == _IO_CONNECT_COMBINE_CLOSE) &&
+                             (msg->connect.ioflag & (_IO_FLAG_RD | _IO_FLAG_WR)) == 0;
         enum client client = classify(uid);
         if (client == UNKNOWN) {
-            log_refusal(client, "unknown-app");
-            return EACCES;
-        }
-        if (client == CLOUD && mode == TT_UNFOLLOW) {
+            if (!metadata_only || !tt_driver(uid)) {
+                if (msg->connect.subtype == _IO_CONNECT_OPEN &&
+                    (msg->connect.ioflag & _IO_FLAG_RD) != 0)
+                    log_refusal(client, "unknown-app");
+                return EACCES;
+            }
+        } else if (client == CLOUD && mode == TT_UNFOLLOW) {
             if (msg->connect.subtype == _IO_CONNECT_OPEN)
                 log_refusal(client, "unfollow");
             return EACCES;
@@ -290,6 +302,10 @@ static int cover_disclosure(enum client client, const char *precision, const cha
 static int read_location(resmgr_context_t *ctp, struct location_ocb *ocb, size_t want)
 {
     enum client client = classify(ocb->uid);
+    if (client == UNKNOWN) {
+        log_refusal(client, "unknown-app");
+        return EACCES;
+    }
     if (client == CLOUD && ocb->generation != generation) {
         log_refusal(client, "revoked");
         return EACCES;
@@ -472,13 +488,16 @@ static void release_sos(const struct _pulse *pulse)
         return;
     }
 
+    /* Publish SOS release in memory and sample ClockCycles() immediately so
+     * filesystem I/O cannot delay emergency release or inflate latency_us. */
     last_crash = (struct crash_latch){.cycles = start, .deadline_ms = now + 60000};
-    if (tt_store(TT_CRASH_FILE, &last_crash, sizeof last_crash, false) == -1)
-        perror("cache crash release");
     atomic_store(&sos_deadline, last_crash.deadline_ms);
     uint64_t end = ClockCycles();
     int64_t delta = end >= start && end - start <= INT64_MAX ? (int64_t)(end - start) : 0;
     int64_t latency = (int64_t)((long double)delta * 1000000 / cycles_per_sec);
+
+    if (tt_store(TT_CRASH_FILE, &last_crash, sizeof last_crash, false) == -1)
+        perror("cache crash release");
 
     int64_t timestamp = tt_ms(CLOCK_REALTIME);
     if (timestamp < 0) {
@@ -493,6 +512,11 @@ static void release_sos(const struct _pulse *pulse)
 static void *crash_loop(void *arg)
 {
     const name_attach_t *channel = arg;
+    /* Pin to CPU 0 (matching crashd) per QNX 8.0 SMP ClockCycles() guidance. */
+    if (ThreadCtl(_NTO_TCTL_RUNMASK, (void *)(uintptr_t)0x01) == -1) {
+        perror("pin crash thread to CPU 0");
+        exit(EXIT_FAILURE);
+    }
     for (;;) {
         union {
             struct _pulse pulse;

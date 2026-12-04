@@ -11,6 +11,7 @@
 #define TT_MODE_FILE TT_HOME "/state"
 #define TT_KEY_FILE TT_HOME "/key"
 #define TT_LEDGER_FILE TT_HOME "/ledger.log"
+#define TT_LEDGER_COUNT_FILE TT_HOME "/ledger.count"
 #define TT_EVENT_FILE TT_HOME "/events.jsonl"
 #define TT_RUN_DIR TT_HOME "/runtime"
 #define TT_FIX_FILE TT_RUN_DIR "/last_fix"
