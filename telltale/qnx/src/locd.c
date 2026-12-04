@@ -1,5 +1,6 @@
 #include "telltale.h"
 #include "ledger.h"
+#include "sos_msg.h"
 
 struct location_ocb;
 #define IOFUNC_OCB_T struct location_ocb
@@ -30,19 +31,43 @@ struct location_ocb {
     iofunc_ocb_t base;
     uid_t uid;
     uint64_t generation;
+    uint64_t sos_cycles_served;
     off_t ledger_end;
 };
 
-/* The dispatch thread owns policy, fix, and receipts. The pulse thread owns the
- * crash latch and publishes the deadline atomically without waiting for dispatch. */
+/* The dispatch thread owns policy, receipts, and proof counters. fix_lock and
+ * sos_lock use PTHREAD_PRIO_INHERIT so the FIFO-40 crash thread wakes blocked
+ * SOS readers immediately without priority inversion or lost wake-ups. */
 static iofunc_attr_t location_attr, control_attr, ledger_attr;
 static struct tt_ledger ledger = {.fd = -1};
+static struct tt_proof proof;
 static enum tt_mode mode = TT_UNFOLLOW;
 static struct tt_fix fix;
 static uint64_t generation, served[UNKNOWN], refused[UNKNOWN];
+static atomic_uint_fast64_t sos_async_served;
 static atomic_int_fast64_t sos_deadline;
 static int events_fd = -1;
+static int self_coid = -1;
+static int sos_pulse_code = -1;
 static uint64_t cycles_per_sec;
+static pthread_mutex_t fix_lock, sos_lock;
+
+enum { SOS_WAITERS_MAX = 8 };
+struct sos_waiter {
+    bool active;
+    rcvid_t rcvid;
+    struct location_ocb *ocb;
+    size_t want;
+    size_t dstmsglen;
+};
+static struct sos_waiter sos_waiters[SOS_WAITERS_MAX];
+
+struct refusal_window {
+    bool active;
+    int64_t expires_ms; /* CLOCK_MONOTONIC */
+    uint64_t pending;
+};
+static struct refusal_window refusal_windows[UNKNOWN + 1];
 
 /* Receipt policy (bounds ledger growth). A receipt is a signed lease: it is
  * appended and fsynced BEFORE the first disclosure it covers, and it covers
@@ -76,15 +101,80 @@ static enum client classify(uid_t uid)
     }
 }
 
+static void flush_refusal_window(enum client client, int64_t now_rt)
+{
+    struct refusal_window *w = &refusal_windows[client];
+    if (!w->active || w->pending == 0) {
+        w->active = false;
+        w->pending = 0;
+        return;
+    }
+    if (ledger.writable && now_rt >= 0) {
+        char data[48];
+        int n = snprintf(data, sizeof data, "%s:%" PRIu64, client_name[client], w->pending);
+        if (n > 0 && (size_t)n < sizeof data) {
+            if (tt_receipt(&ledger, now_rt, "guardian", "refused", data) == 0)
+                ledger_attr.nbytes = ledger.chain.size;
+            else
+                perror("record coalesced refusal receipt");
+        }
+    }
+    w->active = false;
+    w->pending = 0;
+}
+
+static void flush_refusals(bool force)
+{
+    int64_t mono = tt_ms(CLOCK_MONOTONIC);
+    int64_t now_rt = tt_ms(CLOCK_REALTIME);
+    for (size_t c = 0; c <= UNKNOWN; ++c) {
+        struct refusal_window *w = &refusal_windows[c];
+        if (!w->active)
+            continue;
+        if (force || (mono >= 0 && mono >= w->expires_ms))
+            flush_refusal_window((enum client)c, now_rt);
+    }
+}
+
+static void record_refusal_ledger(enum client client, int64_t now_rt)
+{
+    if (!ledger.writable || now_rt < 0)
+        return;
+    int64_t mono = tt_ms(CLOCK_MONOTONIC);
+    struct refusal_window *w = &refusal_windows[client];
+    if (w->active && mono >= 0 && mono >= w->expires_ms)
+        flush_refusal_window(client, now_rt);
+    if (!w->active) {
+        char data[48];
+        int n = snprintf(data, sizeof data, "%s:1", client_name[client]);
+        if (n > 0 && (size_t)n < sizeof data) {
+            if (tt_receipt(&ledger, now_rt, "guardian", "refused", data) == 0)
+                ledger_attr.nbytes = ledger.chain.size;
+            else
+                perror("record refusal receipt");
+        }
+        if (mono >= 0) {
+            w->active = true;
+            w->expires_ms = mono + RECEIPT_LEASE_MS;
+            w->pending = 0;
+        }
+    } else {
+        ++w->pending;
+    }
+}
+
 static void log_refusal(enum client client, const char *reason)
 {
     if (client < UNKNOWN)
         ++refused[client];
+    if (proof.has_unfollow)
+        ++proof.refused;
     int64_t now = tt_ms(CLOCK_REALTIME);
     if (now < 0) {
         perror("clock_gettime for refusal");
         return;
     }
+    record_refusal_ledger(client, now);
     tt_event(events_fd,
              "{\"type\":\"refusal\",\"client\":\"%s\",\"reason\":\"%s\",\"ts_ms\":%" PRId64 "}",
              client_name[client], reason, now);
@@ -117,6 +207,26 @@ static enum tt_mode load_mode(void)
     return TT_UNFOLLOW;
 }
 
+static int record_mode_receipt(enum tt_mode next)
+{
+    if (!ledger.writable)
+        return 0;
+    int64_t now = tt_ms(CLOCK_REALTIME);
+    if (now < 0)
+        return -1;
+    uint64_t seq = ledger.chain.entries;
+    if (tt_receipt(&ledger, now, "driver", "mode", tt_mode_name[next]) == -1)
+        return -1;
+    ledger_attr.nbytes = ledger.chain.size;
+    if (next == TT_UNFOLLOW) {
+        proof.has_unfollow = true;
+        proof.since_seq = seq;
+        proof.refused = 0;
+        proof.cloud_disclosures = 0;
+    }
+    return 0;
+}
+
 static int change_mode(enum tt_mode next)
 {
     char text[16];
@@ -124,8 +234,10 @@ static int change_mode(enum tt_mode next)
     if (len < 0 || (size_t)len >= sizeof text)
         return EOVERFLOW;
 
+    flush_refusals(true);
+
     /* Tighten in memory before touching storage. Loosening always needs a saved
-     * policy first. A failed tighter write shuts down ordinary egress in this process. */
+     * policy and signed mode receipt first. */
     enum tt_mode previous = mode;
     if (next < previous)
         mode = next;
@@ -141,6 +253,13 @@ static int change_mode(enum tt_mode next)
             tt_event(events_fd, "{\"type\":\"mode\",\"mode\":\"%s\"}", tt_mode_name[mode]);
         }
         return err;
+    }
+
+    if (record_mode_receipt(next) == -1) {
+        int err = errno;
+        perror("record location mode receipt");
+        if (next > previous)
+            return err;
     }
 
     mode = next;
@@ -249,18 +368,27 @@ static int read_ledger(resmgr_context_t *ctp, struct location_ocb *ocb, size_t w
 
 static int read_control(resmgr_context_t *ctp, struct location_ocb *ocb, size_t want)
 {
-    char buffer[512];
-    bool has_fix = tt_valid_fix(&fix);
+    char buffer[640];
+    if (pthread_mutex_lock(&fix_lock) != EOK)
+        return EIO;
+    struct tt_fix cur = fix;
+    (void)pthread_mutex_unlock(&fix_lock);
+    bool has_fix = tt_valid_fix(&cur);
+    uint64_t sos_total = served[SOS] + (uint64_t)atomic_load(&sos_async_served);
     int n = snprintf(buffer, sizeof buffer,
                      "mode=%s sos_released=%d fix=%d lat=%.6f lon=%.6f kmh=%d trip=%u ignition=%u\n"
                      "navigation served=%" PRIu64 " refused=%" PRIu64 "\n"
                      "cloud served=%" PRIu64 " refused=%" PRIu64 "\n"
                      "insurer served=%" PRIu64 " refused=%" PRIu64 "\n"
-                     "sos served=%" PRIu64 " refused=%" PRIu64 "\n",
-                     tt_mode_name[mode], sos_released(), has_fix, fix.lat_e6 / 1e6,
-                     fix.lon_e6 / 1e6, fix.kmh, fix.trip, (unsigned)fix.ignition,
+                     "sos served=%" PRIu64 " refused=%" PRIu64 "\n"
+                     "proof since_seq=%" PRIu64 " refused=%" PRIu64
+                     " cloud_disclosures=%" PRIu64 " verified=%d\n",
+                     tt_mode_name[mode], sos_released(), has_fix, cur.lat_e6 / 1e6,
+                     cur.lon_e6 / 1e6, cur.kmh, cur.trip, (unsigned)cur.ignition,
                      served[NAV], refused[NAV], served[CLOUD], refused[CLOUD],
-                     served[INSURER], refused[INSURER], served[SOS], refused[SOS]);
+                     served[INSURER], refused[INSURER], sos_total, refused[SOS],
+                     proof.since_seq, proof.refused, proof.cloud_disclosures,
+                     ledger.writable ? 1 : 0);
     if (n < 0 || (size_t)n >= sizeof buffer)
         return EOVERFLOW;
     if (ocb->base.offset >= n)
@@ -299,6 +427,21 @@ static int cover_disclosure(enum client client, const char *precision, const cha
     return 0;
 }
 
+struct crash_latch {
+    uint64_t cycles;
+    int64_t deadline_ms;
+    int64_t latency_us;
+};
+
+static struct crash_latch last_crash;
+
+static int format_sos_reply(const struct tt_fix *cur, uint64_t cycles,
+                            int64_t latency_us, char text[128])
+{
+    return snprintf(text, 128, "exact %.6f,%.6f %" PRIu64 " %" PRId64 "\n",
+                    cur->lat_e6 / 1e6, cur->lon_e6 / 1e6, cycles, latency_us);
+}
+
 static int read_location(resmgr_context_t *ctp, struct location_ocb *ocb, size_t want)
 {
     enum client client = classify(ocb->uid);
@@ -314,25 +457,99 @@ static int read_location(resmgr_context_t *ctp, struct location_ocb *ocb, size_t
         log_refusal(client, "unfollow");
         return EACCES;
     }
-    if (client == SOS && !sos_released()) {
-        log_refusal(client, "dormant");
-        return EACCES;
-    }
+
     if (ocb->base.offset != 0 || want == 0)
         return read_reply(ctp, ocb, NULL, 0);
-    if (!tt_valid_fix(&fix))
+
+    if (client == SOS) {
+        bool nonblock = (ocb->base.ioflag & O_NONBLOCK) != 0;
+        if (nonblock && !sos_released()) {
+            log_refusal(client, "dormant");
+            return EACCES;
+        }
+        if (want < 64 || ctp->info.dstmsglen < 64)
+            return EMSGSIZE;
+
+        if (pthread_mutex_lock(&sos_lock) != EOK)
+            return EIO;
+        bool released = sos_released();
+        uint64_t cur_cycles = last_crash.cycles;
+        int64_t cur_lat = last_crash.latency_us;
+        if (pthread_mutex_lock(&fix_lock) != EOK) {
+            (void)pthread_mutex_unlock(&sos_lock);
+            return EIO;
+        }
+        struct tt_fix cur = fix;
+        (void)pthread_mutex_unlock(&fix_lock);
+        bool valid = tt_valid_fix(&cur);
+
+        if (!nonblock && (!released || !valid || ocb->sos_cycles_served == cur_cycles)) {
+            size_t slot = SOS_WAITERS_MAX;
+            for (size_t i = 0; i < SOS_WAITERS_MAX; ++i) {
+                if (!sos_waiters[i].active) {
+                    slot = i;
+                    break;
+                }
+            }
+            if (slot == SOS_WAITERS_MAX) {
+                (void)pthread_mutex_unlock(&sos_lock);
+                return EBUSY;
+            }
+            sos_waiters[slot] = (struct sos_waiter){
+                .active = true,
+                .rcvid = ctp->rcvid,
+                .ocb = ocb,
+                .want = want,
+                .dstmsglen = (size_t)ctp->info.dstmsglen
+            };
+            (void)pthread_mutex_unlock(&sos_lock);
+            return _RESMGR_NOREPLY;
+        }
+        if (!valid) {
+            (void)pthread_mutex_unlock(&sos_lock);
+            return EAGAIN;
+        }
+        ocb->sos_cycles_served = cur_cycles;
+        (void)pthread_mutex_unlock(&sos_lock);
+
+        char data[96], text[128];
+        int dn = snprintf(data, sizeof data, "%.6f,%.6f", cur.lat_e6 / 1e6, cur.lon_e6 / 1e6);
+        int tn = format_sos_reply(&cur, cur_cycles, cur_lat, text);
+        if (dn < 0 || (size_t)dn >= sizeof data || tn < 0 || (size_t)tn >= sizeof text)
+            return EOVERFLOW;
+        if (want < (size_t)tn || ctp->info.dstmsglen < tn)
+            return EMSGSIZE;
+
+        int64_t now = tt_ms(CLOCK_REALTIME);
+        uint64_t seq;
+        if (cover_disclosure(SOS, "exact", data, now, &seq) == -1) {
+            fprintf(stderr, "locd: releasing SOS with receipt storage unavailable\n");
+        } else {
+            tt_event(events_fd, "{\"type\":\"disclosure\",\"seq\":%" PRIu64
+                     ",\"client\":\"sos\",\"precision\":\"exact\",\"ts_ms\":%" PRId64 "}",
+                     seq, now);
+        }
+        ++served[SOS];
+        return read_reply(ctp, ocb, text, (size_t)tn);
+    }
+
+    if (pthread_mutex_lock(&fix_lock) != EOK)
+        return EIO;
+    struct tt_fix cur = fix;
+    (void)pthread_mutex_unlock(&fix_lock);
+    if (!tt_valid_fix(&cur))
         return EAGAIN;
 
-    double lat = fix.lat_e6 / 1e6;
-    double lon = fix.lon_e6 / 1e6;
+    double lat = cur.lat_e6 / 1e6;
+    double lon = cur.lon_e6 / 1e6;
     char data[96], text[128];
     const char *precision = "exact";
     int n;
     if (client == NAV)
-        n = snprintf(data, sizeof data, "%.6f,%.6f %dkm/h", lat, lon, fix.kmh);
+        n = snprintf(data, sizeof data, "%.6f,%.6f %dkm/h", lat, lon, cur.kmh);
     else if (client == INSURER) {
         precision = "speed";
-        n = snprintf(data, sizeof data, "%dkm/h", fix.kmh);
+        n = snprintf(data, sizeof data, "%dkm/h", cur.kmh);
     } else if (client == CLOUD && mode == TT_DISCREET) {
         precision = "city";
         n = snprintf(data, sizeof data, "%.1f,%.1f", lat, lon);
@@ -352,14 +569,13 @@ static int read_location(resmgr_context_t *ctp, struct location_ocb *ocb, size_t
         int64_t now = tt_ms(CLOCK_REALTIME);
         uint64_t seq;
         if (cover_disclosure(client, precision, data, now, &seq) == -1) {
-            if (client != SOS)
-                return EIO;
-            fprintf(stderr, "locd: releasing SOS with receipt storage unavailable\n");
-        } else {
-            tt_event(events_fd, "{\"type\":\"disclosure\",\"seq\":%" PRIu64
-                     ",\"client\":\"%s\",\"precision\":\"%s\",\"ts_ms\":%" PRId64 "}",
-                     seq, client_name[client], precision, now);
+            return EIO;
         }
+        tt_event(events_fd, "{\"type\":\"disclosure\",\"seq\":%" PRIu64
+                 ",\"client\":\"%s\",\"precision\":\"%s\",\"ts_ms\":%" PRId64 "}",
+                 seq, client_name[client], precision, now);
+        if (client == CLOUD && proof.has_unfollow)
+            ++proof.cloud_disclosures;
     }
     ++served[client];
     return read_reply(ctp, ocb, text, (size_t)n);
@@ -439,6 +655,157 @@ static int write_control(resmgr_context_t *ctp, io_write_t *msg, struct location
     return EINVAL;
 }
 
+static void wake_sos_waiters(const struct tt_fix *cur, uint64_t cycles, int64_t latency_us)
+{
+    if (!tt_valid_fix(cur))
+        return;
+    char text[128];
+    int tn = format_sos_reply(cur, cycles, latency_us, text);
+    if (tn < 0 || (size_t)tn >= sizeof text)
+        return;
+
+    uint64_t woken = 0;
+    if (pthread_mutex_lock(&sos_lock) != EOK)
+        return;
+    for (size_t i = 0; i < SOS_WAITERS_MAX; ++i) {
+        struct sos_waiter *w = &sos_waiters[i];
+        if (!w->active)
+            continue;
+        if ((size_t)tn > w->want || (size_t)tn > w->dstmsglen) {
+            if (MsgError(w->rcvid, EMSGSIZE) == -1 && errno != ESRCH)
+                perror("reject undersized SOS read");
+        } else if (MsgReply(w->rcvid, (long)tn, text, (size_t)tn) == -1) {
+            if (errno != ESRCH)
+                perror("reply to blocked SOS reader");
+        } else {
+            w->ocb->base.offset += (off_t)tn;
+            w->ocb->sos_cycles_served = cycles;
+            ++woken;
+        }
+        w->active = false;
+        w->rcvid = 0;
+        w->ocb = NULL;
+    }
+    (void)pthread_mutex_unlock(&sos_lock);
+
+    if (woken > 0) {
+        atomic_fetch_add(&sos_async_served, woken);
+        if (self_coid != -1 && sos_pulse_code >= 0 &&
+            MsgSendPulse(self_coid, TT_LOC_PRIO, sos_pulse_code, (int)woken) == -1)
+            perror("notify dispatch of SOS disclosure");
+    }
+}
+
+static int on_sos_released_pulse(message_context_t *ctp, int code, unsigned flags, void *handle)
+{
+    (void)code;
+    (void)flags;
+    (void)handle;
+    int count = ctp->msg->pulse.value.sival_int;
+    if (count <= 0)
+        return 0;
+
+    if (pthread_mutex_lock(&fix_lock) != EOK)
+        return 0;
+    struct tt_fix cur = fix;
+    (void)pthread_mutex_unlock(&fix_lock);
+    if (!tt_valid_fix(&cur))
+        return 0;
+
+    char data[96];
+    int dn = snprintf(data, sizeof data, "%.6f,%.6f", cur.lat_e6 / 1e6, cur.lon_e6 / 1e6);
+    if (dn < 0 || (size_t)dn >= sizeof data)
+        return 0;
+    int64_t now = tt_ms(CLOCK_REALTIME);
+    uint64_t seq = 0;
+    if (cover_disclosure(SOS, "exact", data, now, &seq) == -1) {
+        fprintf(stderr, "locd: releasing SOS with receipt storage unavailable\n");
+        return 0;
+    }
+    for (int i = 0; i < count; ++i) {
+        tt_event(events_fd, "{\"type\":\"disclosure\",\"seq\":%" PRIu64
+                 ",\"client\":\"sos\",\"precision\":\"exact\",\"ts_ms\":%" PRId64 "}",
+                 seq, now);
+    }
+    return 0;
+}
+
+static int unblock_device(resmgr_context_t *ctp, io_pulse_t *msg, struct location_ocb *ocb)
+{
+    int status = iofunc_unblock_default(ctp, msg, (iofunc_ocb_t *)ocb);
+    if (status != _RESMGR_DEFAULT)
+        return status;
+
+    rcvid_t target = (rcvid_t)msg->value.sival_long;
+    rcvid_t matched = 0;
+    if (pthread_mutex_lock(&sos_lock) == EOK) {
+        for (size_t i = 0; i < SOS_WAITERS_MAX; ++i) {
+            if (sos_waiters[i].active &&
+                (sos_waiters[i].rcvid == target || sos_waiters[i].rcvid == ctp->rcvid)) {
+                matched = sos_waiters[i].rcvid;
+                sos_waiters[i].active = false;
+                sos_waiters[i].rcvid = 0;
+                sos_waiters[i].ocb = NULL;
+                break;
+            }
+        }
+        (void)pthread_mutex_unlock(&sos_lock);
+    }
+    if (matched != 0) {
+        if (MsgError(matched, EINTR) == -1 && errno != ESRCH)
+            perror("unblock SOS reader");
+        return _RESMGR_NOREPLY;
+    }
+    return _RESMGR_DEFAULT;
+}
+
+static int close_ocb_device(resmgr_context_t *ctp, void *reserved, struct location_ocb *ocb)
+{
+    if (pthread_mutex_lock(&sos_lock) == EOK) {
+        for (size_t i = 0; i < SOS_WAITERS_MAX; ++i) {
+            if (sos_waiters[i].active && sos_waiters[i].ocb == ocb) {
+                rcvid_t rcvid = sos_waiters[i].rcvid;
+                sos_waiters[i].active = false;
+                sos_waiters[i].rcvid = 0;
+                sos_waiters[i].ocb = NULL;
+                if (MsgError(rcvid, ECANCELED) == -1 && errno != ESRCH)
+                    perror("cancel disconnected SOS reader");
+            }
+        }
+        (void)pthread_mutex_unlock(&sos_lock);
+    }
+    return iofunc_close_ocb_default(ctp, reserved, (iofunc_ocb_t *)ocb);
+}
+
+static int msg_device(resmgr_context_t *ctp, io_msg_t *msg, struct location_ocb *ocb)
+{
+    if (ocb->base.attr != &location_attr)
+        return ENOSYS;
+    if (msg->i.mgrid != TT_SOS_MGRID || msg->i.subtype != TT_SOS_SUB_E2E)
+        return ENOSYS;
+
+    uid_t uid;
+    int status = tt_client_uid(ctp->info.scoid, &uid);
+    if (status != EOK)
+        return status;
+    if (uid != TT_SOS || ocb->uid != TT_SOS)
+        return EACCES;
+
+    struct tt_sos_e2e_msg payload;
+    if (ctp->info.srcmsglen != sizeof payload || ctp->info.msglen != sizeof payload)
+        return EINVAL;
+    ssize_t n = resmgr_msgget(ctp, &payload, sizeof payload, 0);
+    if (n != (ssize_t)sizeof payload)
+        return n < 0 ? errno : EINVAL;
+    if (payload.latency_us < 0 || payload.e2e_latency_us < 0 || payload.ts_ms <= 0)
+        return EINVAL;
+
+    tt_event(events_fd, "{\"type\":\"crash\",\"latency_us\":%" PRId64
+             ",\"e2e_latency_us\":%" PRId64 ",\"ts_ms\":%" PRId64 "}",
+             payload.latency_us, payload.e2e_latency_us, payload.ts_ms);
+    return EOK;
+}
+
 static int receive_fix(message_context_t *ctp, int code, unsigned flags, void *handle)
 {
     (void)code;
@@ -456,21 +823,20 @@ static int receive_fix(message_context_t *ctp, int code, unsigned flags, void *h
         if (!tt_valid_fix(&incoming)) {
             status = EINVAL;
         } else {
-            fix = incoming;
-            if (tt_store(TT_FIX_FILE, &fix, sizeof fix, false) == -1)
+            if (pthread_mutex_lock(&fix_lock) == EOK) {
+                fix = incoming;
+                (void)pthread_mutex_unlock(&fix_lock);
+            }
+            if (tt_store(TT_FIX_FILE, &incoming, sizeof incoming, false) == -1)
                 perror("cache last GNSS fix");
+            flush_refusals(false);
+            if (sos_released())
+                wake_sos_waiters(&incoming, last_crash.cycles, last_crash.latency_us);
         }
     }
     tt_reply(ctp->rcvid, status);
     return 0;
 }
-
-struct crash_latch {
-    uint64_t cycles;
-    int64_t deadline_ms;
-};
-
-static struct crash_latch last_crash;
 
 static void release_sos(const struct _pulse *pulse)
 {
@@ -488,13 +854,22 @@ static void release_sos(const struct _pulse *pulse)
         return;
     }
 
-    /* Publish SOS release in memory and sample ClockCycles() immediately so
-     * filesystem I/O cannot delay emergency release or inflate latency_us. */
-    last_crash = (struct crash_latch){.cycles = start, .deadline_ms = now + 60000};
-    atomic_store(&sos_deadline, last_crash.deadline_ms);
+    /* Publish SOS release in memory and sample ClockCycles() immediately, then
+     * wake any blocked SOS readers via MsgReply before filesystem I/O. */
+    int64_t deadline_ms = now + 60000;
+    atomic_store(&sos_deadline, deadline_ms);
     uint64_t end = ClockCycles();
     int64_t delta = end >= start && end - start <= INT64_MAX ? (int64_t)(end - start) : 0;
     int64_t latency = (int64_t)((long double)delta * 1000000 / cycles_per_sec);
+    last_crash = (struct crash_latch){
+        .cycles = start, .deadline_ms = deadline_ms, .latency_us = latency
+    };
+
+    if (pthread_mutex_lock(&fix_lock) == EOK) {
+        struct tt_fix cur = fix;
+        (void)pthread_mutex_unlock(&fix_lock);
+        wake_sos_waiters(&cur, start, latency);
+    }
 
     if (tt_store(TT_CRASH_FILE, &last_crash, sizeof last_crash, false) == -1)
         perror("cache crash release");
@@ -580,6 +955,9 @@ static int attach_devices(dispatch_t *dispatch)
     connect.open = open_device;
     io.read = read_device;
     io.write = write_control;
+    io.unblock = unblock_device;
+    io.close_ocb = close_ocb_device;
+    io.msg = msg_device;
     /* The default handlers use this mount to release extended open-control blocks. */
     static iofunc_funcs_t allocators = {
         .nfuncs = _IOFUNC_NFUNCS, .ocb_calloc = alloc_ocb, .ocb_free = free_ocb
@@ -607,8 +985,29 @@ static int attach_devices(dispatch_t *dispatch)
     return 0;
 }
 
+static int init_pi_mutex(pthread_mutex_t *mtx)
+{
+    pthread_mutexattr_t mattr;
+    int status = pthread_mutexattr_init(&mattr);
+    if (status != EOK)
+        return status;
+    status = pthread_mutexattr_setprotocol(&mattr, PTHREAD_PRIO_INHERIT);
+    if (status == EOK)
+        status = pthread_mutex_init(mtx, &mattr);
+    int cleanup = pthread_mutexattr_destroy(&mattr);
+    return status == EOK ? cleanup : status;
+}
+
 static int run(int ready_fd)
 {
+    int status = init_pi_mutex(&fix_lock);
+    if (status == EOK)
+        status = init_pi_mutex(&sos_lock);
+    if (status != EOK) {
+        fprintf(stderr, "locd: initialize mutexes: %s\n", strerror(status));
+        return EXIT_FAILURE;
+    }
+
     mode = load_mode();
     struct tt_fix cached;
     if (tt_load(TT_FIX_FILE, &cached, sizeof cached) == 0) {
@@ -625,13 +1024,18 @@ static int run(int ready_fd)
     } else if (errno != ENOENT)
         perror("restore crash release");
 
-    int status = tt_ledger_open(&ledger);
+    status = tt_ledger_open(&ledger);
     if (status == 1)
         fprintf(stderr, "locd: ledger verification failed at entry %" PRIu64 "\n", ledger.chain.entries);
     else if (status == -1)
         perror("open or verify receipt ledger");
-    else
+    else {
         fprintf(stderr, "locd: verified %" PRIu64 " persisted receipts\n", ledger.chain.entries);
+        if (tt_ledger_scan(&ledger, &proof) == -1)
+            perror("scan persisted ledger proof state");
+        else if (!proof.has_unfollow && mode == TT_UNFOLLOW && record_mode_receipt(TT_UNFOLLOW) == -1)
+            perror("record initial unfollow receipt");
+    }
 
     events_fd = open(TT_EVENT_FILE, O_WRONLY | O_APPEND | O_CLOEXEC | O_NOFOLLOW);
     if (events_fd == -1) {
@@ -647,6 +1051,12 @@ static int run(int ready_fd)
     dispatch_t *dispatch = dispatch_create();
     if (dispatch == NULL || attach_devices(dispatch) == -1) {
         perror("attach location devices");
+        return EXIT_FAILURE;
+    }
+    sos_pulse_code = pulse_attach(dispatch, MSG_FLAG_ALLOC_PULSE, 0, on_sos_released_pulse, NULL);
+    self_coid = message_connect(dispatch, MSG_FLAG_SIDE_CHANNEL);
+    if (sos_pulse_code == -1 || self_coid == -1) {
+        perror("attach internal SOS pulse");
         return EXIT_FAILURE;
     }
     message_attr_t options = {.nparts_max = 1, .msg_max_size = 2048};
