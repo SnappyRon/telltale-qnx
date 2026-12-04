@@ -359,9 +359,9 @@ export function createMockServer(options?: {
     sosReleased = true;
     syncFlowPrecisions();
     const tsMs = Date.now();
-    // Measured pulse -> SOS release latency in microseconds on QEMU (labelled emulated in UI).
-    const latencyUs = 38;
-    emitSSE('crash', { latency_us: latencyUs, ts_ms: tsMs });
+    // Placeholder mock value (not a QNX measurement).
+    const MOCK_CRASH_LATENCY_US = 38;
+    emitSSE('crash', { latency_us: MOCK_CRASH_LATENCY_US, ts_ms: tsMs });
     const pos = currentPosition();
     recordClientDisclosure('sos', 'exact', `${pos.lat.toFixed(6)},${pos.lon.toFixed(6)}`);
   }
@@ -370,6 +370,7 @@ export function createMockServer(options?: {
     // Simulate SIGKILL of locd followed by tt_super fail-closed respawn restoring persisted mode.
     guardianPid += 87;
     guardianRestarts += 1;
+    // Placeholder mock value (not a QNX measurement).
     lastRestartMs = 14;
     syncFlowPrecisions();
     emitSSE('guardian_restart', {
@@ -557,6 +558,7 @@ export function createMockServer(options?: {
 
   function buildStateSnapshot(): TelltaleState {
     return {
+      source: 'mock',
       mode,
       sos_released: sosReleased,
       uptime_s: Math.max(1, Math.floor((Date.now() - bootTimeMs) / 1000)),

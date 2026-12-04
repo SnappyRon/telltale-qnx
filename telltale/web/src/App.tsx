@@ -596,6 +596,16 @@ export function App() {
         </div>
 
         <div class="topbar-telemetry">
+          {state.source === 'mock' && (
+            <span
+              class="mock-data-badge"
+              data-testid="mock-data-badge"
+              title="Telemetry served by the local §4 mock server (not QNX hardware or QEMU)"
+            >
+              MOCK DATA
+            </span>
+          )}
+
           <span
             class={`mode-banner-pill mode-${state.mode}`}
             data-testid="topbar-mode-pill"
@@ -665,6 +675,7 @@ export function App() {
             nowMs={nowMs}
           />
           <SosGuardianPanel
+            source={state.source}
             mode={state.mode}
             sosReleased={state.sos_released}
             position={state.position}

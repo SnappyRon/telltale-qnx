@@ -2,6 +2,7 @@
 // Written with erasable TypeScript syntax only so Node 24 can also import or strip cleanly.
 
 export type PrivacyMode = 'sharing' | 'discreet' | 'unfollow';
+export type TelemetrySource = 'mock' | 'qnx';
 export type ClientId = 'navigation' | 'cloud' | 'insurer' | 'sos';
 export type PrecisionLevel = 'exact' | 'city' | 'speed' | 'none';
 export type RefusalReason = 'unfollow' | 'revoked' | 'dormant' | 'unknown-app';
@@ -45,6 +46,7 @@ export interface BleSightingState {
 }
 
 export interface TelltaleState {
+  source?: TelemetrySource;
   mode: PrivacyMode;
   sos_released: boolean;
   uptime_s: number;
