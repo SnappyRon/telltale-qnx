@@ -431,8 +431,13 @@ static int mode_command(enum tt_mode next)
 {
     if (next > mode)
         return request_loosening(next);
-    /* Any write that is not a loosening (including a tightening) ends a hold. */
-    end_pending("cancelled", "driver", "mode-cancel");
+    /* Any write that is not a loosening ends a hold. Re-asserting the current
+     * mode only cancels: it must not restart the signed unfollow window. */
+    if (pending.active) {
+        end_pending("cancelled", "driver", "mode-cancel");
+        if (next == mode)
+            return EOK;
+    }
     return change_mode(next);
 }
 
