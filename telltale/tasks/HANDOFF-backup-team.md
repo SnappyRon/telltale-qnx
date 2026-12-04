@@ -10,7 +10,7 @@
 | Item | State |
 |---|---|
 | `main` | M1 merged: core `b55ca08`, web `6c95a57`. T-CORE-2 card: `2c32864` |
-| `tt/core` (primary implementer `tt-core-impl-agy`, Gemini, primary account) | `483206c`: **Part A done** (F1–F5 fixes). Now working on **Parts C+D** (`obd_gw`, `obd_sim`, `ble_sim`), then Part E |
+| `tt/core` (primary implementer `tt-core-impl-agy`, Gemini, primary account) | `483206c`: **Part A done** (F1–F5 fixes). Now working on **Part B** (`tt_httpd`, `tt_super` control channel; uncommitted edits in `ipc.h`, `ipc.c`, `telltale.h`, `ledger.*`, `events.c`, `clients.c`), then Part E |
 | Review plan for M2 | `telltale/reviews/T-CORE-2-plan.md` (on `tt/core`, `cbdaa53`, by `tt-core-rev-agy`) |
 | M1 review findings | `telltale/reviews/T-CORE-1-r1.md` (F1–F5) |
 | Open rulings | R1–R6 in `telltale/tasks/T-CORE-2.md` (binding) |
@@ -19,15 +19,17 @@
 
 | Agent | Owns | Worktree / branch | QNX target |
 |---|---|---|---|
-| `tt-core-impl-agy` (primary) | Parts **A** (done), **C**, **D**, **E** | `QNX-hackathon-worktrees/core`, `tt/core` | **A**: ssh 2222, http 9090 |
-| `tt-core-backup-impl-agy` (**new**) | **Part B only**: `tt_httpd.c`, the `tt_super` control channel (`name_attach("telltale_super")`), and their tests | `QNX-hackathon-worktrees/httpd`, `tt/httpd` (from `483206c`) | **B**: ssh 2223, http 9091 (`source tools/qemu/target-b.env`) |
-| `tt-core-indep-rev-agy` (**new**) | Independent review: first **Part A** (`483206c`), then each part as it lands | `QNX-hackathon-worktrees/review`, `tt/review` (writes only `telltale/reviews/`) | **B**, only when the lock is free |
+| `tt-core-impl-agy` (primary) | Parts **A** (done), **B**, **E** | `QNX-hackathon-worktrees/core`, `tt/core` | **A**: ssh 2222, http 9090 |
+| `tt-core-backup-impl-agy` (**new**) | **Parts C + D only**: new files `obd_gw.c`, `obd_sim.c`, `ble_sim.c` (+ a small header `include/devices.h` if needed), their spawn-table entries in `tt_super.c`, Makefile targets, and their tests in `test/run_m2_devices.sh` | `QNX-hackathon-worktrees/httpd`, `tt/httpd` (from `483206c`; the branch name is historical) | **B**: ssh 2223, http 9091 (`source tools/qemu/target-b.env`) |
+| `tt-core-indep-rev-agy` (**new**) | Independent review: first **Part A** (`483206c`, written by Gemini 4 Carbon), then Parts B/E from the primary as they land. **Not** Parts C/D: those are written on the same model as this reviewer, so `tt-core-rev-agy` (Carbon) or Kilo reviews them | `QNX-hackathon-worktrees/review`, `tt/review` (writes only `telltale/reviews/`) | **B**, only when the lock is free |
 
 **Conflict rules:**
 - Never edit files outside your ownership.
 - Shared files (`Makefile`, `deploy.sh`, `tt_super.c`, `include/*.h`) get **additive, minimal** edits only:
   - add new targets, functions or entries; do not reformat or reorder existing code;
-  - mark each edit with a short comment `/* T-CORE-2 Part B */`.
+  - mark each edit with a short comment `/* T-CORE-2 Part C/D */`.
+  - **Do not touch** `ipc.h`, `ipc.c`, `events.c`, `ledger.*`, `clients.c` or `locd.c` (the primary is editing them). To emit events, call the existing `tt_event()` API unchanged.
+  - `tt_httpd` (primary) will read `obd`/`ble` state. Expose it as **text from your resource managers**, e.g. `cat /dev/obd` → one JSON object per device; `cat /dev/ble` → one JSON object per tag, matching the §4 `/api/state` `obd`/`ble` shapes (rulings R4). Control commands come in as writes to `/dev/obd` (`block 271` / `unblock 271`), accepted only from kernel-verified uid 200 or root. Document this interface at the top of `obd_gw.c` and in `telltale/qnx/DEVICES.md`.
 - The Captain merges `tt/httpd` into `tt/core` after review, and resolves any conflict.
 
 **QNX target B lock:** before deploy or test, run `mkdir ~/qnx-targets/qemu-aarch64le-b/LOCK`. If that fails, someone else holds the lock, so wait. Write your agent name to `LOCK/owner`. Release it with `rm -rf ~/qnx-targets/qemu-aarch64le-b/LOCK`. **Never touch target A** (ssh 2222): the primary implementer owns it.
