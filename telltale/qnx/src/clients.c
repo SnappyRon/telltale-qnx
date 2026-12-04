@@ -12,7 +12,10 @@ static ssize_t read_fix(int fd, char text[128])
 {
     if (lseek(fd, 0, SEEK_SET) == -1)
         return -1;
-    ssize_t n = read(fd, text, 127);
+    ssize_t n;
+    do {
+        n = read(fd, text, 127);
+    } while (n == -1 && errno == EINTR);
     if (n > 0)
         text[n] = '\0';
     if (n == 0) {
@@ -39,7 +42,9 @@ static int poll_fix(int *fd, char text[128])
     if (read_fix(*fd, text) > 0)
         return 0;
     int result = errno;
-    if (close(*fd) == -1)
+    /* If the guardian died, its connection is already gone: close() still
+     * frees the descriptor but reports EBADF, which is expected here. */
+    if (close(*fd) == -1 && errno != EBADF)
         perror("close location client");
     *fd = -1;
     return result;

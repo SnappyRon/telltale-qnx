@@ -215,11 +215,13 @@ static void read_ready(void)
     guardian->detected_ms = -1;
 }
 
+/* The first death after a healthy run restarts at once: while locd is down,
+ * SOS has no location source. Repeated fast deaths back off 100 ms .. 3.2 s. */
 static void defer(struct child *child, int64_t now)
 {
-    if (child->failures < 6)
+    if (child->failures < 7)
         ++child->failures;
-    child->restart_ms = now + (INT64_C(100) << (child->failures - 1));
+    child->restart_ms = child->failures == 1 ? now : now + (INT64_C(100) << (child->failures - 2));
 }
 
 static void reap_children(int64_t now)

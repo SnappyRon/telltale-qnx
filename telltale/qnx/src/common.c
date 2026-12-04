@@ -22,6 +22,10 @@ int64_t tt_ms(clockid_t clock)
 
 int tt_sleep_ms(long ms)
 {
+    if (ms < 0) {
+        errno = EINVAL;
+        return -1;
+    }
     struct timespec remaining = {ms / 1000, ms % 1000 * 1000000};
     while (nanosleep(&remaining, &remaining) == -1) {
         if (errno != EINTR)
