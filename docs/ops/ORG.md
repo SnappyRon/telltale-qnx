@@ -20,6 +20,7 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
 | **Core (QNX C)** | `tt-core-impl-agy` (Antigravity · Claude Opus 5.5, since Dec 4 ~21:55; replaced Codex) | `tt-core-rev-agy` (Antigravity · Gemini 4 Carbon) | impl: `qwen`; review: Claude subagent for the security pass |
 | **Web (dashboard)** | `tt-web-impl-agy` (Gemini 4 Carbon) | `tt-web-rev-kilo` (GLM-5.3) | impl: `qwen`; review: `qwen`; `opencode` once fixed |
 | **AI detective** | Claude API chosen by the Operator (Dec 4; they will provide the account and key later via env var `ANTHROPIC_API_KEY`, never committed). Build with a rules-based fallback + mock LLM until the key arrives | — | — |
+| **Core backup team** (Herdr w9 "TT Backup"; second Agy account, Starter tier, Gemini 4 Hydrogen only) | `tt-core-backup-impl-agy` (w9:p1): Parts C+D, branch `tt/httpd`, QNX target B | `tt-core-indep-rev-agy` (w9:p2): reviews the primary's Parts A/B/E; C+D are reviewed by `tt-core-rev-agy` (Carbon) or Kilo, because the backup implementer uses the same model | QNX target B runs in w9:p3 (ssh 2223, http 9091) |
 | **Watchdog** | `tt-watchdog-kilo` (GLM): reads `herdr agent list` and panes, writes `docs/ops/WATCHDOG.md` | Captain checks it | — |
 
 **Rules:**
@@ -61,3 +62,11 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - `tt-core-impl-agy` was switched to Gemini 4 Carbon (high). Gemini: 57% weekly, 30% of the 5-hour window left.
   - So that the implementer and reviewer use different models, the M2 review will go to a new Kilo (GLM) reviewer, `tt-core-rev-kilo`, reusing the plan at `cbdaa53`.
   - `tt-core-rev-agy` becomes the backup reviewer.
+- **Dec 5, ~05:15 AEDT. Backup team launched** (the Operator asked for it and logged in a second, authorized Agy account).
+  - The account was verified with `/usage` in both new panes: Starter tier, Gemini 4 Hydrogen, 100% weekly quota.
+  - The existing agents are unchanged.
+  - Ownership was split to avoid conflicts. The primary `tt-core-impl-agy` keeps Part B (already in progress, uncommitted edits) and Part E. `tt-core-backup-impl-agy` takes Parts C+D (new files).
+  - `tt-core-indep-rev-agy` reviews Part A (`483206c`) now.
+  - Added a second QNX target B (`tools/qemu/target-b.env`) with a mkdir lock, so the primary's target A is never shared.
+  - Handoff: `telltale/tasks/HANDOFF-backup-team.md`.
+  - **Transition when the primary account's limits reset (Gemini 5-hour ~07:30; Claude weekly ~Dec 11):** the Captain merges `tt/httpd` into `tt/core` after review. The primary returns to full scope. The backup team moves to the AI detective or stands by.
