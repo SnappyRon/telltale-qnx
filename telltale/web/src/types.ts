@@ -2,6 +2,7 @@
 // Written with erasable TypeScript syntax only so Node 24 can also import or strip cleanly.
 
 export type PrivacyMode = 'sharing' | 'discreet' | 'unfollow';
+export type TelemetrySource = 'mock' | 'qnx';
 export type ClientId = 'navigation' | 'cloud' | 'insurer' | 'sos';
 export type PrecisionLevel = 'exact' | 'city' | 'speed' | 'none';
 export type RefusalReason = 'unfollow' | 'revoked' | 'dormant' | 'unknown-app';
@@ -44,7 +45,16 @@ export interface BleSightingState {
   status: string;
 }
 
+export interface ProofSummary {
+  since_seq: number;
+  since_ts_ms: number;
+  refused: number;
+  cloud_disclosures: number;
+  verified: boolean;
+}
+
 export interface TelltaleState {
+  source?: TelemetrySource;
   mode: PrivacyMode;
   sos_released: boolean;
   uptime_s: number;
@@ -53,13 +63,14 @@ export interface TelltaleState {
   guardian: GuardianHealth;
   obd: ObdDeviceState[];
   ble: BleSightingState[];
+  proof?: ProofSummary;
 }
 
 export interface LedgerEntry {
   seq: number;
   ts_ms: number;
-  client: ClientId;
-  precision: PrecisionLevel;
+  client: ClientId | (string & {});
+  precision: PrecisionLevel | 'mode' | 'refused' | (string & {});
   data: string;
   mac: string;
 }
@@ -83,6 +94,7 @@ export interface HistoryRecord {
 }
 
 export interface HistoryResponse {
+  synthetic?: boolean;
   records: HistoryRecord[];
 }
 
@@ -124,7 +136,8 @@ export interface ModeEvent {
 }
 
 export interface CrashEvent {
-  latency_us: number;
+  latency_us?: number;
+  e2e_latency_us?: number;
   ts_ms: number;
 }
 

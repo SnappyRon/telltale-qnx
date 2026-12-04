@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/mode.schema.json",
+  "title": "SSE mode event",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["mode"],
+  "properties": {
+    "mode": { "type": "string", "enum": ["sharing", "discreet", "unfollow"] }
+  }
+}

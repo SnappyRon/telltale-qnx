@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/history.schema.json",
+  "title": "GET /api/history response",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["synthetic", "records"],
+  "properties": {
+    "synthetic": { "const": true },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["ts_ms", "client", "lat", "lon", "parked"],
+        "properties": {
+          "ts_ms": { "type": "integer", "minimum": 0 },
+          "client": { "type": "string" },
+          "lat": { "type": "number" },
+          "lon": { "type": "number" },
+          "parked": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

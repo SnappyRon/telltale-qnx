@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/control-response.schema.json",
+  "title": "POST /api/control response",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["ok"],
+  "oneOf": [
+    {
+      "required": ["ok", "verify"],
+      "properties": {
+        "ok": { "const": true },
+        "verify": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["ok", "entries", "bad_entry"],
+          "properties": {
+            "ok": { "type": "boolean" },
+            "entries": { "type": "integer", "minimum": 0 },
+            "bad_entry": { "type": ["integer", "null"], "minimum": 0 }
+          }
+        }
+      },
+      "description": "Response for tamper_demo action per R1: {ok:true, verify:{...}}"
+    },
+    {
+      "required": ["ok", "error"],
+      "properties": {
+        "ok": { "const": false },
+        "error": { "type": "string" }
+      },
+      "description": "Error response: {ok:false, error:'...'}"
+    },
+    {
+      "required": ["ok"],
+      "properties": {
+        "ok": { "const": true }
+      },
+      "additionalProperties": false,
+      "description": "Success response for non-tamper_demo actions: {ok:true}"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/ledger-verify.schema.json",
+  "title": "GET /api/ledger/verify response",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["ok", "entries", "bad_entry"],
+  "properties": {
+    "ok": { "type": "boolean" },
+    "entries": { "type": "integer", "minimum": 0 },
+    "bad_entry": { "type": ["integer", "null"], "minimum": 0 }
+  }
+}

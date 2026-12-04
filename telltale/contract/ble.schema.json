@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/ble.schema.json",
+  "title": "SSE ble event",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["tag", "trips_seen", "status"],
+  "properties": {
+    "tag": { "type": "string" },
+    "trips_seen": { "type": "integer", "minimum": 0 },
+    "status": { "type": "string" }
+  }
+}
