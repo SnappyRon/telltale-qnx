@@ -50,3 +50,10 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - Gemini quota is back to 100%. The Claude group refreshes ~02:55.
   - T-WEB-1 was handed to `tt-web-rev-kilo` and T-CORE-1 to `tt-core-rev-agy` (Gemini), which holds the QEMU slot.
   - AirTag ruling: no trademarks in UI, assets or video. Plain-text prior-art credits only (E3).
+- **Dec 5, ~03:55 AEDT. M1 complete.**
+  - T-WEB-1 was APPROVED by `tt-web-rev-kilo` (`aaa4a94`) and merged (`6c95a57`).
+  - T-CORE-1 was APPROVED by `tt-core-rev-agy` (`2c7a2eb`; 0 blocker, 2 major, 3 minor) and merged (`b55ca08`).
+  - The major findings F1/F2 became mandatory Part A of T-CORE-2.
+  - T-CORE-2 was assigned to `tt-core-impl-agy`, switched back to Claude Opus 5.5 (high) so the implementer and reviewer use different models.
+  - `tt-core-rev-agy` is preparing the M2 review plan (read-only).
+  - Note: the safety classifier refused a blanket "always allow" for the reviewer's build tool, so the Captain approves agent command prompts one by one.
