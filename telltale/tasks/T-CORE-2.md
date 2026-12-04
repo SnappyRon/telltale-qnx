@@ -105,3 +105,11 @@
     - B-7: `INADDR_ANY` rationale note;
     - B-8: A-m1.
   - The parsing, traversal and limit attacks held up well.
+- **CD-r2** (`tt/review` `93ce7da`, `tt-core-httpd-rev-kilo`): all CD-r1 findings were verified FIXED on target. **New F6 MAJOR**, owner `tt-core-impl-agy` (`tt_httpd.c:601`, `:622`):
+  - `handle_get_state()` parses `key=value` lines, but `/dev/obd` and `/dev/ble` emit one **JSON object per line** (the agreed interface, `DEVICES.md`).
+  - So `/api/state.obd`/`.ble` are always empty.
+  - Fix: embed each validated JSON line directly (bounded length; reject a line that is not a single `{...}` object, or contains control characters).
+  - Add an API-level test: `obd`/`ble` arrays are populated.
+- **T-CORE-3 APPROVED** (`tt/review` `ccb9f37`). Minors:
+  - F1 (`deploy.sh` doesn't ship `run_core3.sh`): primary, Part E.
+  - F2 (HANDOFF doc citations for `MsgReply`/`_RESMGR_NOREPLY`/unblock) and F3 (e2e anchor wording: the stamp is at pulse receipt in `locd`): backup implementer.
