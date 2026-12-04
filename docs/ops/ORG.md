@@ -106,3 +106,8 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
     - 2: exhausted (`indep-rev` standby, `backup-impl-retired`);
     - 3: `tt-core-httpd-rev-agy`;
     - 4: `tt-core-backup-impl-agy`.
+- **Dec 5, ~05:30 AEDT. Account 3 exhausted** ("Individual quota reached… resets in 167h") after committing the Part B plan and harness (`bc5b2df`).
+  - **Lesson: free Starter Agy accounts last ~30–60 min of agent work.** From now on, Kilo (free GLM-5.3, no quota stops so far) is the default for reviews, and Agy accounts are kept for implementation.
+  - `tt-core-httpd-rev-kilo` (w9:p2, replacing the exited Agy session) continues the Part B preliminary review on target C.
+  - Retired: `tt-core-httpd-rev-agy-retired` (w9:p4), `tt-core-indep-rev-agy-retired`.
+  - Third QNX target C (2224/9092, 512 MB) is reserved for reviewers; B for backup implementers; A for the primary.
