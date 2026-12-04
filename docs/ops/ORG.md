@@ -111,3 +111,8 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - `tt-core-httpd-rev-kilo` (w9:p2, replacing the exited Agy session) continues the Part B preliminary review on target C.
   - Retired: `tt-core-httpd-rev-agy-retired` (w9:p4), `tt-core-indep-rev-agy-retired`.
   - Third QNX target C (2224/9092, 512 MB) is reserved for reviewers; B for backup implementers; A for the primary.
+- **Dec 5, 05:32 AEDT. Account 4 exhausted** (resets in ~7 days) after committing:
+  - T-CORE-3 code: `32622de`, `57b190a` (not yet run on target);
+  - CD fixes: `a25f5ec` (the `telltale_obd` channel in `obd_gw`, uid-checked) and `61fc5f8` (fail-closed block persistence);
+  - plus the DEVICES.md notes, committed by the Captain.
+  - **All Agy accounts are now exhausted until account 1's Gemini window refreshes (~07:30).** Kilo reviewers keep running.

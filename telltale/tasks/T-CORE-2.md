@@ -86,11 +86,11 @@
   - See `docs/audits/G0-actions.md`.
 - **CD-r1 (`telltale/reviews/T-CORE-2-CD-r1.md` on `tt/review`, `1f85a22`): CHANGES REQUESTED.**
   - **CD-MAJOR, owner `tt-core-impl-agy` (`tt_super.c`, Part B):** `set_obd_blocked()` sends to the name `telltale_obd`, which nothing attaches. The failure is swallowed and `/api/control obd_block` still returns ok.
-    - Fix: follow the HANDOFF interface. Write `block 271`/`unblock 271` to `/dev/obd` (`tt_super` is root, which is allowed).
-    - Propagate any failure as `{"ok":false,"error":...}`.
-    - Add a test that the dongle is really refused after `obd_block` through the API.
+    - **UPDATE:** the channel side is already fixed by the backup builder: `obd_gw` now attaches `telltale_obd` and checks the sender's kernel uid (`tt/httpd` `a25f5ec`). **Do NOT switch `tt_super` to `/dev/obd` writes**; keep the existing IPC.
+    - Primary still owes: propagate any IPC failure as `{"ok":false,"error":...}` (no swallowed errors).
+    - Add an end-to-end test: `obd_block` via the API, then the dongle is really refused.
   - **CD minors, owner `tt-core-backup-impl-agy`:**
     1. `obd_gw` restart fails open. Persist the block state to the currently unused `TT_OBD_BLOCK_FILE` and reload it before `resmgr_attach` (fail-closed, like `locd`).
     2. BLE/OBD in-memory history resets on restart: add an honesty note to `DEVICES.md`, or persist it.
-    3. Tests grep a stale `super.log`: fix them.
+    3. Tests grep a stale `super.log`: fix them. **Status:** 1 done (`61fc5f8`); 2 done (DEVICES.md notes); 3 open; the results re-run is open (account 4 exhausted).
   - **Part E (primary):** `deploy.sh` must include `tt_httpd`.
