@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/disclosure.schema.json",
+  "title": "SSE disclosure event",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["seq", "client", "precision", "ts_ms"],
+  "properties": {
+    "seq": { "type": "integer", "minimum": 0 },
+    "client": { "type": "string", "enum": ["navigation", "cloud", "insurer", "sos"] },
+    "precision": { "type": "string", "enum": ["exact", "city", "speed", "none"] },
+    "ts_ms": { "type": "integer", "minimum": 0 }
+  }
+}

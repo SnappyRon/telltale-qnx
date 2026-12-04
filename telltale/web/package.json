@@ -12,7 +12,8 @@
     "mock": "node mock/server.ts",
     "typecheck": "tsc --noEmit",
     "screenshots": "node scripts/capture-storyboard.ts",
-    "verify": "node scripts/verify-criteria.ts"
+    "verify": "node scripts/verify-criteria.ts",
+    "contract": "PORT=9195 node scripts/validate-contract.ts"
   },
   "dependencies": {
     "preact": "^10.25.4"

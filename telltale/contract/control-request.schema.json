@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/control-request.schema.json",
+  "title": "POST /api/control request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["action"],
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": [
+        "unfollow_on",
+        "unfollow_discreet",
+        "unfollow_off",
+        "crash",
+        "kill_guardian",
+        "cloud_noncompliant_on",
+        "obd_block",
+        "obd_unblock",
+        "tamper_demo",
+        "reset_demo"
+      ]
+    }
+  }
+}

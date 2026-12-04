@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/guardian_restart.schema.json",
+  "title": "SSE guardian_restart event",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["pid", "downtime_ms", "mode_restored"],
+  "properties": {
+    "pid": { "type": "integer", "minimum": 0 },
+    "downtime_ms": { "type": "integer", "minimum": 0 },
+    "mode_restored": { "type": "string", "enum": ["sharing", "discreet", "unfollow"] }
+  }
+}
