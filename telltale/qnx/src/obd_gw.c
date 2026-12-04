@@ -320,11 +320,18 @@ static int handle_driver_command(const char *cmd)
     if (strcmp(cmd, "block 271") == 0) {
         dongle->seen = true;
         dongle->status = OBD_BLOCKED;
+        if (tt_store(TT_OBD_BLOCK_FILE, "1\n", 2, true) == -1)
+            perror("obd_gw: persist block state");
         fprintf(stderr, "obd_gw: driver blocked unknown-dongle (uid=271)\n");
         emit_obd_event(dongle->name, pid, OBD_BLOCKED);
         return EOK;
     }
     if (strcmp(cmd, "unblock 271") == 0) {
+        if (tt_store(TT_OBD_BLOCK_FILE, "0\n", 2, true) == -1) {
+            int err = errno;
+            perror("obd_gw: persist unblock state");
+            return err;
+        }
         dongle->seen = true;
         dongle->status = OBD_FLAGGED;
         fprintf(stderr, "obd_gw: driver unblocked unknown-dongle (uid=271 -> flagged)\n");
@@ -423,6 +430,31 @@ static int write_obd(resmgr_context_t *ctp, io_write_t *msg, struct obd_ocb *ocb
     return EOK;
 }
 
+static void restore_block_state(void)
+{
+    struct obd_device *dongle = find_device(TT_OBD_DONGLE);
+    if (dongle == NULL)
+        return;
+    char state[2] = {0};
+    if (tt_load(TT_OBD_BLOCK_FILE, state, sizeof state) == 0) {
+        if (state[0] == '1' && state[1] == '\n') {
+            dongle->seen = true;
+            dongle->status = OBD_BLOCKED;
+            fprintf(stderr, "obd_gw: restored persisted block on unknown-dongle (uid=271)\n");
+            return;
+        }
+        if (state[0] == '0' && state[1] == '\n')
+            return;
+        errno = EINVAL;
+    } else if (errno == ENOENT) {
+        return;
+    }
+    /* Corrupted or unreadable block state fails closed on unknown-dongle. */
+    perror("obd_gw: restore block state (failing closed)");
+    dongle->seen = true;
+    dongle->status = OBD_BLOCKED;
+}
+
 int main(void)
 {
     events_fd = open(TT_EVENT_FILE, O_WRONLY | O_APPEND | O_CLOEXEC | O_NOFOLLOW);
@@ -430,6 +462,7 @@ int main(void)
         perror("obd_gw: open Telltale event log");
         return EXIT_FAILURE;
     }
+    restore_block_state();
 
     dispatch_t *dispatch = dispatch_create();
     if (dispatch == NULL) {
