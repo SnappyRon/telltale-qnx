@@ -142,7 +142,9 @@ mode_is unfollow || fail "tightening not immediate"
 no_pending || fail "tightening left a pending request"
 useq=$(ledger | awk -F'|' '$3 == "driver" && $4 == "mode" && $5 == "unfollow" {s = $1} END {print s}')
 proof
-proof | grep -q "^proof since_seq=$useq refused=0 cloud_disclosures=0 verified=1$" || fail "proof after unfollow"
+# The supervised cloud client's open handle is revoked by the generation bump,
+# so its next read may already be a counted refusal; disclosures must be 0.
+proof | grep -Eq "^proof since_seq=$useq refused=[0-9]+ cloud_disclosures=0 verified=1$" || fail "proof after unfollow"
 as 200 "$CTL" mode sharing
 "$CTL" confirm >/dev/null
 as 200 "$CTL" mode discreet
@@ -203,6 +205,7 @@ echo "PASS 6: cancel (uid 200), supersede and tighten each end the hold with a s
 
 echo "===== 7. Proof line across pending/expired/committed cycles and locd restarts ====="
 to_unfollow
+sleep 2 # let the supervised cloud client's one-shot "revoked" refusal land first
 useq=$(ledger | awk -F'|' '$3 == "driver" && $4 == "mode" && $5 == "unfollow" {s = $1} END {print s}')
 as 220 "$CLIENT" cloud --noncompliant 10 || fail "noncompliant cloud retries failed"
 p0=$(proof)
