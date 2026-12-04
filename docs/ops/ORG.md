@@ -85,3 +85,7 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
     - account 2: `tt-core-backup-impl-agy` (+ `indep-rev` until it retires);
     - account 3: `tt-core-httpd-rev-agy`.
   - No account emails are recorded in the repo.
+- **Dec 5, ~05:25 AEDT.**
+  - `tt-core-impl-agy` (account 1) paused again on the Gemini 5-hour limit (refreshes ~07:30) after committing Part B (`f5f18bf`, `tt_httpd` + `tt_super` control channel; not yet self-tested).
+  - Before it received the scope change, it had started `obd_gw`/`obd_sim` (uncommitted). The Captain preserved that as branch `tt/core-obd-draft` (`5f4a0aa`, reference only) and restored `tt/core` to `f5f18bf`. Part C is owned by `tt-core-backup-impl-agy` (`a173daf`).
+  - `tt-core-httpd-rev-agy` was asked for a PRELIMINARY review of `f5f18bf` while the primary is paused.
