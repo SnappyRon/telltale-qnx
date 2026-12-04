@@ -180,3 +180,138 @@ failed:
     ledger->writable = false;
     return -1;
 }
+
+static int seed_tamper_entries(int fd, const uint8_t key[TT_KEY_BYTES])
+{
+    struct tt_chain chain = {0};
+    memset(chain.previous, '0', sizeof chain.previous);
+    static const char *const samples[3][3] = {
+        {"cloud", "exact", "-33.868820,151.209290"},
+        {"insurer", "speed", "40km/h"},
+        {"cloud", "exact", "-33.869040,151.208960"}
+    };
+    int64_t base_ms = tt_ms(CLOCK_REALTIME);
+    if (base_ms < 0)
+        base_ms = 1796400000000;
+    for (size_t i = 0; i < 3; ++i) {
+        char line[RECORD_MAX];
+        int body = snprintf(line, sizeof line, "%" PRIu64 "|%" PRId64 "|%s|%s|%s",
+                            chain.entries, base_ms + (int64_t)(i * 1000),
+                            samples[i][0], samples[i][1], samples[i][2]);
+        if (body < 0 || (size_t)body + TT_MAC_HEX + 2 > sizeof line)
+            return -1;
+        char mac[TT_MAC_HEX];
+        sign(key, line, (size_t)body, &chain, mac);
+        line[body] = '|';
+        memcpy(line + body + 1, mac, sizeof mac);
+        line[body + 1 + sizeof mac] = '\n';
+        size_t len = (size_t)body + 1 + sizeof mac + 1;
+        if (tt_write_all(fd, line, len) == -1)
+            return -1;
+        memcpy(chain.previous, mac, sizeof mac);
+        ++chain.entries;
+    }
+    return 0;
+}
+
+int tt_tamper_copy(uint64_t *entries, uint64_t *bad_entry)
+{
+    uint8_t key[TT_KEY_BYTES];
+    if (tt_load_key(key) == -1)
+        return -1;
+
+    int dst = open(TT_TAMPER_FILE, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (dst == -1)
+        return -1;
+
+    int src = open(TT_LEDGER_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    uint64_t lines = 0;
+    off_t prev_nl = -1, last_nl = -1, pos = 0;
+    if (src != -1) {
+        char buf[4096];
+        for (;;) {
+            ssize_t n = read(src, buf, sizeof buf);
+            if (n == -1) {
+                if (errno == EINTR)
+                    continue;
+                (void)close(src);
+                goto fail;
+            }
+            if (n == 0)
+                break;
+            if (tt_write_all(dst, buf, (size_t)n) == -1) {
+                (void)close(src);
+                goto fail;
+            }
+            for (ssize_t i = 0; i < n; ++i) {
+                if (buf[i] == '\n') {
+                    prev_nl = last_nl;
+                    last_nl = pos + i;
+                    ++lines;
+                }
+            }
+            pos += n;
+        }
+        if (close(src) == -1)
+            goto fail;
+    } else if (errno != ENOENT) {
+        goto fail;
+    }
+
+    if (lines == 0) {
+        if (seed_tamper_entries(dst, key) == -1)
+            goto fail;
+        struct stat st;
+        if (fstat(dst, &st) == -1)
+            goto fail;
+        pos = 0;
+        char buf[1024];
+        while (pos < st.st_size) {
+            ssize_t n = pread(dst, buf, sizeof buf, pos);
+            if (n <= 0)
+                goto fail;
+            for (ssize_t i = 0; i < n; ++i) {
+                if (buf[i] == '\n') {
+                    prev_nl = last_nl;
+                    last_nl = pos + i;
+                    ++lines;
+                }
+            }
+            pos += n;
+        }
+    }
+
+    /* Mutate 1 byte in the data field of the second-to-last entry (or entry 0 if
+     * only 1 exists) on the temporary copy; never touches TT_LEDGER_FILE. */
+    off_t target_nl = lines >= 2 ? prev_nl : last_nl;
+    off_t edit_off = target_nl - (off_t)TT_MAC_HEX - 2;
+    if (edit_off < 0)
+        goto fail;
+    char orig = 0;
+    if (pread(dst, &orig, 1, edit_off) != 1)
+        goto fail;
+    char mutated = orig == '9' ? '8' : '9';
+    if (pwrite(dst, &mutated, 1, edit_off) != 1)
+        goto fail;
+
+    struct tt_chain chain;
+    int status = tt_verify(dst, key, &chain);
+    (void)close(dst);
+    (void)tt_unlink(TT_TAMPER_FILE);
+    if (status != 1) {
+        errno = EIO;
+        return -1;
+    }
+    *entries = lines;
+    *bad_entry = chain.entries;
+    return 0;
+
+fail:
+    {
+        int saved = errno;
+        (void)close(dst);
+        (void)tt_unlink(TT_TAMPER_FILE);
+        errno = saved;
+        return -1;
+    }
+}

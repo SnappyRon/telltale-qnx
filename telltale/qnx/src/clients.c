@@ -148,7 +148,7 @@ int main(int argc, char **argv)
                 printf("cloud client: location reads paused until access returns\n");
             }
         }
-        if (tt_sleep_ms(1000) == -1) {
+        if (tt_sleep_ms(noncompliant && attempts == 0 ? 250 : 1000) == -1) {
             perror("pace location client");
             return EXIT_FAILURE;
         }
