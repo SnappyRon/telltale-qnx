@@ -8,6 +8,7 @@ import type {
 
 export interface CrashTelemetry {
   latencyUs: number | null;
+  e2eLatencyUs: number | null;
   tsMs: number | null;
 }
 
@@ -67,12 +68,25 @@ export function SosGuardianPanel({
               </span>
             </div>
             <div class="sos-metric-box">
-              <span class="sos-metric-label">Pulse → SOS Release Latency</span>
-              <span class="sos-metric-value mono-cell" data-testid="sos-latency">
-                {crashInfo.latencyUs !== null
-                  ? `${crashInfo.latencyUs} µs (${timingTag})`
-                  : `Released (${timingTag})`}
-              </span>
+              <span class="sos-metric-label">Crash → SOS Timing</span>
+              <div class="sos-timing-list">
+                <div class="sos-timing-row">
+                  <span class="sos-timing-name">Guardian release</span>
+                  <span class="sos-timing-val mono-cell" data-testid="sos-latency">
+                    {crashInfo.latencyUs !== null
+                      ? `${crashInfo.latencyUs} µs (${timingTag})`
+                      : `Released (${timingTag})`}
+                  </span>
+                </div>
+                {crashInfo.e2eLatencyUs !== null && (
+                  <div class="sos-timing-row">
+                    <span class="sos-timing-name">SOS app has coordinates</span>
+                    <span class="sos-timing-val mono-cell" data-testid="sos-e2e-latency">
+                      {`${crashInfo.e2eLatencyUs} µs (${timingTag})`}
+                    </span>
+                  </div>
+                )}
+              </div>
               <span class="sos-metric-sub">
                 {isMockSource
                   ? 'Mock placeholder · Not a QNX measurement'

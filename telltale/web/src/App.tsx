@@ -123,6 +123,7 @@ export function App() {
   });
   const [crashInfo, setCrashInfo] = useState<CrashTelemetry>({
     latencyUs: null,
+    e2eLatencyUs: null,
     tsMs: null,
   });
   const [restartInfo, setRestartInfo] = useState<RestartTelemetry>({
@@ -356,8 +357,15 @@ export function App() {
         case 'crash': {
           const ev = payload as SSEEventMap['crash'];
           setCrashInfo((prev) => ({
-            latencyUs: typeof ev.latency_us === 'number' ? ev.latency_us : prev.latencyUs,
-            tsMs: ev.ts_ms,
+            latencyUs:
+              typeof ev.latency_us === 'number' && Number.isFinite(ev.latency_us)
+                ? ev.latency_us
+                : prev.latencyUs,
+            e2eLatencyUs:
+              typeof ev.e2e_latency_us === 'number' && Number.isFinite(ev.e2e_latency_us)
+                ? ev.e2e_latency_us
+                : prev.e2eLatencyUs,
+            tsMs: typeof ev.ts_ms === 'number' ? ev.ts_ms : prev.tsMs,
           }));
           setState((prev) => {
             if (!prev) return prev;
@@ -495,7 +503,7 @@ export function App() {
           setVerifyState(res.verifyResult);
         }
         if (action === 'reset_demo') {
-          setCrashInfo({ latencyUs: null, tsMs: null });
+          setCrashInfo({ latencyUs: null, e2eLatencyUs: null, tsMs: null });
           setRestartInfo({ modeRestored: null, atMs: null });
           setActivity(createInitialActivity());
           setUnknownRefusals({ count: 0, lastAt: 0 });
