@@ -752,10 +752,16 @@ static int unblock_device(resmgr_context_t *ctp, io_pulse_t *msg, struct locatio
         (void)pthread_mutex_unlock(&sos_lock);
     }
     if (matched != 0) {
-        if (MsgError(matched, EINTR) == -1 && errno != ESRCH)
-            perror("unblock SOS reader");
+        struct _msg_info info;
+        if (MsgInfo(matched, &info) != -1 && (info.flags & _NTO_MI_UNBLOCK_REQ) != 0) {
+            if (MsgError(matched, EINTR) == -1 && errno != ESRCH)
+                perror("unblock SOS reader");
+        }
         return _RESMGR_NOREPLY;
     }
+    struct _msg_info info;
+    if (MsgInfo(ctp->rcvid, &info) == -1 || (info.flags & _NTO_MI_UNBLOCK_REQ) == 0)
+        return _RESMGR_NOREPLY;
     return _RESMGR_DEFAULT;
 }
 

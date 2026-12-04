@@ -1,11 +1,16 @@
 #include "telltale.h"
+#include "sos_msg.h"
 
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/neutrino.h>
 #include <sys/stat.h>
+#include <sys/syspage.h>
 #include <unistd.h>
 
 static ssize_t read_fix(int fd, char text[128])
@@ -33,10 +38,10 @@ static void report(int result, const char *text)
         printf("uid=%u refused errno=%d (%s)\n", (unsigned)geteuid(), result, strerror(result));
 }
 
-static int poll_fix(int *fd, char text[128])
+static int poll_fix(int *fd, char text[128], int extra_flags)
 {
     if (*fd == -1)
-        *fd = open(TT_LOCATION, O_RDONLY | O_CLOEXEC);
+        *fd = open(TT_LOCATION, O_RDONLY | O_CLOEXEC | extra_flags);
     if (*fd == -1)
         return errno;
     if (read_fix(*fd, text) > 0)
@@ -48,6 +53,119 @@ static int poll_fix(int *fd, char text[128])
         perror("close location client");
     *fd = -1;
     return result;
+}
+
+/* Strip optional "<cycles> <latency_us>" metadata appended to SOS replies so
+ * user-facing coordinate lines stay unchanged while extracting timing fields. */
+static void parse_sos_reply(char text[128], uint64_t *cycles, int64_t *latency_us)
+{
+    *cycles = 0;
+    *latency_us = 0;
+    char *first_sp = strchr(text, ' ');
+    if (first_sp == NULL)
+        return;
+    char *second_sp = strchr(first_sp + 1, ' ');
+    if (second_sp == NULL)
+        return;
+    char *end1 = NULL;
+    errno = 0;
+    unsigned long long c = strtoull(second_sp + 1, &end1, 10);
+    if (errno == 0 && end1 != second_sp + 1 && *end1 == ' ') {
+        char *end2 = NULL;
+        long long lat = strtoll(end1 + 1, &end2, 10);
+        if (errno == 0 && end2 != end1 + 1 && (*end2 == '\n' || *end2 == '\0')) {
+            *cycles = (uint64_t)c;
+            *latency_us = (int64_t)lat;
+        }
+    }
+    second_sp[0] = '\n';
+    second_sp[1] = '\0';
+}
+
+static void report_sos_e2e(int fd, int64_t latency_us, int64_t e2e_latency_us)
+{
+    int64_t ts_ms = tt_ms(CLOCK_REALTIME);
+    if (ts_ms <= 0) {
+        perror("clock_gettime for SOS e2e");
+        return;
+    }
+    struct tt_sos_e2e_msg msg = {
+        .hdr = {
+            .type = _IO_MSG,
+            .combine_len = sizeof msg.hdr,
+            .mgrid = TT_SOS_MGRID,
+            .subtype = TT_SOS_SUB_E2E
+        },
+        .latency_us = latency_us,
+        .e2e_latency_us = e2e_latency_us,
+        .ts_ms = ts_ms
+    };
+    uint64_t timeout_ns = UINT64_C(500000000);
+    if (TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY,
+                     NULL, &timeout_ns, NULL) == -1 ||
+        MsgSend(fd, &msg, sizeof msg, NULL, 0) == -1) {
+        if (errno != EBADF && errno != ESRCH && errno != ECONNRESET)
+            perror("report SOS e2e latency");
+    }
+}
+
+static int run_sos(void)
+{
+    /* Pin to CPU 0 (matching crashd and locd's crash thread) per QNX SMP ClockCycles() guidance. */
+    if (ThreadCtl(_NTO_TCTL_RUNMASK, (void *)(uintptr_t)0x01) == -1) {
+        perror("pin SOS client to CPU 0");
+        return EXIT_FAILURE;
+    }
+    uint64_t cycles_per_sec = SYSPAGE_ENTRY(qtime)->cycles_per_sec;
+    if (cycles_per_sec == 0) {
+        fprintf(stderr, "sos client: missing ClockCycles frequency\n");
+        return EXIT_FAILURE;
+    }
+
+    int fd = -1;
+    uint64_t last_crash_cycles = 0;
+    for (;;) {
+        if (fd == -1) {
+            fd = open(TT_LOCATION, O_RDONLY | O_CLOEXEC);
+            if (fd == -1) {
+                if (tt_sleep_ms(20) == -1) {
+                    perror("wait for location device");
+                    return EXIT_FAILURE;
+                }
+                continue;
+            }
+        }
+
+        char text[128] = {0};
+        ssize_t n = read_fix(fd, text);
+        if (n > 0) {
+            uint64_t end_cycles = ClockCycles();
+            uint64_t start_cycles = 0;
+            int64_t latency_us = 0;
+            parse_sos_reply(text, &start_cycles, &latency_us);
+            if (start_cycles != 0 && start_cycles != last_crash_cycles) {
+                last_crash_cycles = start_cycles;
+                uint64_t delta = end_cycles >= start_cycles &&
+                                 end_cycles - start_cycles <= (uint64_t)INT64_MAX
+                                     ? end_cycles - start_cycles
+                                     : 0;
+                int64_t e2e_us = (int64_t)((long double)delta * 1000000 / cycles_per_sec);
+                report_sos_e2e(fd, latency_us, e2e_us);
+                printf("SOS client: accepted a crash location for simulated uplink (e2e=%" PRId64 " us)\n",
+                       e2e_us);
+            }
+            continue;
+        }
+
+        /* locd died or cancelled our blocked read; close and reconnect cleanly. */
+        if (close(fd) == -1 && errno != EBADF)
+            perror("close SOS location handle");
+        fd = -1;
+        if (tt_sleep_ms(20) == -1) {
+            perror("pace SOS reconnect");
+            return EXIT_FAILURE;
+        }
+    }
 }
 
 static int hold(void)
@@ -111,9 +229,11 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     if (held)
         return hold();
+    if (sos && !once)
+        return run_sos();
 
     unsigned tries = 0, allowed = 0, denied = 0;
-    bool paused = false, sos_active = false;
+    bool paused = false;
     int fd = -1;
     for (;;) {
         struct stat metadata;
@@ -122,14 +242,16 @@ int main(int argc, char **argv)
         if (!paused || stat(TT_LOCATION, &metadata) == 0) {
             paused = false;
             char text[128] = {0};
-            int result = poll_fix(&fd, text);
+            int result = poll_fix(&fd, text, once && sos ? O_NONBLOCK : 0);
+            if (sos && result == 0) {
+                uint64_t unused_cycles;
+                int64_t unused_lat;
+                parse_sos_reply(text, &unused_cycles, &unused_lat);
+            }
             if (once) {
                 report(result, text);
                 return result == 0 ? EXIT_SUCCESS : result == EACCES ? 3 : EXIT_FAILURE;
             }
-            if (sos && result == 0 && !sos_active)
-                printf("SOS client: accepted a crash location for simulated uplink\n");
-            sos_active = result == 0;
 
             if (attempts != 0) {
                 ++tries;
