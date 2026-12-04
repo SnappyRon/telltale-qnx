@@ -1,6 +1,6 @@
 # Watchdog Status Report
 
-**Timestamp:** 2026-12-04T18:13:31Z
+**Timestamp:** 2026-12-04T20:46:56Z
 
 ## Registry
 
@@ -8,66 +8,68 @@
 |---|---|---|---|---|
 | tt-watchdog-kilo (w6:p2) | n/a (Kilo) | Kilo / GLM-5.3-Flash | Watchdog (self) | none (self) |
 | tt-compliance-research-kilo (w6:p3) | n/a (Kilo) | Kilo / GLM-5.3-Flash | Compliance research (done) | not specified |
-| tt-core-impl-agy (w7:p1) | 1 (primary) | Antigravity / Gemini 4 Carbon (High) | Core implementer — Part B (committed f5f18bf), E; target A | tt-core-backup-impl-agy (C+D) |
-| tt-core-rev-agy (w7:p2) | 1 (primary) | Antigravity / Gemini 4 Carbon (High) | Core reviewer (backup role); M2 plan done | tt-core-rev-kilo (planned) |
+| tt-core-impl-agy (w7:p1) | 1 (primary) | Antigravity / Gemini 4 Carbon (High) | Core implementer — tt_httpd + Part E + integration, target A | tt-qnx-principal-claude (C1/C2/D6) |
+| tt-uiux-rev-agy (w7:p2) | 1 (primary) | Antigravity / Gemini 4 Carbon (High) | UI/UX reviewer (was tt-core-rev-agy) | not specified |
 | tt-web-impl-agy (w8:p1) | 1 (primary) | Antigravity / Gemini 4 Neon (Medium) | Web implementer (T-WEB-1 merged) | not specified |
-| tt-web-rev-kilo (w8:p2) | n/a (Kilo) | Kilo / GLM-5.3-Flash | Web reviewer (T-WEB-1 APPROVED) | not specified |
-| tt-core-backup-impl-agy-retired (w9:p1) | 2 (exhausted) | Antigravity / Gemini 4 Hydrogen (High) | Retired backup builder (renamed) | n/a |
-| tt-core-indep-rev-agy (w9:p2) | 2 (exhausted) | Antigravity / Gemini 4 Hydrogen (High) | Part A reviewer — APPROVED, standby | tt-core-rev-agy / Kilo |
-| tt-core-httpd-rev-agy (w9:p4) | 3 (Starter, private HOME) | Antigravity / Gemini 4 Hydrogen (High) | Security reviewer — Part B (prelim) + E | not specified |
-| tt-core-devices-rev-kilo (w9:p5) | n/a (Kilo) | Kilo / GLM-5.3-Flash | Reviewer — Parts C+D | not specified |
-| tt-core-backup-impl-agy (w9:p6) | 4 (Starter, private HOME) | Antigravity / Gemini 4 Hydrogen (High) | Backup implementer — Parts C+D results + fixes; target B | primary tt-core-impl-agy |
-| tt-principal-auditor-claude (gate) | n/a (Claude subagent) | Claude Opus (fresh per gate) | Principal QNX Technical Auditor (gates G0–G4) | n/a |
+| tt-web-rev-kilo (w8:p2) | n/a (Kilo) | Kilo / GLM-5.3-Flash | Web reviewer (T-WEB-2) | not specified |
+| tt-contract-impl-kilo (w9:p1) | n/a (Kilo) | Kilo / Auto Free (Nemotron 3 Ultra free) | Contract schema skeleton (G1 cond 5) | not specified |
+| tt-core-backup-impl-agy (w9:p6) | 4 (exhausted) | Antigravity / Gemini 4 Hydrogen (High) | Backup implementer — Parts C+D (results done) | primary tt-core-impl-agy |
+| tt-qnx-principal-claude (w9:p8) | Claude acct B | Claude (separate subscription) | Principal QNX Specialist — C1/C2/D6, target B | n/a (reviews by other model family) |
+| tt-core-devices-rev-kilo (w9:p5) | n/a (Kilo) | Kilo / GLM-5.3-Flash | Reviewer — Parts C+D / T-CORE-3 | not specified |
+| tt-core-httpd-rev-kilo (w9:p2) | n/a (Kilo) | Kilo / GLM-5.3-Flash | Reviewer — tt_httpd security | not specified |
+| tt-web-backup-impl-agy-retired (w9:p4) | retired | Antigravity (retired) | Retired web backup builder | n/a |
 
 **Codex compliance:** `tt-core-impl-codex` absent; no Codex activity. No violation.
 
 ## Account drift check
 
-No drift. w7 panes show Gemini Carbon = account 1; w9 panes (p1/p2/p4/p6) all show Starter/Hydrogen = accounts 2/3/4 as mapped; w8 shows Neon = account 1 (primary). No pane shows a tier/model inconsistent with its mapped account. Emails not recorded.
+No drift. Account-1 Agy panes (w7:p1/p2, w8:p1) show Gemini Carbon/Neon; w9:p6 shows Hydrogen = account 4; w9:p8 is Claude account B; Kilo panes are model-only. No pane shows a tier/model inconsistent with its mapped account. Emails not recorded.
 
-## /logout check (default-home panes w7:*, w9:p1, w9:p2)
+## /logout check (default-home Agy panes w7:*)
 
-No `/logout` typed in any default-home Agy pane. w7:p1 and w7:p2 show only `/model`; w9:p1 (retired) and w9:p2 (standby) show no `/logout`. No shared-login change detected.
+No `/logout` typed in w7:p1 or w7:p2 (w7:p1 shows only `/model`; w7:p2 shows review output). No shared-login change detected. (w9:p1/p2 are now Kilo panes, not default-home Agy.)
 
 ## Agent Status
 
 | Agent | Status | Current Task | Blockers | Usage Notes |
 |---|---|---|---|---|
 | tt-compliance-research-kilo (w6:p3) | idle | Delivered research (docs/compliance/) | None | 56.3K (6%) |
-| tt-core-impl-agy (w7:p1) | idle (paused) | Part B committed (f5f18bf); paused on Gemini 5-hr limit | **Quota (acct 1):** "⚠ Your AI credits balance is too low to continue." (cfc18875-…-253,-257) | resumes ~07:30 |
-| tt-core-rev-agy (w7:p2) | idle | M2 plan (cbdaa53); standing by for handoff | None | acct 1 |
+| tt-core-impl-agy (w7:p1) | working | G1 Item 1: tt_httpd/obd_gw/tt_super (F6, G0-04, D4/D5, C4, C8/B-5); edited tt_super.c; ran make; 0/4 steps | None (no dialog) | acct 1; status line "Gemini 4 Carbon · high" |
+| tt-uiux-rev-agy (w7:p2) | idle | Delivered UIUX-r1.md: CHANGES REQUIRED, 7.2/10 (7 MUST, 6 SHOULD, 3 COULD) | None | acct 1 |
 | tt-web-impl-agy (w8:p1) | idle | T-WEB-1 merged; residual build | **Quota (acct 1):** "AI credits balance too low" (46f5a952-…-241) | Neon Medium |
-| tt-web-rev-kilo (w8:p2) | idle | T-WEB-1 APPROVED (aaa4a94) | None | 150.3K (15%) |
-| tt-core-backup-impl-agy-retired (w9:p1) | idle | Renamed; account 2 exhausted | **Quota (acct 2):** "AI credits balance too low" (6f55cfe6-…-114,-116) | retired |
-| tt-core-indep-rev-agy (w9:p2) | idle (standby) | Part A APPROVED (8ddca2b); retired to standby | None | acct 2; no quota use |
-| tt-core-httpd-rev-agy (w9:p4) | working | Prelim review of f5f18bf; attack_http.mjs self-test vs mock; static read | None | acct 3 |
-| tt-core-devices-rev-kilo (w9:p5) | working | Reviewing Parts C+D (read ble_sim.c) | None | 47.8K (5%) |
-| tt-core-backup-impl-agy (w9:p6) | working | Acquiring target B lock; 12 edits (C+D files) | None (no dialog) | acct 4; no quota error |
+| tt-web-rev-kilo (w8:p2) | idle | T-WEB-2 review probes (spoofed-Origin 403, GET 200) | **Kilo 429:** "Too Many Requests: {\"status\":429,\"title\":\"Too Many Requests\"}" (temporary free-model limit) | 126.5K (13%) |
+| tt-contract-impl-kilo (w9:p1) | idle | Contract skeleton done; 13/14 checks pass (1 documented mismatch) | **Kilo quota:** "Individual quota reached. Please upgrade… Resets in 166h39m34s." | 85.3K (33%) |
+| tt-core-backup-impl-agy (w9:p6) | idle | Parts C+D results committed; fixes pending | **Quota (acct 4):** "Individual quota reached… Resets in 167h22m27s." | Hydrogen |
+| tt-qnx-principal-claude (w9:p8) | working | Assignment: C1/C2/D6 (locd pending loosening + uid 205 confirm; signed reset), target B | None in status line | Status line only: "auto mode on · gh auth login for PR status · esc to interrupt"; no /usage limit message; no subagents reported |
+| tt-core-devices-rev-kilo (w9:p5) | idle | C/D + T-CORE-3 review delivered (F6 MAJOR: /api/state obd/ble empty) | None | 250.4K (25%) |
+| tt-core-httpd-rev-kilo (w9:p2) | idle | tt_httpd review delivered (F2/F3 FIXED; new F6) | None | 228.0K (23%) |
+| tt-web-backup-impl-agy-retired (w9:p4) | idle | Retired | retired | exhausted acct |
 
 ## Ownership / Target checks
 
-- **(a) Target A (2222) by non-primary:** none. All w9 reviewers are target-B-only; no deploy to A.
-- **(b) Backup editing non-owned (ipc.*, events.c, ledger.*, clients.c, locd.c):** none — tt-core-backup-impl-agy (w9:p6) edits only C+D files + marked additive tt_super/Makefile.
-- **(c) Reviewer editing non-review files:** none — tt-core-devices-rev-kilo read-only; tt-core-httpd-rev-agy edits only telltale/reviews/ (plan + harness/attack_http.mjs).
-- **(d) Quota per account:** acct 1 — tt-core-impl-agy & tt-web-impl-agy "credits too low"; acct 2 — exhausted (retired builder); acct 3 — no error; acct 4 — no error.
+- **(a) Target A (2222) by non-primary:** none. Principal and reviewers are target-B/C only.
+- **(b) Backup editing non-owned (ipc.*, events.c, ledger.*, clients.c, locd.c):** none observed.
+- **(c) Reviewer editing non-review files:** none — reviewers write only telltale/reviews/.
+- **(d) Quota per account:** acct 1 — tt-web-impl-agy "credits too low"; acct 4 — tt-core-backup-impl-agy "Individual quota reached"; Claude acct B — no limit message in status line; Kilo — tt-web-rev-kilo 429 + tt-contract-impl-kilo individual quota reached.
 
 ## New Commits
 
 New since last check:
 ```
-1bd7d69 Registry: account 4 for backup implementer, Kilo C+D reviewer, private-home rule
-bc5b2df review(core): add T-CORE-2 Part B verification plan and attack harness
-f3bc8a9 T-CORE-2 Part C/D: add DEVICES.md, deploy updates, and run_m2_devices.sh
-329c570 T-CORE-2: Part A approved; follow-ups A-m1/A-m2 for Part E
-8ddca2b Review T-CORE-2 Part A (483206c): APPROVE, F1-F5 FIXED
-19a038c Add Principal QNX Technical Auditor charter (gate-only quality gate G0-G4)
-63a8135 T-CORE-2 Part C/D: add supervisor entries and Makefile targets for obd/ble
-bb15277 T-CORE-2 Part D: add /dev/ble synthetic Bluetooth tracker simulator
+e88fecd Principal QNX Specialist charter (Claude account B)
+6544f96 Core G1 item 1: tt_httpd NDJSON state (F6), G0-04/B-1 gate, D4/D5, C4, C8/B-5
+3ec7cd9 UI/UX review r1 of design round 2: CHANGES REQUIRED, 7.2/10 (tt-uiux-rev-agy)
+afc5480 C1/C2: ttctl confirm/cancel/reset; reset_demo goes through locd
+7b36b93 C1: hold privacy loosening in locd until in-car uid 205 confirms
+6beed69 Registry: Claude implementer confirmed on separate account
+181e200 Design: round-2 renders (MOCK DATA) for UI/UX review
+7ef971c G1 entry condition 5: contract schema skeleton
 ```
 
 ## Recommended Captain Actions
 
-- **Primary acct 1 paused:** tt-core-impl-agy resumes ~07:30; Part B (f5f18bf) committed but untested — tt-core-httpd-rev-agy is doing the prelim review meanwhile.
-- **Account 2 exhausted:** retired builder + indep-rev on standby (no quota use); C+D fixes now on account 4 (tt-core-backup-impl-agy, w9:p6).
-- tt-core-httpd-rev-agy (acct 3) and tt-core-devices-rev-kilo (C+D) progressing — no action.
-- No account drift, no `/logout` in default-home panes, no target-A/ownership violations, no Codex activity.
+- **Kilo free-model limits:** tt-web-rev-kilo hit 429 (temporary); tt-contract-impl-kilo hit individual quota (resets ~166h). Stagger Kilo work or wait for reset.
+- **Account 4 exhausted:** tt-core-backup-impl-agy "Individual quota reached" (resets ~167h); C+D fixes blocked until reset or reassignment.
+- **tt-qnx-principal-claude (Claude acct B):** working C1/C2/D6; no usage/limit message in status line and no subagents reported — no action.
+- tt-core-impl-agy (acct 1) on G1 Item 1; tt-uiux-rev-agy delivered 7.2/10 CHANGES REQUIRED — dispatch round 3.
+- No account drift, no `/logout`, no target-A/ownership/Codex violations.

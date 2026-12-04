@@ -164,3 +164,8 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - It never approves its own code.
   - Current assignment: C1/C2/D6 (locd pending loosening with console confirm; signed reset), plus a mandatory evidence-based study (`docs/specialist/STUDY-NOTES.md`).
   - The Watchdog monitors its status and usage via status lines only.
+- **Dec 5, ~08:00 AEDT.** `tt-qnx-principal-claude` delivered the study notes (`f332e99`, 24 official QNX 8.0 doc citations) and **C1/C2/D6 on locd** (`51403d4`; `C1_RESULTS.md`: 35 PASS on target B). Uids 0, 200 and 220 are refused on `/dev/location-confirm`; only uid 205 commits; 15 s expiry by kernel timer pulse.
+  - In review: `tt-core-devices-rev-kilo` (target C).
+  - Captain decision: `reset_demo` must not unblock the OBD dongle (routed to the primary).
+  - Specialist's next task: "SOS under attack" latency study (idle vs loaded, target B).
+  - Target B's console pane had closed; the specialist relaunched B headless (one instance verified).
