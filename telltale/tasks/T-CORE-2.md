@@ -1,0 +1,72 @@
+# T-CORE-2: QNX core, milestone 2 (review fixes, tt_httpd, obd_gw, ble_sim)
+
+**Department:** Core · **Branch:** `tt/core` (rebase or merge `main` first; M1 and Web M1 are merged at `b55ca08`) · **Worktree:** `../QNX-hackathon-worktrees/core`
+**Judging criteria served:** Technological implementation, Bonus (QNX-specific tech), Design (the dashboard runs live from QNX), Potential impact.
+
+**Read first:**
+- `telltale/ARCHITECTURE.md` (§3 processes, §4 API, §6 honest scope)
+- `telltale/reviews/T-CORE-1-r1.md` (findings F1–F5)
+- `telltale/web/QUESTIONS.md`, `telltale/qnx/QUESTIONS.md` (rulings below)
+- `telltale/web/HANDOFF.md` and `telltale/web/mock/server.ts`: **the mock is the behavioural reference for §4**. Your `tt_httpd` must make the dashboard behave the same against real QNX.
+- `docs/compliance/official-resources.md`: cite the official QNX 8.0 doc page in the HANDOFF for each non-trivial API.
+
+## Captain rulings (binding; they are now part of the contract)
+- **R1. `tamper_demo` response.** HTTP returns `{"ok":true,"verify":{"ok":false,"entries":N,"bad_entry":K}}` **and** emits an SSE `ledger_verify` event. It never touches the real ledger.
+- **R2. `guardian_restart.mode_restored`.** This is the restored mode **string** (`"sharing"|"discreet"|"unfollow"`). The web already accepts it.
+- **R3. Last-Event-ID.** Every SSE event carries `id: <n>`, a monotonic line number in `events.jsonl`. On reconnect with `Last-Event-ID`, replay the events after it (bounded: at most the last 500).
+- **R4. `ble` entries.** Known items (`known:true`, `status:"known"`) appear alongside unknown ones (`status:"monitoring"|"flagged"`).
+- **R5. Core Q1.** No count field; keep the ledger format. **Q2:** `seq` is not unique per disclosure event; this is accepted. **Q3:** no retention work in M2. `events.jsonl` gets a simple size cap in `tt_httpd`/`tt_super` (rotate to `events.1.jsonl` at 1 MB).
+- **R6. `/api/history?hours=168`.** This is a synthetic week, generated deterministically on QNX from the route data plus the real recent `cloud` accesses, and labelled `"synthetic":true` in the response. It must produce the overnight-parked pattern the dashboard shows.
+
+## Scope (in this order; commit after each part)
+
+### Part A: M1 review fixes (do these first)
+1. **F1 (MAJOR):** `stat()`/`ls -l /dev/location*` must work for root and uid 200 with no `EACCES` and no false `unknown-app` refusal events. Log `unknown-app` only on real `_IO_CONNECT_OPEN` read attempts.
+2. **F2 (MAJOR):** in `release_sos()`, publish `sos_deadline` and sample `ClockCycles()` **immediately**, then persist the crash latch and emit the event. The measured latency must be pulse → in-memory SOS release, with no disk I/O inside it.
+3. **F3:** `sharing → discreet` must downgrade an open cloud handle to `city` without a `revoked` refusal. Only `unfollow` bumps the generation.
+4. **F4:** untrusted children (uids 210–280) get stdout/stderr on `/dev/null` (or their own capped log), never root's `super.log`.
+5. **F5.2:** pin `crashd` and `locd`'s crash thread to one CPU (`ThreadCtl(_NTO_TCTL_RUNMASK)`) so `ClockCycles()` deltas follow the QNX SMP guidance. F5.1 (a persisted entry count, so truncation is detected) is **optional**; do it if it's small.
+
+### Part B: `tt_httpd` (uid 200, :9090)
+- **First, check** https://oss.qnx.com/ and https://github.com/qnx-ports for an already-ported, **MIT/BSD/Apache** minimal HTTP library. Record what you found in the HANDOFF. If nothing small fits, write a minimal HTTP/1.1 server in C. **No GPL.**
+- Serve `/data/telltale/web/` (the built `telltale/web/dist`, copied by `deploy.sh`). Implement every §4 endpoint exactly, with SSE from `events.jsonl` (tail and stream).
+- **Security (reviewer will attack these):**
+  - bounded request size (headers ≤ 8 KB, body ≤ 4 KB);
+  - reject path traversal (`..`, encoded, absolute);
+  - GET/POST only;
+  - `action` validated against the fixed §4 list;
+  - **no `system()`/shell**;
+  - a cap on concurrent SSE clients;
+  - a slow or idle client cannot block the server (timeouts).
+- **Privilege:** `tt_httpd` runs as uid 200 and never as root.
+  - Mode changes go through `/dev/location-ctl` (uid 200 is already allowed).
+  - Privileged demo actions (`crash`, `kill_guardian`, `cloud_noncompliant_on`, `obd_block/unblock`, `reset_demo`) go as **messages to a small control channel** (e.g. `name_attach("telltale_super")` in `tt_super`). The receiver checks the **kernel-verified** sender uid (`ConnectClientInfoExt`) is 200 before acting.
+  - This is a judge-visible QNX feature, so document it.
+
+### Part C: `obd_gw` + `obd_sim` (§3)
+- `/dev/obd` resource manager, identity by kernel-verified uid.
+- `scanner` (270) is known. The `dongle` (271) asks for `gps` every 10 s and is **logged and flagged**; it is blocked only after `obd_block` (driver confirm). `obd_unblock` reverses that.
+- Emit `obd` events; `/api/state.obd` reflects the live status.
+
+### Part D: `ble_sim` (§3)
+- `/dev/ble` with synthetic sightings per trip: the driver phone and key fob (known), plus `unknown-1`, which rotates its address but keeps a stable payload signature and appears on most trips.
+- Emit `ble` events. `/api/state.ble` follows R4. Use only the words "Bluetooth tracker tag", never a product name.
+
+### Part E: deploy, tests, results
+- `deploy.sh` also builds and copies `telltale/web/dist`.
+- `tt_super` supervises all the new processes (uids and priorities per §3).
+- `telltale/qnx/test/run_m2.sh` (on target): F1–F4 regressions, every §4 endpoint via `curl` if available on the image (otherwise a tiny C HTTP probe), the SSE stream, the security probes above, and the OBD and BLE flows.
+- **Integration proof from the Mac:** with QEMU forwarding :9090, run the web acceptance script against the real QNX server (`telltale/web`, `npm run verify` pointed at `http://localhost:9090`, adding a URL knob if needed; keep that edit minimal and note it in the HANDOFF). Paste the real output.
+- `telltale/qnx/test/M2_RESULTS.md`: real, unedited output.
+
+## Acceptance criteria (the reviewer verifies each on QEMU)
+- [ ] B1: F1–F4 fixed, with regression tests in `run_m2.sh`. The F2 latency is measured after the fix and labelled emulated.
+- [ ] B2: every §4 endpoint and SSE type works from the real QNX server. R1–R6 are honoured.
+- [ ] B3: the dashboard served by `tt_httpd` passes the web acceptance run against QNX with 0 console errors.
+- [ ] B4: `tt_httpd` security probes pass (oversized request, traversal, bad method, bad action, slowloris, 20 SSE clients); it runs as uid 200 (`pidin` evidence).
+- [ ] B5: privileged actions are accepted only from kernel-verified uid 200. An attempt from another uid is refused and logged.
+- [ ] B6: OBD flow works (dongle flagged → driver blocks → refused, events), and so does BLE (unknown tag flagged across trips; known items quiet).
+- [ ] B7: zero warnings; every QNX call is error-checked; no secrets, binaries or GPL; any third-party code is listed in `THIRD_PARTY_NOTICES.md`.
+- [ ] B8: `M2_RESULTS.md` holds real output; the HANDOFF lists every QNX API used, with file:function and an official doc link (feeds README rule C6).
+
+**Out of scope:** AI detective (`telltale/ai/`), UI redesign.
