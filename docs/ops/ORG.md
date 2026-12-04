@@ -145,3 +145,8 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - Agent: `tt-deputy-architect-claude` (Claude Opus subagent; Codex would add model diversity but is paused).
   - Review chain for major work: Implementer → Reviewer → Auditor → **Deputy** → Captain.
   - First engagement, D0: a system architecture baseline + an interface/contract audit + ADRs + a risk register + challenges to Captain decisions, before G1.
+- **Dec 5, ~07:00 AEDT. All free Starter Agy accounts (2–6) are exhausted** (each lasted ~30–60 min; resets ~Dec 12). Account 1 (Gemini) returns ~07:30.
+  - Contract schema skeleton (G1 condition 5) reassigned to **`tt-contract-impl-kilo`** (w9:p1, Kilo GLM, web worktree).
+  - Retired: `tt-web-backup-impl-agy-retired` (w9:p4).
+  - Kilo is now the workhorse for well-specified tasks. Agy account 1 is reserved for the critical-path C (`tt_httpd` G1 conditions) and the UI/UX review.
+  - Design canvas published with 6 artboards (Lampline phase 1).
