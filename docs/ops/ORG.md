@@ -43,3 +43,10 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - Agy usage at the switch: Gemini group 90% weekly / 64% 5-hour remaining (shared); Claude group 100% / 100%.
 - **Dec 4: compliance checklist** added (`docs/compliance/`); reviewers must verify compliance (REVIEW_CHECKLIST §6).
 - **Dec 4, ~22:05.** Eligibility confirmed by the Operator (A1–A3, A5). Added `tt-compliance-research-kilo` (Kilo, GLM-5.3 Nvidia, pane w6:p3) to research AI-assisted-development policy → `docs/compliance/ai-assistance-research.md`. Qwen is not logged in (it shows the provider setup screen), so it **can't be a backup until the Operator logs it in**. Clarification email drafted for the Operator: `docs/compliance/clarification-email-draft.md`.
+- **Dec 4, ~22:15.** `tt-compliance-research-kilo`: Build Session recording found and analysed → `docs/compliance/ai-assistance-research.md`. QNX DR explicitly teaches AI-assisted development on QNX (agent skills pack, Claude Code codelab; no official MCP server as of Nov 2026). Supports the disclosure fallback for ❓E1; clarification email to Devpost remains the primary action.
+- **Dec 5, ~02:45 AEDT. Agy quota pause and recovery.**
+  - Agy's 5-hour quota was exhausted (both model groups) around 00:00 AEDT.
+  - The Captain preserved the Web M1 work as commit `fa0dc16` on `tt/web`; `npm run build` passes and a trademark grep is clean.
+  - Gemini quota is back to 100%. The Claude group refreshes ~02:55.
+  - T-WEB-1 was handed to `tt-web-rev-kilo` and T-CORE-1 to `tt-core-rev-agy` (Gemini), which holds the QEMU slot.
+  - AirTag ruling: no trademarks in UI, assets or video. Plain-text prior-art credits only (E3).

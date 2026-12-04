@@ -1,32 +1,51 @@
 # Watchdog Status Report
 
-**Timestamp:** 2026-12-04T10:33:31Z
+**Timestamp:** 2026-12-04T11:13:06Z
+
+## Registry
+
+| Agent | Platform / Model | Role | Backup |
+|---|---|---|---|
+| tt-watchdog-kilo (w6:p2) | Kilo | Watchdog (self) | none (self) |
+| tt-compliance-research-kilo (w6:p3) | Kilo / GLM-5.3-Flash | Compliance research | not specified |
+| tt-core-impl-agy (w7:p1) | Antigravity / Claude Opus 5.5 (registry); live shows Gemini 4 Carbon (Medium) after credit exhaustion | Core implementer (replaces Codex) | tt-core-impl-codex (Codex / GPT-6.2-Sol) — PAUSED by Operator, must not be assigned work |
+| tt-core-rev-agy (w7:p2) | Antigravity / Gemini 4 Carbon (High) | Core reviewer | not specified |
+| tt-web-impl-agy (w8:p1) | Antigravity / Gemini 4 Carbon (High) | Web implementer | not specified |
+| tt-web-rev-kilo (w8:p2) | Kilo / GLM-5.3-Flash | Web reviewer | not specified |
+
+**Codex compliance:** `tt-core-impl-codex` no longer exists in `herdr agent list`; no Codex activity observed in any tt- pane. No violation.
 
 ## Agent Status
 
 | Agent | Platform / Model | Status | Current Task | Blockers | Usage Notes |
 |---|---|---|---|---|---|
-| tt-core-impl-codex (w7:p1) | Codex / GPT-6.2-Sol high | working | Reading build notes, task contract and spike; ran cat/rg/git status; "Working (15s • esc to interrupt)" | None visible (no approval/question dialog) | Terminal title still reads "Install OpenAI Codex globally"; no commits yet on tt/core |
-| tt-core-rev-agy (w7:p2) | Antigravity CLI / Gemini 4 Carbon (High) | working | In `/plan` mode, "Working..."; writing verification plan (T-CORE-1-plan.md) | None visible | Plan phase; not reviewing code until implementer handoff |
-| tt-web-impl-agy (w8:p1) | Antigravity CLI / Gemini 4 Carbon (High) | working | "Research Vite, SSE, and repo setup"; 0/6 steps | None visible (no dialog) | "Ran 3 commands (1 failed)" — failure not yet surfaced as a blocker; no commits yet on tt/web |
+| tt-compliance-research-kilo (w6:p3) | Kilo / GLM-5.3-Flash | working | Investigation findings in: located Devpost recording "QNX 8.0 on Raspberry Pi 5..." (Nov 10, 2026); "AI coding tools are mentioned — repeatedly, by QNX's own presenter (John Hanam...)" | None visible (no dialog) | 55.7K (6%) context |
+| tt-core-impl-agy (w7:p1) | Agy / Claude Opus 5.5 → Gemini 4 Carbon (Medium) | working | Exploring code/docs; ran 12 commands (2 failed); edited run_m1.sh & QUESTIONS.md; "The acceptance run is still going"; now "All tested reference documentation URLs successfully returned positive va..." | **Quota:** "⚠ Your AI credits balance is too low to continue." (Error ID cfc18875-...-109/111/113); switched `/model` to Gemini 4 Carbon (Medium) to continue | Agy credit exhaustion — see Captain action |
+| tt-core-rev-agy (w7:p2) | Agy / Gemini 4 Carbon (High) | done | Updated implementation_plan.md with official QNX 8.0 doc citations per API; "Standing by for /plan approval to write telltale/reviews/T-CORE-1-plan.md" | **Approval:** awaiting `/plan` approval before writing plan file | Plan artifact ready; holding off QEMU/code review until handoff |
+| tt-web-impl-agy (w8:p1) | Agy / Gemini 4 Carbon (High) | working | 5/6 steps; "Refresh screenshots, verify, and handoff"; applied compliance (THIRD_PARTY_NOTICES.md, brand-free wording, Sydney CBD coords) | None visible (verify commands failed but iterating) | No credit error visible |
+| tt-web-rev-kilo (w8:p2) | Kilo / GLM-5.3-Flash | idle | T-WEB-1-plan.md written & verified; flagged conflict: brief "AirTag-type" vs C8 trademark ban; "Still holding for your handoff announcement before reviewing any code." | **Decision:** Captain must adjudicate "AirTag-type" wording vs C8 ban | 66.9K (7%) context |
 
 ## New Commits
 
-No new commits on `tt/core` or `tt/web` since last check. Both branch tips are at `8eb9b32` (same as `main`):
-
+`tt/core` (4 ahead of main):
 ```
-8eb9b32 Telltale: research, feasibility spikes, architecture contract and task cards
-be17e26 Fix false watchdog kills on SMP and make deploys reliable
-1399e58 Add tools/qnx-run.sh and a first playground program
-ca00823 run.sh: fix the already-running check on macOS pgrep
-06db66a run.sh: say so when QNX is already running
-16b2780 Add the QNX real-time safety core
-131e6af Set up QNX 8.0 development on Apple Silicon
+92d19cc run_m1: test receipt leases and dispatch priority inheritance; add QUESTIONS
+7faf5ca A7 audit fixes: immediate first guardian restart, EINTR retries, benign EBADF
+ee96e35 locd: signed receipt leases bound ledger growth; document client-driven dispatch priority
+109527f Core M1: location guardian, supervisor, simulators and acceptance script
+```
+
+`tt/web` (3 ahead of main):
+```
+4b39f6e feat(web): implement 1080p HMI dashboard, SVG X-ray, and SSE client
+c4954b4 feat(web): add §4 HTTP/SSE mock server and scripted storyboard
+bf3e3ff feat(web): scaffold Vite + TypeScript setup and §4 API types
 ```
 
 ## Recommended Captain Actions
 
-- No approvals or question dialogs are currently blocking any tt- agent.
-- `tt-core-impl-codex`: terminal title "Install OpenAI Codex globally" suggests Codex may still be initializing; confirm it is fully installed and progressing on T-CORE-1.
-- `tt-web-impl-agy`: one command failed during setup ("Ran 3 commands (1 failed)"); watch for a follow-up error or a QUESTIONS.md entry.
-- No branch commits yet from either implementer — implementation is still in early exploration/setup phase.
+- **tt-core-impl-agy — quota blocker:** "⚠ Your AI credits balance is too low to continue." Agent self-switched to Gemini 4 Carbon (Medium). Confirm this is acceptable or top up Agy credits; registry lists Opus 5.5 but live model is now Gemini 4 Carbon (Medium).
+- **tt-core-rev-agy — approval needed:** awaiting `/plan` approval to write `telltale/reviews/T-CORE-1-plan.md`.
+- **tt-web-rev-kilo — decision needed:** adjudicate brief "AirTag-type" phrasing vs C8 trademark ban (reviewer treats "AirTag" in UI as C8 FAIL).
+- tt-compliance-research-kilo and tt-web-impl-agy: no action; both progressing.
+- No Codex activity detected — registry change clean.
