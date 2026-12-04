@@ -35,7 +35,7 @@ stop_remote='
     exit 1
   }
   stop_group tt_super
-  stop_group "locd|gnss_sim|crashd|tt_client"
+  stop_group "locd|gnss_sim|crashd|tt_client|obd_gw|obd_sim|ble_sim" # T-CORE-2 Part C/D
 '
 if [[ ${1:-} == --stop ]]; then
   "$ssh_helper" "$stop_remote"
@@ -43,7 +43,7 @@ if [[ ${1:-} == --stop ]]; then
   exit
 fi
 
-files=(locd gnss_sim crashd tt_client tt_super ttctl)
+files=(locd gnss_sim crashd tt_client tt_super ttctl obd_gw obd_sim ble_sim) # T-CORE-2 Part C/D
 staged=()
 for file in "${files[@]}"; do
   if [[ ! -x "$here/build/$file" ]]; then
@@ -62,7 +62,7 @@ if [[ -d "$here/../web/dist" ]]; then
 fi
 remote_stage=$("$ssh_helper" "$stop_remote
   mkdir -p $dest && chmod 0755 $dest && mktemp -d $dest/.incoming.XXXXXX")
-"$ssh_helper" --put "${staged[@]}" "$here/test/run_m1.sh" "$remote_stage/"
+"$ssh_helper" --put "${staged[@]}" "$here/test/run_m1.sh" "$here/test/run_m2_devices.sh" "$remote_stage/" # T-CORE-2 Part C/D
 web_install=:
 if [[ -n "$archive" ]]; then
   web_install="mkdir web && tar -xf $(basename "$archive") -C web && rm $(basename "$archive") &&
@@ -70,9 +70,9 @@ if [[ -n "$archive" ]]; then
     mv web $dest/web && rm -rf ./old-web"
 fi
 "$ssh_helper" "set -e; cd $remote_stage
-  chmod 0755 ${files[*]} run_m1.sh
+  chmod 0755 ${files[*]} run_m1.sh run_m2_devices.sh # T-CORE-2 Part C/D
   $web_install
-  mv -f ${files[*]} run_m1.sh $dest/
+  mv -f ${files[*]} run_m1.sh run_m2_devices.sh $dest/ # T-CORE-2 Part C/D
   cd $dest
   rmdir $remote_stage
   umask 077
