@@ -62,6 +62,26 @@ static int mode_command(const char *mode)
     return tt_close(fd, tt_write_all(fd, command, strlen(command)));
 }
 
+static int confirm_command(void)
+{
+    /* C1 + D6: in-car confirmation requires kernel-verified uid 205 (TT_CONSOLE).
+     * When invoked by root on the QNX console, drop to uid 205 first. */
+    if (geteuid() == 0 && tt_set_identity(TT_CONSOLE) == -1)
+        return -1;
+    int fd = open(TT_CONFIRM, O_WRONLY | O_CLOEXEC);
+    if (fd == -1)
+        return -1;
+    return tt_close(fd, tt_write_all(fd, "confirm\n", 8));
+}
+
+static int cancel_command(void)
+{
+    int fd = open(TT_CONTROL, O_WRONLY | O_CLOEXEC);
+    if (fd == -1)
+        return -1;
+    return tt_close(fd, tt_write_all(fd, "cancel_request\n", 15));
+}
+
 static int verify(const char *path)
 {
     uint8_t key[TT_KEY_BYTES];
@@ -106,10 +126,14 @@ int main(int argc, char **argv)
         result = request_crash();
     else if (argc == 3 && strcmp(argv[1], "mode") == 0)
         result = mode_command(argv[2]);
+    else if (argc == 2 && strcmp(argv[1], "confirm") == 0)
+        result = confirm_command();
+    else if (argc == 2 && strcmp(argv[1], "cancel") == 0)
+        result = cancel_command();
     else if (argc == 3 && strcmp(argv[1], "verify") == 0)
         result = verify(argv[2]);
     else {
-        fprintf(stderr, "usage: ttctl as UID COMMAND [ARGS] | crash | mode MODE | verify FILE\n");
+        fprintf(stderr, "usage: ttctl as UID COMMAND [ARGS] | crash | mode MODE | confirm | cancel | verify FILE\n");
         return 2;
     }
     if (result < 0) {

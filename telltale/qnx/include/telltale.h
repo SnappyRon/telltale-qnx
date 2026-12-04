@@ -24,6 +24,7 @@
 
 #define TT_LOCATION "/dev/location"
 #define TT_CONTROL "/dev/location-ctl"
+#define TT_CONFIRM "/dev/location-confirm"
 #define TT_LEDGER "/dev/location-ledger"
 #define TT_OBD "/dev/obd"
 #define TT_BLE_DEV "/dev/ble"
@@ -33,7 +34,7 @@
 #define TT_SUPER_NAME "telltale_super"
 
 enum {
-    TT_DRIVER = 200, TT_NAV = 210, TT_CLOUD = 220, TT_INSURER = 230,
+    TT_DRIVER = 200, TT_CONSOLE = 205, TT_NAV = 210, TT_CLOUD = 220, TT_INSURER = 230,
     TT_SOS = 240, TT_GNSS = 250, TT_CRASHD = 260,
     TT_OBD_SCANNER = 270, TT_OBD_DONGLE = 271, TT_BLE = 280
 };

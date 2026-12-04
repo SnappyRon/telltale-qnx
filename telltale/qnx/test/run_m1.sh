@@ -23,7 +23,12 @@ trap 'exit 1' HUP INT TERM
 as() { "$CTL" as "$@"; }
 guard_pid() { pidin -F '%a %n' | awk '$2 ~ /^\/?data\/telltale\/locd$/ {print $1}'; }
 state() { cat /dev/location-ctl; }
-mode() { as 200 "$CTL" mode "$1"; }
+mode() {
+    as 200 "$CTL" mode "$1"
+    if state | grep -q '^pending '; then
+        as 205 "$CTL" confirm
+    fi
+}
 once() { as "$1" "$CLIENT" "$2" --once; }
 expect() {
     pattern=$1
@@ -118,6 +123,9 @@ for uid in 220 300; do
     [ ! -s "$work/unauthorized" ] || fail "unauthorized ledger output"
 done
 "$CTL" mode discreet
+if state | grep -q '^pending '; then
+    as 205 "$CTL" confirm
+fi
 as 200 "$CTL" mode unfollow
 cat "$L" >"$work/root-ledger"
 as 200 cat "$L" >"$work/driver-ledger"

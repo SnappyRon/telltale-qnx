@@ -452,6 +452,16 @@ static void unblock_obd_direct(void)
     (void)close(fd);
 }
 
+static int reset_guardian_via_ctl(void)
+{
+    int fd = open(TT_CONTROL, O_WRONLY | O_CLOEXEC);
+    if (fd == -1)
+        return errno;
+    if (tt_close(fd, tt_write_all(fd, "reset_demo\n", 11)) == -1)
+        return errno;
+    return EOK;
+}
+
 static void restart_cloud_child(int64_t now)
 {
     for (size_t i = 0; i < CHILD_COUNT; ++i) {
@@ -568,21 +578,15 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
             cloud_noncompliant = false;
             restart_cloud_child(now);
         }
-        (void)tt_unlink(TT_CRASH_FILE);
         unblock_obd_direct();
-        if (tt_store(TT_MODE_FILE, "sharing\n", 8, true) == -1) {
-            status = errno;
+        /* C2 / F03: route demo reset through locd so sharing has a signed receipt
+         * and locd remains the sole writer to TT_MODE_FILE and TT_CRASH_FILE. */
+        status = reset_guardian_via_ctl();
+        if (status != EOK)
             break;
-        }
         guardian_restarts = 0;
         last_restart_ms = -1;
-        planned_guardian_reset = true;
-        children[0].failures = 0;
-        children[0].restart_ms = now;
-        if (children[0].pid > 0 && kill(children[0].pid, SIGTERM) == -1 && errno != ESRCH)
-            perror("reset guardian");
         publish_super_state();
-        tt_event(events_fd, "{\"type\":\"mode\",\"mode\":\"sharing\"}");
         status = run_ledger_verify(&rep);
         rep.guardian_restarts = 0;
         rep.last_restart_ms = -1;

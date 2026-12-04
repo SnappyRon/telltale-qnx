@@ -187,13 +187,16 @@ static void apply_proof_line(const char *line, size_t len, struct tt_proof *proo
         return;
     *p5 = '\0';
 
-    if (strcmp(client, "driver") == 0 && strcmp(precision, "mode") == 0 &&
-        strcmp(data, "unfollow") == 0) {
-        proof->has_unfollow = true;
-        proof->since_seq = (uint64_t)seq;
-        proof->since_ts_ms = (int64_t)ts_ms;
-        proof->refused = 0;
-        proof->cloud_disclosures = 0;
+    if (strcmp(client, "driver") == 0 && strcmp(precision, "mode") == 0) {
+        if (strcmp(data, "unfollow") == 0) {
+            proof->has_unfollow = true;
+            proof->since_seq = (uint64_t)seq;
+            proof->since_ts_ms = (int64_t)ts_ms;
+            proof->refused = 0;
+            proof->cloud_disclosures = 0;
+        } else {
+            proof->has_unfollow = false;
+        }
         return;
     }
     if (!proof->has_unfollow)

@@ -22,7 +22,12 @@ trap 'exit 1' HUP INT TERM
 
 as() { "$CTL" as "$@"; }
 state() { cat /dev/location-ctl; }
-mode() { as 200 "$CTL" mode "$1"; }
+mode() {
+    as 200 "$CTL" mode "$1"
+    if state | grep -q '^pending '; then
+        as 205 "$CTL" confirm
+    fi
+}
 guard_pid() { pidin -F '%a %n' | awk '$2 ~ /^\/?data\/telltale\/locd$/ {print $1}'; }
 sos_pid() { pidin -F '%a %n %W' | awk '$2 ~ /^\/?data\/telltale\/tt_client$/ && $3 == 240 {print $1}'; }
 pid_state() { pidin -p "$1" -F '%b %J' | awk '$1 == 1 {print $2}'; }

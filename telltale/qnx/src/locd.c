@@ -38,10 +38,23 @@ struct location_ocb {
 /* The dispatch thread owns policy, receipts, and proof counters. fix_lock and
  * sos_lock use PTHREAD_PRIO_INHERIT so the FIFO-40 crash thread wakes blocked
  * SOS readers immediately without priority inversion or lost wake-ups. */
-static iofunc_attr_t location_attr, control_attr, ledger_attr;
+static iofunc_attr_t location_attr, control_attr, confirm_attr, ledger_attr;
 static struct tt_ledger ledger = {.fd = -1};
 static struct tt_proof proof;
 static enum tt_mode mode = TT_UNFOLLOW;
+
+/* C1 + D6: loosening transitions (next > mode) are held pending in locd for up
+ * to 15 s until confirmed on /dev/location-confirm by kernel-verified in-car
+ * console uid 205 (TT_CONSOLE). HTTP/driver uid 200 cannot confirm. */
+enum { PENDING_EXPIRY_MS = 15000 };
+struct pending_req {
+    bool active;
+    enum tt_mode target;
+    uint64_t seq;
+    int64_t since_ts_ms;
+    int64_t expires_mono;
+};
+static struct pending_req pending;
 static struct tt_fix fix;
 static uint64_t generation, served[UNKNOWN], refused[UNKNOWN];
 static atomic_uint_fast64_t sos_async_served;
@@ -224,8 +237,47 @@ static int record_mode_receipt(enum tt_mode next)
         proof.since_ts_ms = now;
         proof.refused = 0;
         proof.cloud_disclosures = 0;
+    } else {
+        proof.has_unfollow = false;
     }
     return 0;
+}
+
+static void emit_mode_request_event(enum tt_mode target, const char *status, uint64_t seq, int64_t ts_ms)
+{
+    if (ts_ms < 0)
+        ts_ms = 0;
+    tt_event(events_fd,
+             "{\"type\":\"mode_request\",\"mode\":\"%s\",\"status\":\"%s\",\"seq\":%" PRIu64
+             ",\"ts_ms\":%" PRId64 "}",
+             tt_mode_name[target], status, seq, ts_ms);
+}
+
+static void expire_pending_if_due(void)
+{
+    if (!pending.active)
+        return;
+    int64_t mono = tt_ms(CLOCK_MONOTONIC);
+    if (mono < 0 || mono < pending.expires_mono)
+        return;
+    enum tt_mode target = pending.target;
+    uint64_t seq = pending.seq;
+    int64_t fallback_ts = pending.since_ts_ms;
+    pending.active = false;
+    int64_t now_rt = tt_ms(CLOCK_REALTIME);
+    emit_mode_request_event(target, "expired", seq, now_rt >= 0 ? now_rt : fallback_ts);
+}
+
+static void cancel_pending_active(void)
+{
+    if (!pending.active)
+        return;
+    enum tt_mode target = pending.target;
+    uint64_t seq = pending.seq;
+    int64_t fallback_ts = pending.since_ts_ms;
+    pending.active = false;
+    int64_t now_rt = tt_ms(CLOCK_REALTIME);
+    emit_mode_request_event(target, "cancelled", seq, now_rt >= 0 ? now_rt : fallback_ts);
 }
 
 static int change_mode(enum tt_mode next)
@@ -295,10 +347,10 @@ static int open_device(resmgr_context_t *ctp, io_open_t *msg, RESMGR_HANDLE_T *h
     if (status != EOK)
         return status;
 
+    bool metadata_only = (msg->connect.subtype == _IO_CONNECT_COMBINE ||
+                          msg->connect.subtype == _IO_CONNECT_COMBINE_CLOSE) &&
+                         (msg->connect.ioflag & (_IO_FLAG_RD | _IO_FLAG_WR)) == 0;
     if (attr == &location_attr) {
-        bool metadata_only = (msg->connect.subtype == _IO_CONNECT_COMBINE ||
-                              msg->connect.subtype == _IO_CONNECT_COMBINE_CLOSE) &&
-                             (msg->connect.ioflag & (_IO_FLAG_RD | _IO_FLAG_WR)) == 0;
         enum client client = classify(uid);
         if (client == UNKNOWN) {
             if (!metadata_only || !tt_driver(uid)) {
@@ -311,6 +363,14 @@ static int open_device(resmgr_context_t *ctp, io_open_t *msg, RESMGR_HANDLE_T *h
             if (msg->connect.subtype == _IO_CONNECT_OPEN)
                 log_refusal(client, "unfollow");
             return EACCES;
+        }
+    } else if (attr == &confirm_attr) {
+        if (uid != TT_CONSOLE) {
+            if (!metadata_only || !tt_driver(uid)) {
+                if (msg->connect.subtype == _IO_CONNECT_OPEN)
+                    log_refusal(UNKNOWN, "unknown-app");
+                return EACCES;
+            }
         }
     } else if (!tt_driver(uid)) {
         return EACCES;
@@ -369,7 +429,8 @@ static int read_ledger(resmgr_context_t *ctp, struct location_ocb *ocb, size_t w
 
 static int read_control(resmgr_context_t *ctp, struct location_ocb *ocb, size_t want)
 {
-    char buffer[640];
+    expire_pending_if_due();
+    char buffer[768];
     if (pthread_mutex_lock(&fix_lock) != EOK)
         return EIO;
     struct tt_fix cur = fix;
@@ -393,6 +454,14 @@ static int read_control(resmgr_context_t *ctp, struct location_ocb *ocb, size_t 
                      ledger.writable ? 1 : 0, proof.since_ts_ms);
     if (n < 0 || (size_t)n >= sizeof buffer)
         return EOVERFLOW;
+    if (pending.active) {
+        int pn = snprintf(buffer + n, sizeof buffer - (size_t)n,
+                          "pending mode=%s since_ts_ms=%" PRId64 " seq=%" PRIu64 "\n",
+                          tt_mode_name[pending.target], pending.since_ts_ms, pending.seq);
+        if (pn < 0 || (size_t)(n + pn) >= sizeof buffer)
+            return EOVERFLOW;
+        n += pn;
+    }
     if (ocb->base.offset >= n)
         return read_reply(ctp, ocb, NULL, 0);
     size_t offset = (size_t)ocb->base.offset;
@@ -446,6 +515,7 @@ static int format_sos_reply(const struct tt_fix *cur, uint64_t cycles,
 
 static int read_location(resmgr_context_t *ctp, struct location_ocb *ocb, size_t want)
 {
+    expire_pending_if_due();
     enum client client = classify(ocb->uid);
     if (client == UNKNOWN) {
         log_refusal(client, "unknown-app");
@@ -590,6 +660,8 @@ static int read_device(resmgr_context_t *ctp, io_read_t *msg, struct location_oc
     if (status != EOK)
         return status;
     iofunc_attr_t *attr = ocb->base.attr;
+    if (attr == &confirm_attr)
+        return EBADF;
     if ((attr == &location_attr && uid != ocb->uid) ||
         (attr != &location_attr && !tt_driver(uid)))
         return EACCES;
@@ -611,8 +683,101 @@ static int read_device(resmgr_context_t *ctp, io_read_t *msg, struct location_oc
     return read_location(ctp, ocb, want);
 }
 
+static int hold_loosening_request(enum tt_mode next)
+{
+    if (!ledger.writable)
+        return EIO;
+    int64_t now_rt = tt_ms(CLOCK_REALTIME);
+    int64_t mono = tt_ms(CLOCK_MONOTONIC);
+    if (now_rt < 0 || mono < 0)
+        return EIO;
+    if (pending.active)
+        cancel_pending_active();
+
+    uint64_t seq = ledger.chain.entries;
+    if (tt_receipt(&ledger, now_rt, "driver", "mode-request", tt_mode_name[next]) == -1)
+        return errno;
+    ledger_attr.nbytes = ledger.chain.size;
+
+    pending = (struct pending_req){
+        .active = true,
+        .target = next,
+        .seq = seq,
+        .since_ts_ms = now_rt,
+        .expires_mono = mono + PENDING_EXPIRY_MS
+    };
+    emit_mode_request_event(next, "held", seq, now_rt);
+    return EOK;
+}
+
+static int reset_demo_state(void)
+{
+    cancel_pending_active();
+    atomic_store(&sos_deadline, 0);
+    last_crash.deadline_ms = 0;
+    (void)tt_unlink(TT_CRASH_FILE);
+    memset(served, 0, sizeof served);
+    memset(refused, 0, sizeof refused);
+    atomic_store(&sos_async_served, 0);
+    memset(leases, 0, sizeof leases);
+    /* C2 / F03: reset_demo transitions through locd with a signed mode receipt. */
+    return change_mode(TT_SHARING);
+}
+
+static int write_confirm(resmgr_context_t *ctp, io_write_t *msg, struct location_ocb *ocb)
+{
+    uid_t uid = (uid_t)-1;
+    int status = tt_client_uid_ext(ctp->info.scoid, &uid);
+    if (status != EOK)
+        return status;
+    if (uid != TT_CONSOLE || ocb->uid != TT_CONSOLE) {
+        log_refusal(UNKNOWN, "unknown-app");
+        return EACCES;
+    }
+    status = iofunc_write_verify(ctp, msg, (iofunc_ocb_t *)ocb, NULL);
+    if (status != EOK)
+        return status;
+    if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE || msg->i.type != _IO_WRITE)
+        return ENOSYS;
+
+    char command[32];
+    uint64_t want = _IO_WRITE_GET_NBYTES(msg);
+    if (want == 0 || want >= sizeof command)
+        return EINVAL;
+    ssize_t n = resmgr_msgget(ctp, command, (size_t)want, sizeof msg->i);
+    if (n < 0)
+        return errno;
+    if ((uint64_t)n != want || memchr(command, '\0', (size_t)n))
+        return EINVAL;
+    size_t len = (size_t)n;
+    if (command[len - 1] == '\n')
+        --len;
+    command[len] = '\0';
+    if (strcmp(command, "confirm") != 0)
+        return EINVAL;
+
+    expire_pending_if_due();
+    if (!pending.active)
+        return EAGAIN;
+
+    enum tt_mode target = pending.target;
+    uint64_t req_seq = pending.seq;
+    int64_t fallback_ts = pending.since_ts_ms;
+    pending.active = false;
+
+    status = change_mode(target);
+    if (status != EOK)
+        return status;
+    int64_t now_rt = tt_ms(CLOCK_REALTIME);
+    emit_mode_request_event(target, "committed", req_seq, now_rt >= 0 ? now_rt : fallback_ts);
+    _IO_SET_WRITE_NBYTES(ctp, n);
+    return EOK;
+}
+
 static int write_control(resmgr_context_t *ctp, io_write_t *msg, struct location_ocb *ocb)
 {
+    if (ocb->base.attr == &confirm_attr)
+        return write_confirm(ctp, msg, ocb);
     if (ocb->base.attr != &control_attr)
         return EBADF;
     uid_t uid;
@@ -641,13 +806,35 @@ static int write_control(resmgr_context_t *ctp, io_write_t *msg, struct location
         --len;
     command[len] = '\0';
 
+    expire_pending_if_due();
+
+    if (strcmp(command, "cancel_request") == 0) {
+        cancel_pending_active();
+        _IO_SET_WRITE_NBYTES(ctp, n);
+        return EOK;
+    }
+    if (strcmp(command, "reset_demo") == 0) {
+        if (uid != 0)
+            return EACCES;
+        status = reset_demo_state();
+        if (status != EOK)
+            return status;
+        _IO_SET_WRITE_NBYTES(ctp, n);
+        return EOK;
+    }
+
     static const char *const commands[] = {
         [TT_UNFOLLOW] = "unfollow on", [TT_DISCREET] = "unfollow discreet",
         [TT_SHARING] = "unfollow off"
     };
     for (enum tt_mode next = TT_UNFOLLOW; next < TT_MODE_COUNT; ++next) {
         if (strcmp(command, commands[next]) == 0) {
-            status = change_mode(next);
+            if (next <= mode) {
+                cancel_pending_active();
+                status = change_mode(next);
+            } else {
+                status = hold_loosening_request(next);
+            }
             if (status != EOK)
                 return status;
             _IO_SET_WRITE_NBYTES(ctp, n);
@@ -837,6 +1024,7 @@ static int receive_fix(message_context_t *ctp, int code, unsigned flags, void *h
             }
             if (tt_store(TT_FIX_FILE, &incoming, sizeof incoming, false) == -1)
                 perror("cache last GNSS fix");
+            expire_pending_if_due();
             flush_refusals(false);
             if (sos_released())
                 wake_sos_waiters(&incoming, last_crash.cycles, last_crash.latency_us);
@@ -979,6 +1167,7 @@ static int attach_devices(dispatch_t *dispatch)
     } devices[] = {
         {TT_LOCATION, &location_attr, 0444},
         {TT_CONTROL, &control_attr, 0666},
+        {TT_CONFIRM, &confirm_attr, 0222},
         {TT_LEDGER, &ledger_attr, 0444}
     };
     resmgr_attr_t res = {.nparts_max = 1, .msg_max_size = 2048};
