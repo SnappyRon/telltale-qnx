@@ -2,11 +2,13 @@ import type {
   ControlAction,
   GuardianHealth,
   PrivacyMode,
+  TelemetrySource,
   VehiclePosition,
 } from '../types';
 
 export interface CrashTelemetry {
   latencyUs: number | null;
+  e2eLatencyUs: number | null;
   tsMs: number | null;
 }
 
@@ -16,6 +18,7 @@ export interface RestartTelemetry {
 }
 
 interface SosGuardianPanelProps {
+  source?: TelemetrySource;
   mode: PrivacyMode;
   sosReleased: boolean;
   position: VehiclePosition;
@@ -26,6 +29,7 @@ interface SosGuardianPanelProps {
 }
 
 export function SosGuardianPanel({
+  source,
   mode,
   sosReleased,
   position,
@@ -34,6 +38,8 @@ export function SosGuardianPanel({
   restartInfo,
   onControl,
 }: SosGuardianPanelProps) {
+  const isMockSource = source === 'mock';
+  const timingTag = isMockSource ? 'mock' : 'emulated';
   return (
     <section class="panel sos-guardian-panel" aria-label="Emergency SOS and Guardian Resilience">
       {/* Top half: SOS Emergency Dispatch */}
@@ -62,13 +68,30 @@ export function SosGuardianPanel({
               </span>
             </div>
             <div class="sos-metric-box">
-              <span class="sos-metric-label">Pulse → SOS Release Latency</span>
-              <span class="sos-metric-value mono-cell" data-testid="sos-latency">
-                {crashInfo.latencyUs !== null
-                  ? `${crashInfo.latencyUs} µs (emulated)`
-                  : 'Released (emulated)'}
+              <span class="sos-metric-label">Crash → SOS Timing</span>
+              <div class="sos-timing-list">
+                <div class="sos-timing-row">
+                  <span class="sos-timing-name">Guardian release</span>
+                  <span class="sos-timing-val mono-cell" data-testid="sos-latency">
+                    {crashInfo.latencyUs !== null
+                      ? `${crashInfo.latencyUs} µs (${timingTag})`
+                      : `Released (${timingTag})`}
+                  </span>
+                </div>
+                {crashInfo.e2eLatencyUs !== null && (
+                  <div class="sos-timing-row">
+                    <span class="sos-timing-name">SOS app has coordinates</span>
+                    <span class="sos-timing-val mono-cell" data-testid="sos-e2e-latency">
+                      {`${crashInfo.e2eLatencyUs} µs (${timingTag})`}
+                    </span>
+                  </div>
+                )}
+              </div>
+              <span class="sos-metric-sub">
+                {isMockSource
+                  ? 'Mock placeholder · Not a QNX measurement'
+                  : 'QNX pulse on FIFO-40 channel · QEMU A/B timing'}
               </span>
-              <span class="sos-metric-sub">QNX pulse on FIFO-40 channel · QEMU A/B timing</span>
             </div>
           </div>
         ) : (
@@ -96,9 +119,9 @@ export function SosGuardianPanel({
           </div>
           <div class="guardian-stat">
             <span class="stat-label">Last Downtime</span>
-            <span class="stat-val mono-cell">
+            <span class="stat-val mono-cell" data-testid="guardian-downtime">
               {guardian.last_restart_ms !== null
-                ? `${guardian.last_restart_ms} ms (emulated)`
+                ? `${guardian.last_restart_ms} ms (${timingTag})`
                 : '—'}
             </span>
           </div>

@@ -7,10 +7,8 @@ import {
   verifyLedger,
 } from './api';
 import { DetectionsPanel } from './components/DetectionsPanel';
-import {
-  type CloudAppObservation,
-  OwnerPhoneMock,
-} from './components/OwnerPhoneMock';
+import { OwnerPhoneMock, type CloudAppObservation } from './components/OwnerPhoneMock';
+import { ProofCard } from './components/ProofCard';
 import { ReceiptsLedger } from './components/ReceiptsLedger';
 import {
   type CrashTelemetry,
@@ -71,6 +69,13 @@ function createInitialActivity(): Record<ClientId, FlowActivityState> {
   };
 }
 
+function toPrecisionLevel(p: string, fallback: PrecisionLevel): PrecisionLevel {
+  if (p === 'exact' || p === 'city' || p === 'speed' || p === 'none') {
+    return p;
+  }
+  return fallback;
+}
+
 function precisionForClientInMode(
   client: ClientId,
   mode: PrivacyMode,
@@ -96,6 +101,7 @@ export function App() {
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [verifyState, setVerifyState] = useState<LedgerVerifyResult | null>(null);
   const [historyRecords, setHistoryRecords] = useState<HistoryRecord[]>([]);
+  const [historySynthetic, setHistorySynthetic] = useState<boolean>(false);
   const [sseStatus, setSseStatus] = useState<ConnectionStatus>('connecting');
   const [apiError, setApiError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -117,6 +123,7 @@ export function App() {
   });
   const [crashInfo, setCrashInfo] = useState<CrashTelemetry>({
     latencyUs: null,
+    e2eLatencyUs: null,
     tsMs: null,
   });
   const [restartInfo, setRestartInfo] = useState<RestartTelemetry>({
@@ -146,7 +153,7 @@ export function App() {
         if (coords) {
           setCloudObs((prev) => ({
             lastDisclosedAtMs: prev.lastDisclosedAtMs ?? lastCloud.ts_ms,
-            lastPrecision: lastCloud.precision,
+            lastPrecision: toPrecisionLevel(lastCloud.precision, prev.lastPrecision),
             exactLat:
               lastCloud.precision === 'exact' ? coords.lat : prev.exactLat ?? coords.lat,
             exactLon:
@@ -177,6 +184,7 @@ export function App() {
       if (includeHistory) {
         const hist = await fetchHistory(168);
         setHistoryRecords(hist.records);
+        setHistorySynthetic(hist.synthetic === true);
       }
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Unable to reach /api/state');
@@ -199,6 +207,7 @@ export function App() {
         setLedger(led.entries);
         setVerifyState(ver);
         setHistoryRecords(hist.records);
+        setHistorySynthetic(hist.synthetic === true);
         setApiError(null);
 
         const lastCloud = [...led.entries].reverse().find((e) => e.client === 'cloud');
@@ -206,7 +215,7 @@ export function App() {
           const coords = parseCoordsFromLedgerData(lastCloud.data);
           setCloudObs({
             lastDisclosedAtMs: lastCloud.ts_ms,
-            lastPrecision: lastCloud.precision,
+            lastPrecision: toPrecisionLevel(lastCloud.precision, 'exact'),
             exactLat: coords?.lat ?? st.position.lat,
             exactLon: coords?.lon ?? st.position.lon,
             cityLat:
@@ -347,7 +356,17 @@ export function App() {
 
         case 'crash': {
           const ev = payload as SSEEventMap['crash'];
-          setCrashInfo({ latencyUs: ev.latency_us, tsMs: ev.ts_ms });
+          setCrashInfo((prev) => ({
+            latencyUs:
+              typeof ev.latency_us === 'number' && Number.isFinite(ev.latency_us)
+                ? ev.latency_us
+                : prev.latencyUs,
+            e2eLatencyUs:
+              typeof ev.e2e_latency_us === 'number' && Number.isFinite(ev.e2e_latency_us)
+                ? ev.e2e_latency_us
+                : prev.e2eLatencyUs,
+            tsMs: typeof ev.ts_ms === 'number' ? ev.ts_ms : prev.tsMs,
+          }));
           setState((prev) => {
             if (!prev) return prev;
             return {
@@ -484,7 +503,7 @@ export function App() {
           setVerifyState(res.verifyResult);
         }
         if (action === 'reset_demo') {
-          setCrashInfo({ latencyUs: null, tsMs: null });
+          setCrashInfo({ latencyUs: null, e2eLatencyUs: null, tsMs: null });
           setRestartInfo({ modeRestored: null, atMs: null });
           setActivity(createInitialActivity());
           setUnknownRefusals({ count: 0, lastAt: 0 });
@@ -498,6 +517,7 @@ export function App() {
           setLedger(led.entries);
           setVerifyState(ver);
           setHistoryRecords(hist.records);
+          setHistorySynthetic(hist.synthetic === true);
           setCloudObs({
             lastDisclosedAtMs: Date.now(),
             lastPrecision: 'exact',
@@ -525,6 +545,11 @@ export function App() {
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Ledger verification failed');
     }
+  }, []);
+
+  const handleInspectLedger = useCallback(() => {
+    const el = document.getElementById('receipts-ledger');
+    el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, []);
 
   const historySummary = useMemo(
@@ -596,6 +621,16 @@ export function App() {
         </div>
 
         <div class="topbar-telemetry">
+          {state.source === 'mock' && (
+            <span
+              class="mock-data-badge"
+              data-testid="mock-data-badge"
+              title="Telemetry served by the local §4 mock server (not QNX hardware or QEMU)"
+            >
+              MOCK DATA
+            </span>
+          )}
+
           <span
             class={`mode-banner-pill mode-${state.mode}`}
             data-testid="topbar-mode-pill"
@@ -627,10 +662,19 @@ export function App() {
       <main class="cockpit-grid">
         <div class="col-left">
           <TelltaleControl mode={state.mode} onControl={handleControl} />
+          {state.mode === 'unfollow' && state.proof && (
+            <ProofCard
+              proof={state.proof}
+              verifyState={verifyState}
+              nowMs={nowMs}
+              onInspectLedger={handleInspectLedger}
+            />
+          )}
           <DetectionsPanel
             ble={state.ble}
             obd={state.obd}
             historySummary={historySummary}
+            historySynthetic={historySynthetic}
             onControl={handleControl}
           />
         </div>
@@ -665,6 +709,7 @@ export function App() {
             nowMs={nowMs}
           />
           <SosGuardianPanel
+            source={state.source}
             mode={state.mode}
             sosReleased={state.sos_released}
             position={state.position}

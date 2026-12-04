@@ -64,8 +64,8 @@ const MIME_TYPES: Record<string, string> = {
 function computeEntryMac(
   seq: number,
   tsMs: number,
-  client: ClientId,
-  precision: PrecisionLevel,
+  client: string,
+  precision: string,
   data: string,
   prevHex: string,
 ): string {
@@ -167,6 +167,10 @@ export function createMockServer(options?: {
   let guardianRestarts = 0;
   let lastRestartMs: number | null = null;
   let disclosureSeq = 0;
+  let unfollowSinceSeq: number | null = null;
+  let unfollowSinceTsMs: number | null = null;
+  let unfollowRefusedCount = 0;
+  let unfollowCloudDisclosures = 0;
 
   let flows: Record<ClientId, ClientFlow> = {
     navigation: { client: 'navigation', precision: 'exact', served: 8, refused: 0, leaves_car: false },
@@ -232,8 +236,8 @@ export function createMockServer(options?: {
 
   function appendLedger(
     seq: number,
-    client: ClientId,
-    precision: PrecisionLevel,
+    client: string,
+    precision: string,
     data: string,
     tsMs: number,
   ): LedgerEntry {
@@ -260,6 +264,9 @@ export function createMockServer(options?: {
   function recordClientDisclosure(client: ClientId, precision: PrecisionLevel, data: string) {
     const tsMs = Date.now();
     flows[client].served += 1;
+    if (mode === 'unfollow' && client === 'cloud') {
+      unfollowCloudDisclosures += 1;
+    }
     // Monotonic sequence shared across SSE disclosure stream and signed external ledger entries.
     const seq = disclosureSeq++;
     if (flows[client].leaves_car && ledger.length < 256) {
@@ -276,6 +283,9 @@ export function createMockServer(options?: {
     if (client in flows) {
       flows[client as ClientId].refused += 1;
     }
+    if (mode === 'unfollow' && reason !== 'dormant') {
+      unfollowRefusedCount += 1;
+    }
     emitSSE('refusal', { client, reason, ts_ms: tsMs });
   }
 
@@ -283,6 +293,19 @@ export function createMockServer(options?: {
     const prevMode = mode;
     mode = nextMode;
     syncFlowPrecisions();
+    if (nextMode === 'unfollow' && prevMode !== 'unfollow') {
+      const tsMs = Date.now();
+      const modeEntry = appendLedger(disclosureSeq++, 'driver', 'mode', 'unfollow', tsMs);
+      unfollowSinceSeq = modeEntry.seq;
+      unfollowSinceTsMs = tsMs;
+      unfollowRefusedCount = 0;
+      unfollowCloudDisclosures = 0;
+    } else if (nextMode !== 'unfollow') {
+      unfollowSinceSeq = null;
+      unfollowSinceTsMs = null;
+      unfollowRefusedCount = 0;
+      unfollowCloudDisclosures = 0;
+    }
     emitSSE('mode', { mode });
     // Mirror generation revocation on open cloud handle when transitioning to unfollow.
     if (nextMode === 'unfollow' && prevMode !== 'unfollow') {
@@ -359,9 +382,14 @@ export function createMockServer(options?: {
     sosReleased = true;
     syncFlowPrecisions();
     const tsMs = Date.now();
-    // Measured pulse -> SOS release latency in microseconds on QEMU (labelled emulated in UI).
-    const latencyUs = 38;
-    emitSSE('crash', { latency_us: latencyUs, ts_ms: tsMs });
+    // Placeholder mock values (not QNX measurements).
+    const MOCK_CRASH_LATENCY_US = 38;
+    const MOCK_SOS_E2E_LATENCY_US = 112;
+    emitSSE('crash', {
+      latency_us: MOCK_CRASH_LATENCY_US,
+      e2e_latency_us: MOCK_SOS_E2E_LATENCY_US,
+      ts_ms: tsMs,
+    });
     const pos = currentPosition();
     recordClientDisclosure('sos', 'exact', `${pos.lat.toFixed(6)},${pos.lon.toFixed(6)}`);
   }
@@ -370,6 +398,7 @@ export function createMockServer(options?: {
     // Simulate SIGKILL of locd followed by tt_super fail-closed respawn restoring persisted mode.
     guardianPid += 87;
     guardianRestarts += 1;
+    // Placeholder mock value (not a QNX measurement).
     lastRestartMs = 14;
     syncFlowPrecisions();
     emitSSE('guardian_restart', {
@@ -478,6 +507,10 @@ export function createMockServer(options?: {
     guardianPid = 4102;
     guardianRestarts = 0;
     lastRestartMs = null;
+    unfollowSinceSeq = null;
+    unfollowSinceTsMs = null;
+    unfollowRefusedCount = 0;
+    unfollowCloudDisclosures = 0;
     flows = {
       navigation: { client: 'navigation', precision: 'exact', served: 8, refused: 0, leaves_car: false },
       cloud: { client: 'cloud', precision: 'exact', served: 8, refused: 0, leaves_car: true },
@@ -556,7 +589,8 @@ export function createMockServer(options?: {
   }, 15_000);
 
   function buildStateSnapshot(): TelltaleState {
-    return {
+    const snapshot: TelltaleState = {
+      source: 'mock',
       mode,
       sos_released: sosReleased,
       uptime_s: Math.max(1, Math.floor((Date.now() - bootTimeMs) / 1000)),
@@ -570,6 +604,55 @@ export function createMockServer(options?: {
       obd: obdDevices,
       ble: bleDevices,
     };
+    if (mode === 'unfollow' && unfollowSinceSeq !== null && unfollowSinceTsMs !== null) {
+      snapshot.proof = {
+        since_seq: unfollowSinceSeq,
+        since_ts_ms: unfollowSinceTsMs,
+        refused: unfollowRefusedCount,
+        cloud_disclosures: unfollowCloudDisclosures,
+        verified: verifyLedgerChain(ledger).ok,
+      };
+    }
+    return snapshot;
+  }
+
+  function validateControlRequest(req: http.IncomingMessage): string | null {
+    const rawHost = req.headers.host;
+    const hostHeader = (Array.isArray(rawHost) ? rawHost[0] : rawHost ?? '').trim();
+    if (!hostHeader) {
+      return 'Missing Host header';
+    }
+
+    const rawOrigin = req.headers.origin;
+    if (rawOrigin !== undefined) {
+      const originStr = (Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin).trim();
+      try {
+        const originUrl = new URL(originStr);
+        if (originUrl.protocol !== 'http:' && originUrl.protocol !== 'https:') {
+          return `Disallowed Origin scheme: ${originUrl.protocol}`;
+        }
+        if (originUrl.host.toLowerCase() !== hostHeader.toLowerCase()) {
+          return `Foreign Origin rejected (${originUrl.host} !== ${hostHeader})`;
+        }
+      } catch {
+        return `Invalid Origin header: ${originStr}`;
+      }
+    }
+
+    const rawCt = req.headers['content-type'];
+    const ctHeader = Array.isArray(rawCt) ? rawCt[0] : rawCt ?? '';
+    const mediaType = ctHeader.split(';')[0].trim().toLowerCase();
+    if (mediaType !== 'application/json') {
+      return `Content-Type must be application/json (got "${mediaType || 'missing'}")`;
+    }
+
+    const rawDriver = req.headers['x-telltale-driver'];
+    const driverHeader = (Array.isArray(rawDriver) ? rawDriver[0] : rawDriver ?? '').trim();
+    if (driverHeader !== '1') {
+      return 'Missing or invalid X-Telltale-Driver: 1 header';
+    }
+
+    return null;
   }
 
   function sendJson(res: http.ServerResponse, status: number, payload: unknown) {
@@ -736,12 +819,21 @@ export function createMockServer(options?: {
       const allRecords = generateSyntheticHistory(Date.now(), discoveryRevealed);
       const cutoff = Date.now() - clampedHours * 3_600_000;
       sendJson(res, 200, {
+        synthetic: true,
         records: allRecords.filter((r) => r.ts_ms >= cutoff),
       });
       return;
     }
 
     if (req.method === 'POST' && pathname === '/api/control') {
+      const rejectionReason = validateControlRequest(req);
+      if (rejectionReason) {
+        console.warn(`[telltale-mock] 403 POST /api/control: ${rejectionReason}`);
+        req.resume();
+        sendJson(res, 403, { ok: false, error: `Forbidden: ${rejectionReason}` });
+        return;
+      }
+
       let raw = '';
       req.setEncoding('utf8');
       req.on('data', (chunk: string) => {

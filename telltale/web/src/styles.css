@@ -149,6 +149,18 @@ button:focus-visible {
   flex-shrink: 0;
 }
 
+.mock-data-badge {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fef3c7;
+  white-space: nowrap;
+}
+
 .mode-banner-pill {
   padding: 4px 12px;
   border-radius: 6px;
@@ -440,6 +452,61 @@ button:focus-visible {
   border-color: var(--accent);
 }
 
+.hold-resume-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.hold-resume-btn:hover,
+.hold-resume-btn.is-holding {
+  border-color: var(--accent);
+  background: #13263a;
+}
+
+.hold-mini-ring {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.in-car-confirm-bar {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: #101926;
+  border: 1px solid var(--accent-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.in-car-confirm-text {
+  font-size: 12px;
+  color: #e0f2fe;
+  line-height: 1.25;
+}
+
+.in-car-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .discreet-toggle-row {
   display: flex;
   align-items: center;
@@ -500,6 +567,109 @@ button:focus-visible {
   background: var(--accent);
 }
 
+/* 1b. Unfollow Proof Card (D5 / W12) */
+.proof-card {
+  flex-shrink: 0;
+  padding: 9px 12px;
+  gap: 6px;
+}
+
+.proof-card-ok {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.1) 0%, var(--bg-panel) 100%);
+}
+
+.proof-card-tampered {
+  border-color: var(--danger-border);
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.22) 0%, #160c10 100%);
+}
+
+.proof-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.proof-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.proof-heading {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.proof-seq-chip {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.proof-verify-link {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: transparent;
+  border: 1px solid transparent;
+}
+
+.proof-status-ok {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.48);
+  color: #a7f3d0;
+}
+
+.proof-status-ok:hover {
+  border-color: #6ee7b7;
+}
+
+.proof-status-bad {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(248, 113, 113, 0.68);
+  color: #fee2e2;
+}
+
+.proof-metrics-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.proof-metric {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(11, 16, 24, 0.72);
+  border: 1px solid var(--border-subtle);
+}
+
+.proof-metric-val {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.proof-zero-green {
+  color: #6ee7b7;
+}
+
+.proof-nonzero-warn {
+  color: #fecaca;
+}
+
+.proof-metric-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
 /* 2. Detections Panel */
 .detections-panel {
   flex: 1;
@@ -529,6 +699,21 @@ button:focus-visible {
   justify-content: space-between;
   margin-bottom: 3px;
   gap: 8px;
+}
+
+.detection-synthetic-row {
+  margin-bottom: 4px;
+}
+
+.synthetic-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-weight: 650;
+  background: #172130;
+  border: 1px solid #2b3c52;
+  color: #cbd5e1;
 }
 
 .detection-kind {
@@ -1006,6 +1191,32 @@ button:focus-visible {
   font-size: 16px;
   font-weight: 700;
   color: #ffffff;
+}
+
+.sos-timing-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 2px 0;
+}
+
+.sos-timing-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sos-timing-name {
+  font-size: 12px;
+  color: #e2e8f0;
+}
+
+.sos-timing-val {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #ffffff;
+  white-space: nowrap;
 }
 
 .sos-metric-sub {

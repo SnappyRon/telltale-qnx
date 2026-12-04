@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import type { JSX } from 'preact';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { ControlAction, PrivacyMode } from '../types';
 
 interface TelltaleControlProps {
@@ -8,24 +9,24 @@ interface TelltaleControlProps {
 
 const HOLD_DURATION_MS = 2000;
 
-export function TelltaleControl({ mode, onControl }: TelltaleControlProps) {
-  // Pre-selected privacy style when engaging Unfollow (full cut-off vs discreet city-level).
-  const [preferDiscreet, setPreferDiscreet] = useState<boolean>(mode === 'discreet');
-  const [holdProgress, setHoldProgress] = useState<number>(0);
+interface HoldState {
+  isHolding: boolean;
+  progress: number;
+  begin: () => void;
+  cancel: () => void;
+}
+
+/** Shared 2-second press-and-hold timer for in-car privacy state changes. */
+function useHoldAction(onComplete: () => void, disabled = false): HoldState {
+  const [progress, setProgress] = useState<number>(0);
   const [isHolding, setIsHolding] = useState<boolean>(false);
   const holdStartRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
   const triggeredRef = useRef<boolean>(false);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
-  useEffect(() => {
-    if (mode === 'discreet') {
-      setPreferDiscreet(true);
-    } else if (mode === 'unfollow') {
-      setPreferDiscreet(false);
-    }
-  }, [mode]);
-
-  const cancelHold = () => {
+  const cancel = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -33,15 +34,17 @@ export function TelltaleControl({ mode, onControl }: TelltaleControlProps) {
     holdStartRef.current = null;
     triggeredRef.current = false;
     setIsHolding(false);
-    setHoldProgress(0);
-  };
+    setProgress(0);
+  }, []);
 
-  useEffect(() => cancelHold, []);
+  useEffect(() => cancel, [cancel]);
 
-  const isPrivacyActive = mode === 'unfollow' || mode === 'discreet';
+  useEffect(() => {
+    if (disabled) cancel();
+  }, [disabled, cancel]);
 
-  const beginHold = () => {
-    if (isPrivacyActive || isHolding) return;
+  const begin = useCallback(() => {
+    if (disabled || holdStartRef.current !== null) return;
     triggeredRef.current = false;
     holdStartRef.current = performance.now();
     setIsHolding(true);
@@ -50,30 +53,99 @@ export function TelltaleControl({ mode, onControl }: TelltaleControlProps) {
       if (holdStartRef.current === null) return;
       const elapsed = now - holdStartRef.current;
       const ratio = Math.min(1, elapsed / HOLD_DURATION_MS);
-      setHoldProgress(ratio);
+      setProgress(ratio);
       if (ratio >= 1 && !triggeredRef.current) {
         triggeredRef.current = true;
-        cancelHold();
-        void onControl(preferDiscreet ? 'unfollow_discreet' : 'unfollow_on');
+        cancel();
+        onCompleteRef.current();
         return;
       }
       rafRef.current = requestAnimationFrame(step);
     };
 
     rafRef.current = requestAnimationFrame(step);
+  }, [disabled, cancel]);
+
+  return { isHolding, progress, begin, cancel };
+}
+
+function holdInputHandlers(hold: HoldState) {
+  return {
+    onPointerDown: (e: JSX.TargetedPointerEvent<HTMLButtonElement>) => {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      hold.begin();
+    },
+    onPointerUp: hold.cancel,
+    onPointerCancel: hold.cancel,
+    onLostPointerCapture: hold.cancel,
+    onKeyDown: (e: JSX.TargetedKeyboardEvent<HTMLButtonElement>) => {
+      if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+        e.preventDefault();
+        hold.begin();
+      }
+    },
+    onKeyUp: (e: JSX.TargetedKeyboardEvent<HTMLButtonElement>) => {
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        hold.cancel();
+      }
+    },
   };
+}
+
+export function TelltaleControl({ mode, onControl }: TelltaleControlProps) {
+  // Pre-selected privacy style when engaging Unfollow (full cut-off vs discreet city-level).
+  const [preferDiscreet, setPreferDiscreet] = useState<boolean>(mode === 'discreet');
+  // In-car confirmation prompt when loosening from full Unfollow to Discreet city-level.
+  const [confirmLoosenDiscreet, setConfirmLoosenDiscreet] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (mode === 'discreet') {
+      setPreferDiscreet(true);
+      setConfirmLoosenDiscreet(false);
+    } else if (mode === 'unfollow') {
+      setPreferDiscreet(false);
+    } else {
+      setConfirmLoosenDiscreet(false);
+    }
+  }, [mode]);
+
+  const isPrivacyActive = mode === 'unfollow' || mode === 'discreet';
+
+  const activateHold = useHoldAction(
+    () => void onControl(preferDiscreet ? 'unfollow_discreet' : 'unfollow_on'),
+    isPrivacyActive,
+  );
+  const resumeHold = useHoldAction(
+    () => void onControl('unfollow_off'),
+    !isPrivacyActive,
+  );
+  const loosenHold = useHoldAction(() => {
+    setConfirmLoosenDiscreet(false);
+    setPreferDiscreet(true);
+    void onControl('unfollow_discreet');
+  }, !confirmLoosenDiscreet);
 
   const handleDiscreetToggle = (checked: boolean) => {
+    if (mode === 'unfollow' && checked) {
+      // Loosening from full cut-off to city-level sharing requires in-car confirmation.
+      setConfirmLoosenDiscreet(true);
+      return;
+    }
+    setConfirmLoosenDiscreet(false);
     setPreferDiscreet(checked);
-    // If privacy protection is already active, switch immediately between full Unfollow and Discreet.
-    if (isPrivacyActive) {
-      void onControl(checked ? 'unfollow_discreet' : 'unfollow_on');
+    // Tightening (discreet -> unfollow) applies immediately when protection is active.
+    if (isPrivacyActive && !checked) {
+      void onControl('unfollow_on');
     }
   };
 
   const radius = 23;
   const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference * (1 - (isPrivacyActive ? 1 : holdProgress));
+  const dashOffset = circumference * (1 - (isPrivacyActive ? 1 : activateHold.progress));
+
+  const smallR = 8;
+  const smallC = 2 * Math.PI * smallR;
 
   return (
     <section class="panel control-panel" aria-label="Telltale Privacy Control">
@@ -95,26 +167,9 @@ export function TelltaleControl({ mode, onControl }: TelltaleControlProps) {
         {!isPrivacyActive ? (
           <button
             type="button"
-            class={`hold-unfollow-btn ${isHolding ? 'is-holding' : ''}`}
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              beginHold();
-            }}
-            onPointerUp={cancelHold}
-            onPointerCancel={cancelHold}
-            onLostPointerCapture={cancelHold}
-            onKeyDown={(e) => {
-              if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
-                e.preventDefault();
-                beginHold();
-              }
-            }}
-            onKeyUp={(e) => {
-              if (e.key === ' ' || e.key === 'Enter') {
-                e.preventDefault();
-                cancelHold();
-              }
-            }}
+            class={`hold-unfollow-btn ${activateHold.isHolding ? 'is-holding' : ''}`}
+            data-testid="hold-activate-unfollow-btn"
+            {...holdInputHandlers(activateHold)}
             aria-label="Hold for 2 seconds to activate Unfollow privacy cut-off"
           >
             <svg class="hold-ring-svg" viewBox="0 0 56 56" aria-hidden="true">
@@ -150,8 +205,8 @@ export function TelltaleControl({ mode, onControl }: TelltaleControlProps) {
             </svg>
             <div class="hold-btn-copy">
               <span class="hold-btn-title">
-                {isHolding
-                  ? `Hold… ${((1 - holdProgress) * 2).toFixed(1)}s`
+                {activateHold.isHolding
+                  ? `Hold… ${((1 - activateHold.progress) * 2).toFixed(1)}s`
                   : preferDiscreet
                     ? 'Hold 2s for Discreet Unfollow'
                     : 'Hold 2s to Activate Unfollow'}
@@ -180,10 +235,32 @@ export function TelltaleControl({ mode, onControl }: TelltaleControlProps) {
             </div>
             <button
               type="button"
-              class="secondary-btn"
-              onClick={() => void onControl('unfollow_off')}
+              class={`hold-resume-btn ${resumeHold.isHolding ? 'is-holding' : ''}`}
+              data-testid="hold-resume-sharing-btn"
+              title="In-car confirmation: hold 2s to re-enable location sharing"
+              aria-label="Hold for 2 seconds to confirm in-car and resume sharing"
+              {...holdInputHandlers(resumeHold)}
             >
-              Resume Sharing
+              <svg class="hold-mini-ring" viewBox="0 0 22 22" aria-hidden="true">
+                <circle cx="11" cy="11" r={smallR} stroke="#1E293B" stroke-width="2.4" fill="none" />
+                <circle
+                  cx="11"
+                  cy="11"
+                  r={smallR}
+                  stroke="#38BDF8"
+                  stroke-width="2.4"
+                  fill="none"
+                  stroke-linecap="round"
+                  stroke-dasharray={smallC}
+                  stroke-dashoffset={smallC * (1 - resumeHold.progress)}
+                  transform="rotate(-90 11 11)"
+                />
+              </svg>
+              <span>
+                {resumeHold.isHolding
+                  ? `Hold ${((1 - resumeHold.progress) * 2).toFixed(1)}s`
+                  : 'Hold 2s to Resume'}
+              </span>
             </button>
           </div>
         )}
@@ -207,6 +284,35 @@ export function TelltaleControl({ mode, onControl }: TelltaleControlProps) {
           <span class="switch-thumb" />
         </button>
       </div>
+
+      {confirmLoosenDiscreet && mode === 'unfollow' && (
+        <div class="in-car-confirm-bar" role="region" aria-label="Confirm loosening privacy mode">
+          <span class="in-car-confirm-text">
+            In-car confirm: loosen Unfollow to Discreet (~11 km city)?
+          </span>
+          <div class="in-car-confirm-actions">
+            <button
+              type="button"
+              class={`hold-resume-btn ${loosenHold.isHolding ? 'is-holding' : ''}`}
+              data-testid="hold-confirm-discreet-btn"
+              {...holdInputHandlers(loosenHold)}
+            >
+              <span>
+                {loosenHold.isHolding
+                  ? `Hold ${((1 - loosenHold.progress) * 2).toFixed(1)}s`
+                  : 'Hold 2s to Switch'}
+              </span>
+            </button>
+            <button
+              type="button"
+              class="compact-action-btn btn-subtle"
+              onClick={() => setConfirmLoosenDiscreet(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
