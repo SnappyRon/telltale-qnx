@@ -10,6 +10,9 @@
 set -euo pipefail
 
 IMAGE=qsc-linux
+# TT_REAL_HOME: set when an agent runs with a private $HOME (separate Agy login);
+# the SDP, license and repo live under the real home.
+H="${TT_REAL_HOME:-$HOME}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 docker image inspect "$IMAGE" >/dev/null 2>&1 || docker build --platform linux/amd64 -t "$IMAGE" "$HERE/qsc-linux"
 
@@ -24,5 +27,5 @@ fi
 
 exec docker run --rm "${tty_flags[@]}" --platform linux/amd64 \
   --hostname qsc-linux --mac-address 02:42:ac:11:00:42 \
-  -v "$HOME:$HOME" -e HOME="$HOME" -w "$PWD" \
+  -v "$H:$H" -e HOME="$H" -w "$PWD" \
   "$IMAGE" bash -c "source \"\$HOME/qnx800/qnxsdp-env.sh\" >/dev/null && $cmd"
