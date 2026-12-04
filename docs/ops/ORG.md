@@ -17,9 +17,9 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
 
 | Department | Implementer | Reviewer (different model) | Backups (designated, launched on demand) |
 |---|---|---|---|
-| **Core (QNX C)** | `tt-core-impl-codex` (GPT-6.2) | `tt-core-rev-agy` (Gemini 4) | impl: `qwen`; review: Claude subagent for the security pass |
-| **Web (dashboard)** | `tt-web-impl-agy` (Gemini 4 Carbon) | `tt-web-rev-kilo` (GLM-5.3) | impl: `codex` (after Core M1); review: `qwen`; `opencode` once fixed |
-| **AI detective** | Starts after the Operator chooses the model (Claude API or local) | — | — |
+| **Core (QNX C)** | `tt-core-impl-agy` (Antigravity · Claude Opus 5.5, since Dec 4 ~21:55; replaced Codex) | `tt-core-rev-agy` (Antigravity · Gemini 4 Carbon) | impl: `qwen`; review: Claude subagent for the security pass |
+| **Web (dashboard)** | `tt-web-impl-agy` (Gemini 4 Carbon) | `tt-web-rev-kilo` (GLM-5.3) | impl: `qwen`; review: `qwen`; `opencode` once fixed |
+| **AI detective** | Claude API chosen by the Operator (Dec 4; they will provide the account and key later via env var `ANTHROPIC_API_KEY`, never committed). Build with a rules-based fallback + mock LLM until the key arrives | — | — |
 | **Watchdog** | `tt-watchdog-kilo` (GLM): reads `herdr agent list` and panes, writes `docs/ops/WATCHDOG.md` | Captain checks it | — |
 
 **Rules:**
@@ -35,3 +35,10 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - w8 "TT Web": `tt-web-impl-agy` (w8:p1, auto mode), `tt-web-rev-kilo` (w8:p2)
 - **OpenCode failed to start.** `~/.local/state` is owned by root (EACCES), and with an alternative state dir it collides with another workspace's OpenCode service on port 49374. Replaced by Kilo for Web review. Fix for later (Operator): `sudo chown -R $USER ~/.local/state`.
 - **Unrestricted-permission launches** (sandbox bypass) were refused by Claude Code's safety classifier. Agents run in their default approval modes, so approval prompts must be answered by the Operator, or by the Captain where allowed.
+
+## Change log
+- **Dec 4, ~21:50 AEDT. Codex PAUSED by the Operator.** Do not assign Codex any task until the Operator explicitly authorises it.
+  - Codex's work (A1–A6 passing) was preserved and committed on `tt/core` (`109527f`), with a handoff in `telltale/qnx/HANDOFF-codex-to-agy.md`.
+  - It was replaced by `tt-core-impl-agy` (Antigravity, model Claude Opus 5.5).
+  - Agy usage at the switch: Gemini group 90% weekly / 64% 5-hour remaining (shared); Claude group 100% / 100%.
+- **Dec 4: compliance checklist** added (`docs/compliance/`); reviewers must verify compliance (REVIEW_CHECKLIST §6).
