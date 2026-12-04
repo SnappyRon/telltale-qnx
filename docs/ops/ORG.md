@@ -85,12 +85,24 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
     - account 2: `tt-core-backup-impl-agy` (+ `indep-rev` until it retires);
     - account 3: `tt-core-httpd-rev-agy`.
   - No account emails are recorded in the repo.
-- **Dec 5, ~05:25 AEDT.**
+- **Dec 5, ~05:00 AEDT.**
   - `tt-core-impl-agy` (account 1) paused again on the Gemini 5-hour limit (refreshes ~07:30) after committing Part B (`f5f18bf`, `tt_httpd` + `tt_super` control channel; not yet self-tested).
   - Before it received the scope change, it had started `obd_gw`/`obd_sim` (uncommitted). The Captain preserved that as branch `tt/core-obd-draft` (`5f4a0aa`, reference only) and restored `tt/core` to `f5f18bf`. Part C is owned by `tt-core-backup-impl-agy` (`a173daf`).
   - `tt-core-httpd-rev-agy` was asked for a PRELIMINARY review of `f5f18bf` while the primary is paused.
-- **Dec 5, ~05:35 AEDT. Principal QNX Technical Auditor added** (the Operator asked for it; the Captain recommended gate-only use).
+- **Dec 5, ~05:05 AEDT. Principal QNX Technical Auditor added** (the Operator asked for it; the Captain recommended gate-only use).
   - Agent: `tt-principal-auditor-claude` (Claude Opus subagent, fresh context per gate).
   - Workflow: Implementer → Reviewer → **Auditor gate** → Captain. It runs at gates G0–G4 only. Charter: `docs/ops/AUDITOR.md`.
   - G0 baseline audit of merged M1 launched.
-- **Dec 5, ~05:45.** Part A APPROVED (`8ddca2b`). `tt-core-indep-rev-agy` is **retired to standby**: idle, so it uses no quota. It must not review Parts C/D (same model as their implementer).
+- **Dec 5, ~05:08.** Part A APPROVED (`8ddca2b`). `tt-core-indep-rev-agy` is **retired to standby**: idle, so it uses no quota. It must not review Parts C/D (same model as their implementer).
+- **Dec 5, ~05:20 AEDT.** (Earlier timestamps corrected: some entries were logged with guessed times.)
+  - Account 2 (Starter) ran out of weekly quota after the backup builder committed Parts C+D (`a173daf`, `bb15277`, `63a8135`, `f3bc8a9`; no results file).
+  - The old session was renamed `tt-core-backup-impl-agy-retired` (w9:p1).
+  - The Operator signed in a **fourth** account in a new private-home pane (`~/.agy-homes/backup-impl`, w9:p6). It was verified distinct from accounts 1–3, with 100% weekly quota.
+  - That session is now `tt-core-backup-impl-agy`: it records the C+D results on target B and then fixes the review findings.
+  - **New reviewer `tt-core-devices-rev-kilo`** (w9:p5, Kilo GLM-5.3, free) reviews Parts C+D. Its model differs from the Hydrogen implementer.
+  - **Rule:** every new Agy account goes in its own private-home pane. Never `/logout` in a default-home pane: that changes the shared login.
+  - **Account map:**
+    - 1: w7 agents;
+    - 2: exhausted (`indep-rev` standby, `backup-impl-retired`);
+    - 3: `tt-core-httpd-rev-agy`;
+    - 4: `tt-core-backup-impl-agy`.
