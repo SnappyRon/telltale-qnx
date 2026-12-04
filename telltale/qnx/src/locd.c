@@ -41,8 +41,29 @@ static enum tt_mode mode = TT_UNFOLLOW;
 static struct tt_fix fix;
 static uint64_t generation, served[UNKNOWN], refused[UNKNOWN];
 static atomic_int_fast64_t sos_deadline;
-static int events_fd;
+static int events_fd = -1;
 static uint64_t cycles_per_sec;
+
+/* Receipt policy (bounds ledger growth). A receipt is a signed lease: it is
+ * appended and fsynced BEFORE the first disclosure it covers, and it covers
+ * later disclosures to the same client at the same precision until
+ * RECEIPT_LEASE_MS elapses, the policy generation changes (any tightening of
+ * the mode), or a new crash release starts. No location leaves the car
+ * without a durable receipt naming the client and precision, yet a client
+ * polling at 1 Hz costs one fsync per 30 s instead of one per second. Exact
+ * per-client counts stay in /dev/location-ctl, and every disclosure event
+ * carries the seq of the receipt that covers it. Leases live in memory only,
+ * so a restarted guardian always starts with a fresh receipt. */
+enum { RECEIPT_LEASE_MS = 30000 };
+struct lease {
+    bool active;
+    uint64_t seq;
+    uint64_t generation;
+    int64_t sos_deadline;
+    const char *precision;
+    int64_t expires_ms; /* CLOCK_MONOTONIC */
+};
+static struct lease leases[UNKNOWN];
 
 static enum client classify(uid_t uid)
 {
@@ -115,6 +136,7 @@ static int change_mode(enum tt_mode next)
         if (next < previous) {
             mode = TT_UNFOLLOW;
             ++generation;
+            tt_event(events_fd, "{\"type\":\"mode\",\"mode\":\"%s\"}", tt_mode_name[mode]);
         }
         return err;
     }
@@ -202,7 +224,10 @@ static int read_ledger(resmgr_context_t *ctp, struct location_ocb *ocb, size_t w
     if ((off_t)want > remaining)
         want = (size_t)remaining;
 
-    ssize_t n = pread(ledger.fd, buffer, want, ocb->base.offset);
+    ssize_t n;
+    do {
+        n = pread(ledger.fd, buffer, want, ocb->base.offset);
+    } while (n == -1 && errno == EINTR);
     if (n < 0)
         return errno;
     if (n == 0)
@@ -231,6 +256,35 @@ static int read_control(resmgr_context_t *ctp, struct location_ocb *ocb, size_t 
     size_t offset = (size_t)ocb->base.offset;
     size_t remaining = (size_t)n - offset;
     return read_reply(ctp, ocb, buffer + offset, want < remaining ? want : remaining);
+}
+
+/* Returns 0 with *seq set once a durable receipt covers this disclosure. */
+static int cover_disclosure(enum client client, const char *precision, const char *data,
+                            int64_t now, uint64_t *seq)
+{
+    struct lease *lease = &leases[client];
+    int64_t mono = tt_ms(CLOCK_MONOTONIC);
+    int64_t deadline = atomic_load(&sos_deadline);
+    if (lease->active && ledger.writable && mono >= 0 && mono < lease->expires_ms &&
+        lease->generation == generation && lease->sos_deadline == deadline &&
+        strcmp(lease->precision, precision) == 0) {
+        *seq = lease->seq;
+        return 0;
+    }
+
+    lease->active = false;
+    uint64_t next = ledger.chain.entries;
+    if (tt_receipt(&ledger, now, client_name[client], precision, data) == -1)
+        return -1;
+    ledger_attr.nbytes = ledger.chain.size;
+    /* Without a monotonic time the lease cannot expire, so cover only this one. */
+    if (mono >= 0)
+        *lease = (struct lease){
+            .active = true, .seq = next, .generation = generation, .sos_deadline = deadline,
+            .precision = precision, .expires_ms = mono + RECEIPT_LEASE_MS
+        };
+    *seq = next;
+    return 0;
 }
 
 static int read_location(resmgr_context_t *ctp, struct location_ocb *ocb, size_t want)
@@ -278,14 +332,14 @@ static int read_location(resmgr_context_t *ctp, struct location_ocb *ocb, size_t
         return EMSGSIZE; /* Avoid splitting a disclosure across changes in policy. */
 
     if (client != NAV) {
+        /* Navigation stays inside the car, so only leaving flows need receipts. */
         int64_t now = tt_ms(CLOCK_REALTIME);
-        uint64_t seq = ledger.chain.entries;
-        if (tt_receipt(&ledger, now, client_name[client], precision, data) == -1) {
+        uint64_t seq;
+        if (cover_disclosure(client, precision, data, now, &seq) == -1) {
             if (client != SOS)
                 return EIO;
             fprintf(stderr, "locd: releasing SOS with receipt storage unavailable\n");
         } else {
-            ledger_attr.nbytes = ledger.chain.size;
             tt_event(events_fd, "{\"type\":\"disclosure\",\"seq\":%" PRIu64
                      ",\"client\":\"%s\",\"precision\":\"%s\",\"ts_ms\":%" PRId64 "}",
                      seq, client_name[client], precision, now);
@@ -592,6 +646,13 @@ static int run(int ready_fd)
         return EXIT_FAILURE;
     }
 
+    /* FIFO 25 (ARCHITECTURE section 3) is the dispatch thread's base priority.
+     * The resource-manager channel deliberately keeps QNX message-driven
+     * priority inheritance: MsgReceive runs this thread at the sender's
+     * priority, so a FIFO 35 SOS read is served at 35 and an OTHER 10 cloud
+     * read at 10, where it cannot preempt gnss_sim (20). pidin therefore shows
+     * this thread at the priority of the last sender (10, 20, 35 ...). Only
+     * the crash channel is _NTO_CHF_FIXED_PRIORITY, pinning its thread at 40. */
     int policy;
     struct sched_param priority;
     status = pthread_getschedparam(pthread_self(), &policy, &priority);
