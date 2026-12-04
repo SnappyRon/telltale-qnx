@@ -561,18 +561,17 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
         }
         (void)tt_unlink(TT_CRASH_FILE);
         (void)set_obd_blocked(false);
-        if (tt_store(TT_MODE_FILE, "sharing\n", 8, true) == -1) {
-            status = errno;
-            break;
+        { /* C2: locd is the single writer of the mode. It signs a demo-reset
+           * receipt, clears its demo counters, and holds the loosening to
+           * sharing until the in-car confirm (uid 205); no guardian restart. */
+            int fd = open(TT_CONTROL, O_WRONLY | O_CLOEXEC);
+            if (fd == -1 || tt_close(fd, tt_write_all(fd, "reset demo\n", 11)) == -1) {
+                status = errno;
+                break;
+            }
         }
         guardian_restarts = 0;
         last_restart_ms = -1;
-        planned_guardian_reset = true;
-        children[0].failures = 0;
-        children[0].restart_ms = now;
-        if (children[0].pid > 0 && kill(children[0].pid, SIGTERM) == -1 && errno != ESRCH)
-            perror("reset guardian");
-        tt_event(events_fd, "{\"type\":\"mode\",\"mode\":\"sharing\"}");
         status = run_ledger_verify(&rep);
         rep.guardian_restarts = 0;
         rep.last_restart_ms = -1;

@@ -62,6 +62,79 @@ static int mode_command(const char *mode)
     return tt_close(fd, tt_write_all(fd, command, strlen(command)));
 }
 
+/* C1: the in-car confirm. On the QNX console this stands in for the steering-
+ * wheel button: run as root it drops to uid 205 first, so the kernel-verified
+ * identity locd sees is the in-car one. Any other uid is refused by locd. */
+static int confirm(const char *expected)
+{
+    if (geteuid() == 0 && tt_set_identity(TT_HMI) == -1)
+        return -1;
+    int fd = open(TT_CONFIRM, O_RDWR | O_CLOEXEC);
+    if (fd == -1)
+        return -1;
+    char text[160];
+    ssize_t n;
+    do {
+        n = read(fd, text, sizeof text - 1);
+    } while (n == -1 && errno == EINTR);
+    if (n <= 0)
+        return tt_close(fd, -1);
+    text[n] = '\0';
+    char target[16];
+    long long since = 0, left = 0;
+    unsigned long long seq = 0;
+    if (sscanf(text, "pending mode=%15s since_ts_ms=%lld seq=%llu remaining_ms=%lld",
+               target, &since, &seq, &left) != 4) {
+        fputs(text, stdout);
+        errno = ENOENT; /* nothing is waiting for the driver */
+        return tt_close(fd, -1);
+    }
+    if (expected != NULL) {
+        char *end;
+        errno = 0;
+        unsigned long long want = strtoull(expected, &end, 10);
+        if (errno != 0 || end == expected || *end != '\0') {
+            errno = EINVAL;
+            return tt_close(fd, -1);
+        }
+        seq = want; /* locd rejects a seq that is not the held request (ESTALE) */
+    }
+    printf("in-car confirm: switch to %s (request seq=%llu, %lld ms left)\n", target, seq, left);
+    char command[48];
+    int len = snprintf(command, sizeof command, "confirm %llu\n", seq);
+    if (len < 0 || (size_t)len >= sizeof command) {
+        errno = EOVERFLOW;
+        return tt_close(fd, -1);
+    }
+    if (tt_close(fd, tt_write_all(fd, command, (size_t)len)) == -1)
+        return -1;
+    printf("committed: mode=%s\n", target);
+    return 0;
+}
+
+static int control_write(const char *command)
+{
+    int fd = open(TT_CONTROL, O_WRONLY | O_CLOEXEC);
+    if (fd == -1)
+        return -1;
+    return tt_close(fd, tt_write_all(fd, command, strlen(command)));
+}
+
+/* C2: the same supervisor request as the dashboard's reset_demo (uid 200 only). */
+static int reset_demo(void)
+{
+    int coid = name_open(TT_SUPER_NAME, 0);
+    if (coid == -1)
+        return -1;
+    struct tt_sup_req req = {.type = TT_MSG_SUPER, .op = TT_SUP_RESET_DEMO};
+    struct tt_sup_rep rep;
+    int result = tt_send_recv(coid, &req, sizeof req, &rep, sizeof rep, UINT64_C(7000000000));
+    int saved = errno;
+    tt_ipc_close(coid);
+    errno = saved;
+    return result;
+}
+
 static int verify(const char *path)
 {
     uint8_t key[TT_KEY_BYTES];
@@ -108,8 +181,15 @@ int main(int argc, char **argv)
         result = mode_command(argv[2]);
     else if (argc == 3 && strcmp(argv[1], "verify") == 0)
         result = verify(argv[2]);
+    else if ((argc == 2 || argc == 3) && strcmp(argv[1], "confirm") == 0) /* C1 */
+        result = confirm(argc == 3 ? argv[2] : NULL);
+    else if (argc == 2 && strcmp(argv[1], "cancel") == 0) /* C1 */
+        result = control_write("cancel\n");
+    else if (argc == 2 && strcmp(argv[1], "reset") == 0) /* C2 */
+        result = reset_demo();
     else {
-        fprintf(stderr, "usage: ttctl as UID COMMAND [ARGS] | crash | mode MODE | verify FILE\n");
+        fprintf(stderr, "usage: ttctl as UID COMMAND [ARGS] | crash | mode MODE | verify FILE"
+                        " | confirm [SEQ] | cancel | reset\n");
         return 2;
     }
     if (result < 0) {
