@@ -8,3 +8,6 @@ __pycache__/
 .venv/
 DerivedData/
 xcuserdata/
+node_modules/
+dist/
+telltale/web/screenshots/*.webm
