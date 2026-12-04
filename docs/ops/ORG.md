@@ -57,3 +57,7 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - T-CORE-2 was assigned to `tt-core-impl-agy`, switched back to Claude Opus 5.5 (high) so the implementer and reviewer use different models.
   - `tt-core-rev-agy` is preparing the M2 review plan (read-only).
   - Note: the safety classifier refused a blanket "always allow" for the reviewer's build tool, so the Captain approves agent command prompts one by one.
+- **Dec 5, ~04:15 AEDT. Agy Claude group: WEEKLY limit exhausted** (0%, refreshes in ~6d 17h, about Dec 11). The limit is shared with other workspaces.
+  - `tt-core-impl-agy` was switched to Gemini 4 Carbon (high). Gemini: 57% weekly, 30% of the 5-hour window left.
+  - So that the implementer and reviewer use different models, the M2 review will go to a new Kilo (GLM) reviewer, `tt-core-rev-kilo`, reusing the plan at `cbdaa53`.
+  - `tt-core-rev-agy` becomes the backup reviewer.

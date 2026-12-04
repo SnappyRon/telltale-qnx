@@ -3,6 +3,8 @@ QNX_TARGET_DIR="${QNX_TARGET_DIR:-$HOME/qnx-targets/qemu-aarch64le}"  # build ou
 QNX_HOSTNAME="${QNX_HOSTNAME:-qnx-cockpit}"
 QNX_SSH_PORT="${QNX_SSH_PORT:-2222}"           # Mac localhost:2222 -> QNX :22
 QNX_TELEMETRY_PORT="${QNX_TELEMETRY_PORT:-9090}"  # Mac localhost:9090 -> QNX :9090
+QNX_GUEST_HTTP_PORT="${QNX_GUEST_HTTP_PORT:-9090}"  # tt_httpd port inside QNX (same for every instance)
+QNX_GUEST_MAC="${QNX_GUEST_MAC:-52:54:00:b4:ae:64}"
 QNX_SSH_KEY="${QNX_SSH_KEY:-$HOME/.ssh/qnx_qemu_ed25519}"
 QNX_SSH_USER="${QNX_SSH_USER:-root}"
 
