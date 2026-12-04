@@ -19,9 +19,11 @@
   ```
   - `status` is `"known"` for `uid 270`, `"flagged"` for unblocked `uid 271`, or `"blocked"` for blocked `uid 271`.
 - **Write (`block 271` / `unblock 271`):**
-  - Writing `"block 271"` (optional trailing `\n`) sets `uid 271` to `"blocked"` and appends an `obd` event to `/data/telltale/events.jsonl`.
-  - Writing `"unblock 271"` restores `uid 271` to `"flagged"` and appends an `obd` event.
+  - Writing `"block 271"` (optional trailing `\n`) sets `uid 271` to `"blocked"`, persists `"1\n"` to `/data/telltale/obd_blocked` (restored fail-closed across `obd_gw` restarts), and appends an `obd` event to `/data/telltale/events.jsonl`.
+  - Writing `"unblock 271"` persists `"0\n"` to `/data/telltale/obd_blocked`, restores `uid 271` to `"flagged"`, and appends an `obd` event.
   - Any other command returns `EINVAL`. Any control write from a non-driver UID returns `EACCES`.
+- **Supervisor IPC (`telltale_obd`):** `obd_gw` also attaches `TT_OBD_NAME` (`"telltale_obd"`) with `TT_MSG_OBD_CTL`, verifying sender UID via `ConnectClientInfoExt()` (`tt_client_uid_ext`) so `tt_super` can apply `obd_block`/`obd_unblock` on behalf of `tt_httpd`.
+- **Scope note:** OBD request counters (`requests`, `last_pid`) are in-memory and reset if `obd_gw` restarts; only the `block 271`/`unblock 271` policy persists across restarts.
 
 ### Simulated OBD Clients (`obd_sim`: `scanner` uid `270`, `dongle` uid `271`)
 
@@ -56,6 +58,7 @@
 - `unknown-1` represents an unknown **Bluetooth tracker tag** that rotates its synthetic random address on every trip (`C0:7A:01:00:00:XX`) while retaining a stable payload signature (`BT_TRACKER_TAG_SIG_A1`) across most trips.
 - Once correlated on `>= 3` trips, `unknown-1` transitions from `"monitoring"` to `"flagged"` and emits:
   `{"type":"ble","tag":"unknown-1","trips_seen":<n>,"status":"monitoring|flagged"}` to `/data/telltale/events.jsonl`.
+- **Scope note:** BLE sighting and correlation state (`trips_seen`, `days`, `unknown-1` status) is in-memory simulation state and resets when `ble_sim` restarts.
 
 ---
 
@@ -69,5 +72,6 @@ All APIs verified against QNX SDP 8.0 headers (`~/qnx800/target/qnx/usr/include`
 | `src/obd_gw.c` `main()`, `src/ble_sim.c` `main()` | `resmgr_attach()`, `iofunc_func_init()`, `iofunc_attr_init()` | [resmgr_attach()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/r/resmgr_attach.html), [iofunc_func_init()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/i/iofunc_func_init.html), [iofunc_attr_init()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/i/iofunc_attr_init.html) |
 | `src/obd_gw.c` `open_obd()`, `src/ble_sim.c` `open_ble()` | `iofunc_open()`, `iofunc_ocb_attach()` | [iofunc_open()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/i/iofunc_open.html), [iofunc_ocb_attach()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/i/iofunc_ocb_attach.html) |
 | `src/obd_gw.c` `client_uid_ext()`, `src/ble_sim.c` `client_uid_ext()` | `iofunc_client_info_ext()`, `iofunc_client_info_ext_free()` | [iofunc_client_info_ext()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/i/iofunc_client_info_ext.html), [iofunc_client_info_ext_free()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/i/iofunc_client_info_ext_free.html) |
+| `src/obd_gw.c` `main()`, `receive_obd_ctl()` | `name_attach()`, `message_attach()`, `ConnectClientInfoExt()`, `ClientInfoExtFree()` | [name_attach()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/n/name_attach.html), [message_attach()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/message_attach.html), [ConnectClientInfoExt()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/connectclientinfoext.html) |
 | `src/obd_gw.c` `read_obd()`, `write_obd()`, `reply_bytes()`; `src/ble_sim.c` `read_ble()`, `reply_bytes()` | `iofunc_read_verify()`, `iofunc_write_verify()`, `resmgr_msgget()`, `MsgReply()` | [iofunc_read_verify()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/i/iofunc_read_verify.html), [iofunc_write_verify()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/i/iofunc_write_verify.html), [resmgr_msgget()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/r/resmgr_msgget.html), [MsgReply()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgreply.html) |
 | `src/obd_gw.c` `main()`, `src/ble_sim.c` `main()`, `src/tt_super.c` `exec_child()` | `procmgr_ability()` (`PROCMGR_AID_PATHSPACE`, `PROCMGR_AOP_DENY`, `PROCMGR_AOP_LOCK`, `PROCMGR_AID_EOL`) | [procmgr_ability()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/procmgr_ability.html) |
