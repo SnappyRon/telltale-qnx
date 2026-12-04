@@ -113,3 +113,10 @@
 - **T-CORE-3 APPROVED** (`tt/review` `ccb9f37`). Minors:
   - F1 (`deploy.sh` doesn't ship `run_core3.sh`): primary, Part E.
   - F2 (HANDOFF doc citations for `MsgReply`/`_RESMGR_NOREPLY`/unblock) and F3 (e2e anchor wording: the stamp is at pulse receipt in `locd`): backup implementer.
+- **Deputy D0 (`docs/architecture/CAPTAIN-DECISIONS-D0.md`): binding G1 entry conditions** for the primary. These replace the earlier routing where they conflict:
+  - (1) `tt_httpd` emits OBD/BLE JSON (F6), the G0-04 checks, the `source`/`proof` fields, and `deploy.sh` ships `tt_httpd`;
+  - (2) C1/C2/F03: any loosening is held *pending* in `locd` until confirmed from the QNX console by in-car uid 205; `reset_demo` goes through `locd` with a signed receipt;
+  - (3) **C4 reverses the earlier note:** `tt_httpd` writes `block 271`/`unblock 271` straight to `/dev/obd`, the `telltale_obd` channel is retired, and errors are propagated;
+  - (4) B-5: no event-loop block over 100 ms on control actions;
+  - (5) contract schema skeleton.
+  - **T-CORE-3-r1 F3 is WITHDRAWN** (the e2e stamp is in `crashd`; the current wording is correct).
