@@ -132,3 +132,8 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - **T-WEB-3 done** (`abd013b`).
   - `tt-web-rev-kilo` hit "content safety screening" after viewing PNGs (the free endpoint rejects images). It was restarted with `/new` and a no-images rule, and now reviews T-WEB-2 and T-WEB-3.
   - The backup implementers are idle (no quota use) until their reviews return.
+- **Dec 5, ~06:15 AEDT. Reviews landed.**
+  - T-WEB-2 and T-WEB-3 APPROVED (`7e06539`; the verify suite was mutation-tested, 8/8 caught) and **merged to main (`0066ac4`)**.
+  - T-CORE-3 APPROVED (`ccb9f37`).
+  - C+D r2: CD-r1 fixes verified; new F6 MAJOR (`tt_httpd` parses `key=value` but the devices emit JSON) routed to the primary.
+  - M2 (`tt/core` + `tt/httpd`) merges to main only after the Part B fixes, Part E and the **G1 auditor gate**.
