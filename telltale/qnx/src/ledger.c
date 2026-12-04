@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -103,6 +104,19 @@ int tt_verify(int fd, const uint8_t key[TT_KEY_BYTES], struct tt_chain *chain)
     return len == 0 ? 0 : 1;
 }
 
+static int close_ledger_error(struct tt_ledger *ledger)
+{
+    int saved = errno;
+    if (ledger->fd != -1) {
+        if (close(ledger->fd) == -1)
+            perror("close failed ledger descriptor");
+        ledger->fd = -1;
+    }
+    ledger->writable = false;
+    errno = saved;
+    return -1;
+}
+
 int tt_ledger_open(struct tt_ledger *ledger)
 {
     if (tt_load_key(ledger->key) == -1)
@@ -111,21 +125,118 @@ int tt_ledger_open(struct tt_ledger *ledger)
     if (ledger->fd == -1)
         return -1;
     int status = tt_verify(ledger->fd, ledger->key, &ledger->chain);
+    if (status < 0)
+        return close_ledger_error(ledger);
     if (status == 0) {
         uint64_t min_entries = 0;
         if (tt_load(TT_LEDGER_COUNT_FILE, &min_entries, sizeof min_entries) == 0) {
             if (ledger->chain.entries < min_entries)
                 status = 1;
         } else if (errno != ENOENT) {
-            return -1;
+            return close_ledger_error(ledger);
         }
         if (status == 0 && ledger->chain.entries >= min_entries &&
             tt_store(TT_LEDGER_COUNT_FILE, &ledger->chain.entries,
                      sizeof ledger->chain.entries, true) == -1)
-            return -1;
+            return close_ledger_error(ledger);
     }
     ledger->writable = status == 0;
     return status;
+}
+
+static void apply_proof_line(const char *line, size_t len, struct tt_proof *proof)
+{
+    if (len <= TT_MAC_HEX + 1 || len >= RECORD_MAX)
+        return;
+    char copy[RECORD_MAX];
+    memcpy(copy, line, len);
+    copy[len] = '\0';
+
+    char *p1 = strchr(copy, '|');
+    if (p1 == NULL)
+        return;
+    *p1 = '\0';
+    char *end = NULL;
+    errno = 0;
+    unsigned long long seq = strtoull(copy, &end, 10);
+    if (errno != 0 || end == copy || *end != '\0')
+        return;
+
+    char *ts = p1 + 1;
+    char *p2 = strchr(ts, '|');
+    if (p2 == NULL)
+        return;
+    char *client = p2 + 1;
+    char *p3 = strchr(client, '|');
+    if (p3 == NULL)
+        return;
+    *p3 = '\0';
+    char *precision = p3 + 1;
+    char *p4 = strchr(precision, '|');
+    if (p4 == NULL)
+        return;
+    *p4 = '\0';
+    char *data = p4 + 1;
+    char *p5 = strchr(data, '|');
+    if (p5 == NULL)
+        return;
+    *p5 = '\0';
+
+    if (strcmp(client, "driver") == 0 && strcmp(precision, "mode") == 0 &&
+        strcmp(data, "unfollow") == 0) {
+        proof->has_unfollow = true;
+        proof->since_seq = (uint64_t)seq;
+        proof->refused = 0;
+        proof->cloud_disclosures = 0;
+        return;
+    }
+    if (!proof->has_unfollow)
+        return;
+
+    if (strcmp(client, "guardian") == 0 && strcmp(precision, "refused") == 0) {
+        const char *colon = strchr(data, ':');
+        if (colon == NULL || colon[1] == '\0')
+            return;
+        errno = 0;
+        unsigned long long count = strtoull(colon + 1, &end, 10);
+        if (errno == 0 && *end == '\0')
+            proof->refused += (uint64_t)count;
+    } else if (strcmp(client, "cloud") == 0) {
+        ++proof->cloud_disclosures;
+    }
+}
+
+int tt_ledger_scan(const struct tt_ledger *ledger, struct tt_proof *proof)
+{
+    memset(proof, 0, sizeof *proof);
+    if (ledger->fd < 0 || ledger->chain.size <= 0)
+        return 0;
+
+    char input[4096], line[RECORD_MAX];
+    off_t offset = 0;
+    size_t len = 0;
+    while (offset < ledger->chain.size) {
+        off_t remaining = ledger->chain.size - offset;
+        size_t want = remaining < (off_t)sizeof input ? (size_t)remaining : sizeof input;
+        ssize_t n = pread(ledger->fd, input, want, offset);
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            return -1;
+        }
+        if (n == 0)
+            break;
+        offset += n;
+        for (ssize_t i = 0; i < n; ++i) {
+            if (input[i] == '\n') {
+                apply_proof_line(line, len, proof);
+                len = 0;
+            } else if (len < sizeof line) {
+                line[len++] = input[i];
+            }
+        }
+    }
+    return 0;
 }
 
 int tt_receipt(struct tt_ledger *ledger, int64_t ts_ms, const char *client,
@@ -226,9 +337,10 @@ int tt_tamper_copy(uint64_t *entries, uint64_t *bad_entry)
 
     int src = open(TT_LEDGER_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     uint64_t lines = 0;
-    off_t prev_nl = -1, last_nl = -1, pos = 0;
+    off_t prev_nl = -1, last_nl = -1, coord_nl = -1, pos = 0;
     if (src != -1) {
-        char buf[4096];
+        char buf[4096], line[RECORD_MAX];
+        size_t line_len = 0;
         for (;;) {
             ssize_t n = read(src, buf, sizeof buf);
             if (n == -1) {
@@ -247,7 +359,13 @@ int tt_tamper_copy(uint64_t *entries, uint64_t *bad_entry)
                 if (buf[i] == '\n') {
                     prev_nl = last_nl;
                     last_nl = pos + i;
+                    line[line_len < sizeof line ? line_len : sizeof line - 1] = '\0';
+                    if (strstr(line, "|cloud|") != NULL || strstr(line, "|sos|") != NULL)
+                        coord_nl = last_nl;
+                    line_len = 0;
                     ++lines;
+                } else if (line_len < sizeof line - 1) {
+                    line[line_len++] = buf[i];
                 }
             }
             pos += n;
@@ -281,9 +399,9 @@ int tt_tamper_copy(uint64_t *entries, uint64_t *bad_entry)
         }
     }
 
-    /* Mutate 1 byte in the data field of the second-to-last entry (or entry 0 if
-     * only 1 exists) on the temporary copy; never touches TT_LEDGER_FILE. */
-    off_t target_nl = lines >= 2 ? prev_nl : last_nl;
+    /* Mutate 1 byte in the data field (preferring a disclosure/coordinate entry,
+     * never touching the MAC) on the temporary copy; never touches TT_LEDGER_FILE. */
+    off_t target_nl = coord_nl >= 0 ? coord_nl : (lines >= 2 ? prev_nl : last_nl);
     off_t edit_off = target_nl - (off_t)TT_MAC_HEX - 2;
     if (edit_off < 0)
         goto fail;

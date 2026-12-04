@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static int as_user(int argc, char **argv)
@@ -69,10 +70,25 @@ static int verify(const char *path)
     int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd == -1)
         return -1;
+    struct stat path_st, ledger_st;
+    if (fstat(fd, &path_st) == -1)
+        return tt_close(fd, -1);
     struct tt_chain chain;
     int status = tt_verify(fd, key, &chain);
-    if (close(fd) == -1 && status >= 0)
+    if (tt_close(fd, status < 0 ? -1 : 0) == -1)
         return -1;
+
+    /* Check persisted entry count against tail truncation when verifying the live ledger. */
+    if (status == 0 && stat(TT_LEDGER_FILE, &ledger_st) == 0 &&
+        path_st.st_ino == ledger_st.st_ino && path_st.st_dev == ledger_st.st_dev) {
+        uint64_t min_entries = 0;
+        if (tt_load(TT_LEDGER_COUNT_FILE, &min_entries, sizeof min_entries) == 0) {
+            if (chain.entries < min_entries)
+                status = 1;
+        } else if (errno != ENOENT) {
+            return -1;
+        }
+    }
     if (status == 0)
         printf("{\"ok\":true,\"entries\":%" PRIu64 ",\"bad_entry\":null}\n", chain.entries);
     else if (status == 1)
