@@ -21,5 +21,6 @@ int tt_verify(int fd, const uint8_t key[TT_KEY_BYTES], struct tt_chain *chain);
 int tt_ledger_open(struct tt_ledger *ledger);
 int tt_receipt(struct tt_ledger *ledger, int64_t ts_ms, const char *client,
                const char *precision, const char *data);
+int tt_tamper_copy(uint64_t *entries, uint64_t *bad_entry);
 
 #endif
