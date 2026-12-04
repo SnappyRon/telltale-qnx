@@ -586,7 +586,7 @@ static int open_device(resmgr_context_t *ctp, io_open_t *msg, RESMGR_HANDLE_T *h
         }
     } else if (attr == &confirm_attr) {
         /* C1: only the in-car uid; not root, not the driver UI (uid 200). */
-        if (uid != TT_HMI) {
+        if (uid != TT_HMI && !(metadata_only && tt_driver(uid))) {
             if (!metadata_only)
                 log_confirm_refusal(uid);
             return EACCES;
