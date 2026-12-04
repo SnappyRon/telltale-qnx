@@ -65,3 +65,12 @@
 - **Target C** (`source tools/qemu/target-c.env`; ssh 2224, http 9092, 512 MB, console in Herdr w9:p7) is reserved for **reviewers**. Lock: `mkdir ~/qnx-targets/qemu-aarch64le-c/LOCK` plus an owner file.
 - **Target B** is now reserved for **backup implementers**. Target A stays with the primary.
 - A reviewer that is already mid-run on B finishes there and releases the lock.
+
+## Safe lock pattern (mandatory, Dec 5)
+Install the cleanup trap **only after** you own the lock. Otherwise a failed `mkdir` would delete someone else's lock.
+```sh
+L="${TT_REAL_HOME:-$HOME}/qnx-targets/qemu-aarch64le-b/LOCK"   # -c for target C
+until mkdir "$L" 2>/dev/null; do echo "waiting for $(cat "$L/owner" 2>/dev/null)"; sleep 30; done
+echo "<agent-name>" > "$L/owner"; trap 'rm -rf "$L"' EXIT
+# deploy / test ...
+```
