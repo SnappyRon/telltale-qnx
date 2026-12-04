@@ -150,3 +150,10 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - Retired: `tt-web-backup-impl-agy-retired` (w9:p4).
   - Kilo is now the workhorse for well-specified tasks. Agy account 1 is reserved for the critical-path C (`tt_httpd` G1 conditions) and the UI/UX review.
   - Design canvas published with 6 artboards (Lampline phase 1).
+- **Dec 5, ~07:40 AEDT. New Claude Code implementer `tt-core-impl-claude`** (w9:p8), on a separate Claude subscription account the Operator chose.
+  - Isolation: private HOME + `CLAUDE_CONFIG_DIR` + `CLAUDE_CODE_OAUTH_TOKEN` loaded from the Operator's clipboard. The Captain never saw it; the clipboard was wiped. The keychain is untouched.
+  - An earlier token was exposed in chat and **revoked by the Operator**.
+  - Owns G1 condition 2 + D6 on the locd side (C1 pending loosening with uid-205 console confirm; C2 signed reset) on `tt/httpd`, testing on target B.
+  - `tt-core-impl-agy` (account 1) owns the `tt_httpd` side, Part E and the integration proof on `tt/core`.
+  - `tt-uiux-rev-agy` (account 1, the repurposed `tt-core-rev-agy`) is reviewing design round 2.
+  - **Note:** a macOS "Keychain Not Found → Reset To Defaults" dialog appears if Claude Code runs with a private HOME and no token. Always press Cancel.
