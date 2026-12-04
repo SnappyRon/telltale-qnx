@@ -123,3 +123,12 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
     - 5: `tt-web-backup-impl-agy` (w9:p4, `~/.agy-homes/reviewer`, web worktree), doing T-WEB-2;
     - 6: `tt-core-backup-impl-agy` (w9:p6, `~/.agy-homes/backup-impl`), finishing T-CORE-3 and the CD minors.
   - `tt-web-impl-agy` (account 1) will not touch T-WEB-2 files when it resumes.
+- **Dec 5, ~06:00 AEDT.**
+  - **T-CORE-3 implemented and tested on target B** (`8f4132d`, `2b59fca`; `CORE3_RESULTS.md`, spot-checked by the Captain: raw output, with `pidin` showing SOS REPLY-blocked at 35f).
+    - Proof line works.
+    - 1,000 refusals coalesce into 2 ledger lines.
+    - 20 trials: `latency_us` median 40.5 µs; `e2e_latency_us` median 511.5 µs (emulated).
+  - `tt-core-devices-rev-kilo` was upgraded to the formal T-CORE-3 review.
+  - **T-WEB-3 done** (`abd013b`).
+  - `tt-web-rev-kilo` hit "content safety screening" after viewing PNGs (the free endpoint rejects images). It was restarted with `/new` and a no-images rule, and now reviews T-WEB-2 and T-WEB-3.
+  - The backup implementers are idle (no quota use) until their reviews return.
