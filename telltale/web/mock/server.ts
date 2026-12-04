@@ -1,0 +1,809 @@
+import http from 'node:http';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type {
+  BleSightingState,
+  ClientFlow,
+  ClientId,
+  ControlAction,
+  HistoryRecord,
+  LedgerEntry,
+  LedgerVerifyResult,
+  ObdDeviceState,
+  PrecisionLevel,
+  PrivacyMode,
+  SSEEventMap,
+  SSEEventType,
+  TelltaleState,
+} from '../src/types.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const DIST_DIR = path.resolve(__dirname, '..', 'dist');
+
+const PORT = Number(process.env.PORT ?? 9090);
+// Demo signing key used only in the local mock to mirror locd's HMAC-SHA256 receipt chain.
+const DEMO_HMAC_KEY = Buffer.from('telltale-mock-ephemeral-hmac-key', 'utf8');
+const GENESIS_PREV_MAC = '0'.repeat(64);
+
+// Realistic Sydney Harbour loop waypoints (Circular Quay -> Harbour Bridge -> Barangaroo -> Pyrmont).
+const SYDNEY_ROUTE: ReadonlyArray<{ lat: number; lon: number; kmh: number }> = [
+  { lat: -33.861512, lon: 151.210814, kmh: 44 },
+  { lat: -33.857941, lon: 151.210402, kmh: 52 },
+  { lat: -33.852306, lon: 151.210785, kmh: 58 },
+  { lat: -33.848912, lon: 151.211624, kmh: 56 },
+  { lat: -33.854118, lon: 151.206412, kmh: 49 },
+  { lat: -33.860245, lon: 151.201984, kmh: 46 },
+  { lat: -33.865812, lon: 151.201540, kmh: 42 },
+  { lat: -33.869844, lon: 151.198632, kmh: 48 },
+  { lat: -33.872615, lon: 151.203918, kmh: 51 },
+  { lat: -33.868820, lon: 151.209290, kmh: 52 },
+  { lat: -33.865104, lon: 151.210650, kmh: 47 },
+];
+
+interface BufferedSSEEvent {
+  id: number;
+  type: SSEEventType;
+  dataJson: string;
+}
+
+const MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+
+function computeEntryMac(
+  seq: number,
+  tsMs: number,
+  client: ClientId,
+  precision: PrecisionLevel,
+  data: string,
+  prevHex: string,
+): string {
+  // Matches locd.c hash-chaining: HMAC-SHA256(key, "seq|ts_ms|client|precision|data|prev_mac")
+  const msg = `${seq}|${tsMs}|${client}|${precision}|${data}|${prevHex}`;
+  return crypto.createHmac('sha256', DEMO_HMAC_KEY).update(msg, 'utf8').digest('hex');
+}
+
+function verifyLedgerChain(entries: ReadonlyArray<LedgerEntry>): LedgerVerifyResult {
+  let prevHex = GENESIS_PREV_MAC;
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (e.seq !== i) {
+      return { ok: false, entries: entries.length, bad_entry: i };
+    }
+    const expected = computeEntryMac(e.seq, e.ts_ms, e.client, e.precision, e.data, prevHex);
+    if (expected !== e.mac) {
+      return { ok: false, entries: entries.length, bad_entry: e.seq };
+    }
+    prevHex = e.mac;
+  }
+  return { ok: true, entries: entries.length, bad_entry: null };
+}
+
+function generateSyntheticHistory(nowMs: number, includeStalkingCluster: boolean): HistoryRecord[] {
+  // Generates a deterministic 7-day (168h) access log anchored to local day/night hours
+  // so overnight parked polling counts remain consistent regardless of when the mock starts.
+  const records: HistoryRecord[] = [];
+  const dayMs = 86_400_000;
+  const todayMidnight = new Date(nowMs);
+  todayMidnight.setHours(0, 0, 0, 0);
+  const midnightMs = todayMidnight.getTime();
+  const cutoffStart = nowMs - 168 * 3_600_000;
+
+  // Normal daytime driving telemetry across Sydney (09:00, 13:00, 17:30 over the past 6 days).
+  const daytimeMinutes = [9 * 60, 13 * 60, 17 * 60 + 30];
+  for (let dayBack = 6; dayBack >= 0; dayBack--) {
+    const dayStart = midnightMs - dayBack * dayMs;
+    for (let i = 0; i < daytimeMinutes.length; i++) {
+      const ts = dayStart + daytimeMinutes[i] * 60_000;
+      if (ts >= cutoffStart && ts <= nowMs) {
+        const wp = SYDNEY_ROUTE[(dayBack * 3 + i) % SYDNEY_ROUTE.length];
+        records.push({
+          ts_ms: ts,
+          client: 'cloud',
+          lat: Number((wp.lat + (dayBack % 4) * 0.0004).toFixed(6)),
+          lon: Number((wp.lon + (i % 3) * 0.0003).toFixed(6)),
+          parked: false,
+        });
+      }
+    }
+  }
+
+  if (includeStalkingCluster) {
+    // 47 covert overnight checks while parked at one residential street across the past 4 nights (00:20–03:10 local).
+    const countsPerNight = [11, 12, 12, 12]; // 11 + 12 + 12 + 12 = 47
+    for (let n = 0; n < countsPerNight.length; n++) {
+      const nightStart = midnightMs - n * dayMs + 20 * 60_000; // 00:20 local
+      // If current local time is between 00:00 and 03:30, shift window back by 1 day so all 47 are in the past.
+      const adjustedNightStart =
+        nightStart + countsPerNight[n] * 12 * 60_000 > nowMs
+          ? nightStart - 4 * dayMs
+          : nightStart;
+      for (let k = 0; k < countsPerNight[n]; k++) {
+        records.push({
+          ts_ms: adjustedNightStart + k * 12 * 60_000,
+          client: 'cloud',
+          lat: -33.884210,
+          lon: 151.211420,
+          parked: true,
+        });
+      }
+    }
+  }
+
+  records.sort((a, b) => a.ts_ms - b.ts_ms);
+  return records;
+}
+
+export function createMockServer(options?: {
+  autoplay?: boolean;
+  paceScale?: number;
+}) {
+  const autoplayEnabled =
+    options?.autoplay ?? (process.env.MOCK_AUTOPLAY !== '0');
+  const paceScale =
+    options?.paceScale ?? Number(process.env.MOCK_PACE_SCALE ?? 1);
+
+  const bootTimeMs = Date.now();
+  let routeIdx = 0;
+  let mode: PrivacyMode = 'sharing';
+  let sosReleased = false;
+  let cloudNonCompliant = false;
+  let discoveryRevealed = false;
+  let guardianPid = 4102;
+  let guardianRestarts = 0;
+  let lastRestartMs: number | null = null;
+  let disclosureSeq = 0;
+
+  let flows: Record<ClientId, ClientFlow> = {
+    navigation: { client: 'navigation', precision: 'exact', served: 8, refused: 0, leaves_car: false },
+    cloud: { client: 'cloud', precision: 'exact', served: 8, refused: 0, leaves_car: true },
+    insurer: { client: 'insurer', precision: 'speed', served: 8, refused: 0, leaves_car: true },
+    sos: { client: 'sos', precision: 'none', served: 0, refused: 2, leaves_car: true },
+  };
+
+  let obdDevices: ObdDeviceState[] = [
+    { device: 'scanner', uid: 270, requests: 4, last_pid: 'vin', status: 'known' },
+  ];
+
+  let bleDevices: BleSightingState[] = [
+    { tag: 'driver-phone', trips_seen: 14, days: 7, known: true, status: 'known' },
+    { tag: 'key-fob', trips_seen: 14, days: 7, known: true, status: 'known' },
+    { tag: 'unknown-1', trips_seen: 2, days: 1, known: false, status: 'monitoring' },
+  ];
+
+  let ledger: LedgerEntry[] = [];
+  let lastLedgerMac = GENESIS_PREV_MAC;
+
+  // Ring buffer of recent SSE events so reconnecting EventSource clients sending Last-Event-ID recover cleanly.
+  let nextEventId = 1;
+  const eventBuffer: BufferedSSEEvent[] = [];
+  const MAX_BUFFER = 250;
+  const sseClients = new Set<http.ServerResponse>();
+
+  let nonCompliantTimer: ReturnType<typeof setInterval> | null = null;
+  let scenarioTimers: Array<ReturnType<typeof setTimeout>> = [];
+
+  function currentPosition() {
+    const wp = SYDNEY_ROUTE[routeIdx % SYDNEY_ROUTE.length];
+    return {
+      lat: wp.lat,
+      lon: wp.lon,
+      kmh: wp.kmh,
+      trip: 7,
+    };
+  }
+
+  function syncFlowPrecisions() {
+    flows.navigation.precision = 'exact';
+    flows.insurer.precision = 'speed';
+    flows.cloud.precision =
+      mode === 'sharing' ? 'exact' : mode === 'discreet' ? 'city' : 'none';
+    flows.sos.precision = sosReleased ? 'exact' : 'none';
+  }
+
+  function emitSSE<K extends SSEEventType>(type: K, payload: SSEEventMap[K]) {
+    const id = nextEventId++;
+    const dataJson = JSON.stringify(payload);
+    eventBuffer.push({ id, type, dataJson });
+    if (eventBuffer.length > MAX_BUFFER) {
+      eventBuffer.shift();
+    }
+    const frame = `id: ${id}\nevent: ${type}\ndata: ${dataJson}\n\n`;
+    for (const res of sseClients) {
+      if (!res.writableEnded) {
+        res.write(frame);
+      }
+    }
+  }
+
+  function appendLedger(client: ClientId, precision: PrecisionLevel, data: string, tsMs: number): LedgerEntry {
+    const seq = ledger.length;
+    const mac = computeEntryMac(seq, tsMs, client, precision, data, lastLedgerMac);
+    const entry: LedgerEntry = { seq, ts_ms: tsMs, client, precision, data, mac };
+    ledger.push(entry);
+    lastLedgerMac = mac;
+    // Keep ledger bounded for long-running sessions while preserving full chain from seq 0
+    return entry;
+  }
+
+  function seedInitialLedger() {
+    ledger = [];
+    lastLedgerMac = GENESIS_PREV_MAC;
+    disclosureSeq = 0;
+    const startTs = Date.now() - 4_000;
+    const wp0 = SYDNEY_ROUTE[0];
+    const wp1 = SYDNEY_ROUTE[1];
+    appendLedger('cloud', 'exact', `${wp0.lat.toFixed(6)},${wp0.lon.toFixed(6)}`, startTs);
+    appendLedger('insurer', 'speed', `${wp0.kmh}km/h`, startTs + 500);
+    appendLedger('cloud', 'exact', `${wp1.lat.toFixed(6)},${wp1.lon.toFixed(6)}`, startTs + 1500);
+    appendLedger('insurer', 'speed', `${wp1.kmh}km/h`, startTs + 2000);
+    disclosureSeq = ledger.length;
+  }
+
+  function recordClientDisclosure(client: ClientId, precision: PrecisionLevel, data: string) {
+    const tsMs = Date.now();
+    flows[client].served += 1;
+    let seq = disclosureSeq++;
+    // Mirror locd.c: external disclosures (leaves_car === true) are recorded in the signed ledger.
+    if (flows[client].leaves_car && ledger.length < 256) {
+      const entry = appendLedger(client, precision, data, tsMs);
+      seq = entry.seq;
+    }
+    emitSSE('disclosure', { seq, client, precision, ts_ms: tsMs });
+  }
+
+  function recordClientRefusal(
+    client: string,
+    reason: 'unfollow' | 'revoked' | 'dormant' | 'unknown-app',
+  ) {
+    const tsMs = Date.now();
+    if (client in flows) {
+      flows[client as ClientId].refused += 1;
+    }
+    emitSSE('refusal', { client, reason, ts_ms: tsMs });
+  }
+
+  function setPrivacyMode(nextMode: PrivacyMode) {
+    const prevMode = mode;
+    mode = nextMode;
+    syncFlowPrecisions();
+    emitSSE('mode', { mode });
+    // Mirror generation revocation on open cloud handle when transitioning to unfollow.
+    if (nextMode === 'unfollow' && prevMode !== 'unfollow') {
+      recordClientRefusal('cloud', 'revoked');
+    }
+  }
+
+  function startNonCompliantStorm() {
+    if (nonCompliantTimer) return;
+    cloudNonCompliant = true;
+    nonCompliantTimer = setInterval(() => {
+      if (!cloudNonCompliant) return;
+      if (mode === 'unfollow') {
+        recordClientRefusal('cloud', 'unfollow');
+      } else {
+        const pos = currentPosition();
+        const prec: PrecisionLevel = mode === 'discreet' ? 'city' : 'exact';
+        const data =
+          prec === 'city'
+            ? `${pos.lat.toFixed(1)},${pos.lon.toFixed(1)}`
+            : `${pos.lat.toFixed(6)},${pos.lon.toFixed(6)}`;
+        recordClientDisclosure('cloud', prec, data);
+      }
+    }, 260);
+  }
+
+  function stopNonCompliantStorm() {
+    cloudNonCompliant = false;
+    if (nonCompliantTimer) {
+      clearInterval(nonCompliantTimer);
+      nonCompliantTimer = null;
+    }
+  }
+
+  function triggerDiscoveryReveal() {
+    discoveryRevealed = true;
+    const unknownBle = bleDevices.find((b) => b.tag === 'unknown-1');
+    if (unknownBle) {
+      unknownBle.trips_seen = 9;
+      unknownBle.days = 4;
+      unknownBle.status = 'flagged';
+      emitSSE('ble', {
+        tag: unknownBle.tag,
+        trips_seen: unknownBle.trips_seen,
+        status: unknownBle.status,
+      });
+    }
+
+    let dongle = obdDevices.find((d) => d.device === 'unknown-dongle');
+    if (!dongle) {
+      dongle = {
+        device: 'unknown-dongle',
+        uid: 271,
+        requests: 42,
+        last_pid: 'gps',
+        status: 'flagged',
+      };
+      obdDevices.push(dongle);
+    } else {
+      dongle.requests = Math.max(dongle.requests + 1, 42);
+      dongle.last_pid = 'gps';
+      if (dongle.status !== 'blocked') {
+        dongle.status = 'flagged';
+      }
+    }
+    emitSSE('obd', {
+      device: dongle.device,
+      pid: dongle.last_pid,
+      status: dongle.status,
+    });
+  }
+
+  function triggerCrashRelease() {
+    sosReleased = true;
+    syncFlowPrecisions();
+    const tsMs = Date.now();
+    // Measured pulse -> SOS release latency in microseconds on QEMU (labelled emulated in UI).
+    const latencyUs = 38;
+    emitSSE('crash', { latency_us: latencyUs, ts_ms: tsMs });
+    const pos = currentPosition();
+    recordClientDisclosure('sos', 'exact', `${pos.lat.toFixed(6)},${pos.lon.toFixed(6)}`);
+  }
+
+  function triggerKillGuardian() {
+    // Simulate SIGKILL of locd followed by tt_super fail-closed respawn restoring persisted mode.
+    guardianPid += 87;
+    guardianRestarts += 1;
+    lastRestartMs = 14;
+    syncFlowPrecisions();
+    emitSSE('guardian_restart', {
+      pid: guardianPid,
+      downtime_ms: lastRestartMs,
+      mode_restored: mode,
+    });
+    // Verify fail-closed immediately: if in unfollow, cloud attempt is refused right after restart.
+    if (mode === 'unfollow') {
+      recordClientRefusal('cloud', 'unfollow');
+    }
+    if (sosReleased) {
+      const pos = currentPosition();
+      recordClientDisclosure('sos', 'exact', `${pos.lat.toFixed(6)},${pos.lon.toFixed(6)}`);
+    }
+  }
+
+  function runTamperDemo(): LedgerVerifyResult {
+    // Ensure at least 3 entries exist so tampering an interior entry demonstrates hash-chain breakage clearly.
+    if (ledger.length < 3) {
+      const pos = currentPosition();
+      appendLedger('insurer', 'speed', `${pos.kmh}km/h`, Date.now());
+    }
+    const copy: LedgerEntry[] = ledger.map((e) => ({ ...e }));
+    const targetIdx = Math.min(2, copy.length - 1);
+    // Edit a COPY of the ledger by altering one coordinate/speed digit; never mutate real ledger.
+    const orig = copy[targetIdx].data;
+    const lastChar = orig.slice(-1);
+    copy[targetIdx].data = orig.slice(0, -1) + (lastChar === '9' ? '8' : '9');
+
+    const verifyResult = verifyLedgerChain(copy);
+    emitSSE('ledger_verify', verifyResult);
+    return verifyResult;
+  }
+
+  function clearScenarioTimers() {
+    for (const t of scenarioTimers) {
+      clearTimeout(t);
+    }
+    scenarioTimers = [];
+  }
+
+  function scheduleStoryboardScenario() {
+    clearScenarioTimers();
+    if (!autoplayEnabled) return;
+
+    const at = (ms: number, fn: () => void) => {
+      scenarioTimers.push(setTimeout(fn, Math.round(ms * paceScale)));
+    };
+
+    // Walks the video storyboard end-to-end:
+    // 1. Sharing (0s - 4.2s)
+    // 2. AI + Sweep discovery (4.2s)
+    at(4_200, () => {
+      triggerDiscoveryReveal();
+    });
+
+    // 3a. Discreet mode preview: owner app transitions exact -> city (8.2s)
+    at(8_200, () => {
+      setPrivacyMode('discreet');
+    });
+
+    // 3b. Full Unfollow cut-off: owner app transitions city -> nothing new (11.8s)
+    at(11_800, () => {
+      setPrivacyMode('unfollow');
+    });
+
+    // 4. Non-compliant cloud process hammers /dev/location and is refused by kernel uid check (15.0s)
+    at(15_000, () => {
+      startNonCompliantStorm();
+    });
+
+    // Calm non-compliant burst after demonstrating refusals so subsequent crash pulse stands out clearly (18.8s)
+    at(18_800, () => {
+      stopNonCompliantStorm();
+    });
+
+    // 5. Simulated airbag crash pulse releases SOS immediately while cloud remains refused (19.6s)
+    at(19_600, () => {
+      triggerCrashRelease();
+    });
+
+    // 6. Guardian SIGKILL -> tt_super restarts locd fail-closed with mode preserved + SOS working (23.5s)
+    at(23_500, () => {
+      triggerKillGuardian();
+    });
+
+    // 7. Intact verification followed by non-destructive tamper check on ledger copy (27.0s & 28.8s)
+    at(27_000, () => {
+      const okRes = verifyLedgerChain(ledger);
+      emitSSE('ledger_verify', okRes);
+    });
+
+    at(28_800, () => {
+      runTamperDemo();
+    });
+  }
+
+  function resetDemoState(restartScenario = autoplayEnabled) {
+    stopNonCompliantStorm();
+    clearScenarioTimers();
+    routeIdx = 0;
+    mode = 'sharing';
+    sosReleased = false;
+    discoveryRevealed = false;
+    guardianPid = 4102;
+    guardianRestarts = 0;
+    lastRestartMs = null;
+    flows = {
+      navigation: { client: 'navigation', precision: 'exact', served: 8, refused: 0, leaves_car: false },
+      cloud: { client: 'cloud', precision: 'exact', served: 8, refused: 0, leaves_car: true },
+      insurer: { client: 'insurer', precision: 'speed', served: 8, refused: 0, leaves_car: true },
+      sos: { client: 'sos', precision: 'none', served: 0, refused: 2, leaves_car: true },
+    };
+    obdDevices = [
+      { device: 'scanner', uid: 270, requests: 4, last_pid: 'vin', status: 'known' },
+    ];
+    bleDevices = [
+      { tag: 'driver-phone', trips_seen: 14, days: 7, known: true, status: 'known' },
+      { tag: 'key-fob', trips_seen: 14, days: 7, known: true, status: 'known' },
+      { tag: 'unknown-1', trips_seen: 2, days: 1, known: false, status: 'monitoring' },
+    ];
+    seedInitialLedger();
+    emitSSE('mode', { mode });
+    emitSSE('ledger_verify', verifyLedgerChain(ledger));
+    if (restartScenario) {
+      scheduleStoryboardScenario();
+    }
+  }
+
+  seedInitialLedger();
+  scheduleStoryboardScenario();
+
+  // 1 Hz GNSS & client polling tick (mirrors gnss_sim + nav/cloud/insurer/sos 1 Hz polling in ARCHITECTURE §3).
+  const tickTimer = setInterval(() => {
+    routeIdx = (routeIdx + 1) % SYDNEY_ROUTE.length;
+    const pos = currentPosition();
+
+    // Navigation (uid 210): stays inside the car, always receives exact GPS.
+    recordClientDisclosure('navigation', 'exact', `${pos.lat.toFixed(6)},${pos.lon.toFixed(6)}`);
+
+    // Cloud / owner app (uid 220): depends on mode.
+    if (mode === 'sharing') {
+      recordClientDisclosure('cloud', 'exact', `${pos.lat.toFixed(6)},${pos.lon.toFixed(6)}`);
+    } else if (mode === 'discreet') {
+      recordClientDisclosure('cloud', 'city', `${pos.lat.toFixed(1)},${pos.lon.toFixed(1)}`);
+    } else if (!cloudNonCompliant) {
+      // Standard 1 Hz poll gets refused when Unfollow is active.
+      recordClientRefusal('cloud', 'unfollow');
+    }
+
+    // Insurer (uid 230): speed only, never coordinates (sampled every 2s to keep ledger readable).
+    if (routeIdx % 2 === 0) {
+      recordClientDisclosure('insurer', 'speed', `${pos.kmh}km/h`);
+    }
+
+    // SOS (uid 240): dormant until crash pulse releases exact coordinates.
+    if (sosReleased) {
+      recordClientDisclosure('sos', 'exact', `${pos.lat.toFixed(6)},${pos.lon.toFixed(6)}`);
+    } else if (routeIdx % 4 === 0) {
+      recordClientRefusal('sos', 'dormant');
+    }
+
+    // OBD dongle periodic 10s poll once plugged in / discovered.
+    const dongle = obdDevices.find((d) => d.device === 'unknown-dongle');
+    if (dongle && routeIdx % 5 === 0) {
+      dongle.requests += 1;
+      dongle.last_pid = 'gps';
+      emitSSE('obd', {
+        device: dongle.device,
+        pid: dongle.last_pid,
+        status: dongle.status,
+      });
+    }
+  }, 1_000);
+
+  // SSE heartbeat comment every 15s so proxies/browsers keep idle connections healthy.
+  const heartbeatTimer = setInterval(() => {
+    for (const res of sseClients) {
+      if (!res.writableEnded) {
+        res.write(': heartbeat\n\n');
+      }
+    }
+  }, 15_000);
+
+  function buildStateSnapshot(): TelltaleState {
+    return {
+      mode,
+      sos_released: sosReleased,
+      uptime_s: Math.max(1, Math.floor((Date.now() - bootTimeMs) / 1000)),
+      position: currentPosition(),
+      flows: [flows.navigation, flows.cloud, flows.insurer, flows.sos],
+      guardian: {
+        pid: guardianPid,
+        restarts: guardianRestarts,
+        last_restart_ms: lastRestartMs,
+      },
+      obd: obdDevices,
+      ble: bleDevices,
+    };
+  }
+
+  function sendJson(res: http.ServerResponse, status: number, payload: unknown) {
+    const body = JSON.stringify(payload);
+    res.writeHead(status, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Content-Length': Buffer.byteLength(body),
+    });
+    res.end(body);
+  }
+
+  function handleControlAction(action: string, res: http.ServerResponse) {
+    // Pause scripted auto-advance when an operator/test takes manual control (except reset_demo).
+    if (action !== 'reset_demo') {
+      clearScenarioTimers();
+    }
+
+    switch (action as ControlAction | 'discover_demo') {
+      case 'unfollow_on':
+        setPrivacyMode('unfollow');
+        sendJson(res, 200, { ok: true });
+        return;
+      case 'unfollow_discreet':
+        setPrivacyMode('discreet');
+        sendJson(res, 200, { ok: true });
+        return;
+      case 'unfollow_off':
+        stopNonCompliantStorm();
+        setPrivacyMode('sharing');
+        sendJson(res, 200, { ok: true });
+        return;
+      case 'crash':
+        triggerCrashRelease();
+        sendJson(res, 200, { ok: true });
+        return;
+      case 'kill_guardian':
+        triggerKillGuardian();
+        sendJson(res, 200, { ok: true });
+        return;
+      case 'cloud_noncompliant_on':
+        startNonCompliantStorm();
+        sendJson(res, 200, { ok: true });
+        return;
+      case 'obd_block': {
+        let target = obdDevices.find((d) => d.device === 'unknown-dongle');
+        if (!target) {
+          triggerDiscoveryReveal();
+          target = obdDevices.find((d) => d.device === 'unknown-dongle');
+        }
+        if (target) {
+          target.status = 'blocked';
+          emitSSE('obd', { device: target.device, pid: target.last_pid, status: 'blocked' });
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      case 'obd_unblock': {
+        const target = obdDevices.find((d) => d.device === 'unknown-dongle');
+        if (target) {
+          target.status = 'flagged';
+          emitSSE('obd', { device: target.device, pid: target.last_pid, status: 'flagged' });
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      case 'tamper_demo': {
+        const verifyResult = runTamperDemo();
+        // Per ARCHITECTURE §4 line 94, tamper_demo returns a ledger_verify result while leaving real ledger intact.
+        sendJson(res, 200, verifyResult);
+        return;
+      }
+      case 'reset_demo':
+        resetDemoState(autoplayEnabled);
+        sendJson(res, 200, { ok: true });
+        return;
+      case 'discover_demo':
+        // Convenience helper for deterministic test harnesses; UI uses standard §4 endpoints only.
+        triggerDiscoveryReveal();
+        sendJson(res, 200, { ok: true });
+        return;
+      default:
+        sendJson(res, 400, { ok: false, error: `Unknown control action: ${action}` });
+    }
+  }
+
+  function tryServeStatic(reqPath: string, res: http.ServerResponse): boolean {
+    if (!fs.existsSync(DIST_DIR)) {
+      return false;
+    }
+    const cleanRel = reqPath === '/' ? 'index.html' : reqPath.replace(/^\/+/, '');
+    const candidate = path.resolve(DIST_DIR, cleanRel);
+    // Prevent directory traversal outside dist/.
+    if (!candidate.startsWith(DIST_DIR + path.sep) && candidate !== DIST_DIR) {
+      res.writeHead(403);
+      res.end('Forbidden');
+      return true;
+    }
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      const ext = path.extname(candidate).toLowerCase();
+      const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
+      const content = fs.readFileSync(candidate);
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Content-Length': content.length,
+      });
+      res.end(content);
+      return true;
+    }
+    return false;
+  }
+
+  const server = http.createServer((req, res) => {
+    const parsedUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+    const pathname = parsedUrl.pathname;
+
+    if (req.method === 'GET' && pathname === '/api/state') {
+      sendJson(res, 200, buildStateSnapshot());
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/events') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      res.write('retry: 1500\n: connected\n\n');
+
+      // Replay missed events if browser reconnects with Last-Event-ID header.
+      const lastEventHeader = req.headers['last-event-id'];
+      const lastId = typeof lastEventHeader === 'string' ? Number(lastEventHeader) : NaN;
+      if (!Number.isNaN(lastId)) {
+        for (const ev of eventBuffer) {
+          if (ev.id > lastId) {
+            res.write(`id: ${ev.id}\nevent: ${ev.type}\ndata: ${ev.dataJson}\n\n`);
+          }
+        }
+      }
+
+      sseClients.add(res);
+      req.on('close', () => {
+        sseClients.delete(res);
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/ledger') {
+      sendJson(res, 200, { entries: ledger });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/ledger/verify') {
+      const result = verifyLedgerChain(ledger);
+      emitSSE('ledger_verify', result);
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/history') {
+      const hoursParam = Number(parsedUrl.searchParams.get('hours') ?? 168);
+      const clampedHours = Number.isFinite(hoursParam) && hoursParam > 0 ? Math.min(hoursParam, 720) : 168;
+      const allRecords = generateSyntheticHistory(Date.now(), discoveryRevealed);
+      const cutoff = Date.now() - clampedHours * 3_600_000;
+      sendJson(res, 200, {
+        records: allRecords.filter((r) => r.ts_ms >= cutoff),
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/control') {
+      let raw = '';
+      req.setEncoding('utf8');
+      req.on('data', (chunk: string) => {
+        if (raw.length < 8192) {
+          raw += chunk;
+        }
+      });
+      req.on('end', () => {
+        try {
+          const parsed = JSON.parse(raw || '{}') as { action?: unknown };
+          if (typeof parsed.action !== 'string' || !parsed.action) {
+            sendJson(res, 400, { ok: false, error: 'Missing string field "action"' });
+            return;
+          }
+          handleControlAction(parsed.action, res);
+        } catch {
+          sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
+        }
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && tryServeStatic(pathname, res)) {
+      return;
+    }
+
+    sendJson(res, 404, { ok: false, error: `Not found: ${pathname}` });
+  });
+
+  function closeAll() {
+    clearInterval(tickTimer);
+    clearInterval(heartbeatTimer);
+    stopNonCompliantStorm();
+    clearScenarioTimers();
+    for (const client of sseClients) {
+      client.end();
+    }
+    sseClients.clear();
+  }
+
+  server.on('close', closeAll);
+
+  return {
+    server,
+    closeAll,
+    triggerDiscoveryReveal,
+    resetDemoState,
+  };
+}
+
+// Run standalone when invoked directly (`npm run mock`).
+const isMain =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isMain) {
+  const { server, closeAll } = createMockServer();
+  server.listen(PORT, () => {
+    const servingDist = fs.existsSync(DIST_DIR)
+      ? ` + static dist/ from ${DIST_DIR}`
+      : ' (run "npm run build" to also serve dist/ at /)';
+    console.log(`[telltale-mock] Listening on http://localhost:${PORT}${servingDist}`);
+  });
+
+  const shutdown = () => {
+    closeAll();
+    server.close(() => process.exit(0));
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
