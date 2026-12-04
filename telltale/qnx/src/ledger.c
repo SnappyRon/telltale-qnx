@@ -166,6 +166,11 @@ static void apply_proof_line(const char *line, size_t len, struct tt_proof *proo
     char *p2 = strchr(ts, '|');
     if (p2 == NULL)
         return;
+    *p2 = '\0';
+    errno = 0;
+    long long ts_ms = strtoll(ts, &end, 10); /* F10 (from 6544f96): proof since_ts_ms */
+    if (errno != 0 || end == ts || *end != '\0' || ts_ms < 0)
+        ts_ms = 0;
     char *client = p2 + 1;
     char *p3 = strchr(client, '|');
     if (p3 == NULL)
@@ -194,6 +199,7 @@ static void apply_proof_line(const char *line, size_t len, struct tt_proof *proo
         if (signed_mode == TT_UNFOLLOW) {
             proof->has_unfollow = true;
             proof->since_seq = (uint64_t)seq;
+            proof->since_ts_ms = (int64_t)ts_ms;
             proof->refused = 0;
             proof->cloud_disclosures = 0;
         } else {

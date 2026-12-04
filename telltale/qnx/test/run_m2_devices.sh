@@ -127,8 +127,8 @@ events_since obd "$ev_before" | grep -q '"device":"unknown-dongle","pid":"gps","
 super_since "$log_before" | grep -q 'obd_gw: refused gps read from unknown-dongle (uid=271, blocked)' ||
     fail "missing blocked read log line in super.log"
 
-# Verify fail-closed persistence across obd_gw restart (CD-r1 F2) and telltale_obd IPC channel (F1).
-[ -e /dev/name/local/telltale_obd ] || fail "missing /dev/name/local/telltale_obd"
+# Verify fail-closed persistence across obd_gw restart (CD-r1 F2) and retired telltale_obd (C4).
+[ ! -e /dev/name/local/telltale_obd ] || fail "retired /dev/name/local/telltale_obd still present"
 old_gw=$(obd_gw_pid)
 [ -n "$old_gw" ] || fail "obd_gw PID unavailable"
 slay -f -s KILL -m pid "$old_gw" >/dev/null 2>&1 || :
@@ -143,7 +143,7 @@ grep -q '"device":"unknown-dongle","uid":271.*"status":"blocked"' "$work/obd-aft
 code=0
 as 271 "$OBD_SIM" dongle --once gps >"$work/dongle-after-restart" 2>&1 || code=$?
 [ "$code" -eq 3 ] || fail "expected exit 3 (EACCES) after obd_gw restart, got $code"
-echo "obd_gw restart ($old_gw -> $new_gw) restored block fail-closed; telltale_obd attached"
+echo "obd_gw restart ($old_gw -> $new_gw) restored block fail-closed; direct /dev/obd control active"
 
 # Non-driver UID cannot unblock 271.
 for uid in 220 271 300; do

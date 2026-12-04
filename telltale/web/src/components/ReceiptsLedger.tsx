@@ -45,7 +45,11 @@ export function ReceiptsLedger({
   const visible = selectVisibleEntries(entries, badEntry, 6);
 
   return (
-    <section class="panel ledger-panel" aria-label="Signed Disclosure Receipt Ledger">
+    <section
+      id="receipts-ledger"
+      class="panel ledger-panel"
+      aria-label="Signed Disclosure Receipt Ledger"
+    >
       <header class="panel-header compact-header">
         <div class="panel-title-group">
           <span class="panel-eyebrow">CRYPTOGRAPHIC AUDIT PROOF (/dev/location-ledger)</span>

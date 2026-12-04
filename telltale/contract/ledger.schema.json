@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/ledger.schema.json",
+  "title": "GET /api/ledger response",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["entries"],
+  "properties": {
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["seq", "ts_ms", "client", "precision", "data", "mac"],
+        "properties": {
+          "seq": { "type": "integer", "minimum": 0 },
+          "ts_ms": { "type": "integer", "minimum": 0 },
+          "client": { "type": "string" },
+          "precision": { "type": "string" },
+          "data": { "type": "string" },
+          "mac": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    }
+  }
+}

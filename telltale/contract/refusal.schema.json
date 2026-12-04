@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/refusal.schema.json",
+  "title": "SSE refusal event",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["client", "reason", "ts_ms"],
+  "properties": {
+    "client": { "type": "string" },
+    "reason": { "type": "string", "enum": ["unfollow", "revoked", "dormant", "unknown-app"] },
+    "ts_ms": { "type": "integer", "minimum": 0 }
+  }
+}

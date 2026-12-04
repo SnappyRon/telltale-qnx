@@ -22,7 +22,7 @@
   - Writing `"block 271"` (optional trailing `\n`) sets `uid 271` to `"blocked"`, persists `"1\n"` to `/data/telltale/obd_blocked` (restored fail-closed across `obd_gw` restarts), and appends an `obd` event to `/data/telltale/events.jsonl`.
   - Writing `"unblock 271"` persists `"0\n"` to `/data/telltale/obd_blocked`, restores `uid 271` to `"flagged"`, and appends an `obd` event.
   - Any other command returns `EINVAL`. Any control write from a non-driver UID returns `EACCES`.
-- **Supervisor IPC (`telltale_obd`):** `obd_gw` also attaches `TT_OBD_NAME` (`"telltale_obd"`) with `TT_MSG_OBD_CTL`, verifying sender UID via `ConnectClientInfoExt()` (`tt_client_uid_ext`) so `tt_super` can apply `obd_block`/`obd_unblock` on behalf of `tt_httpd`.
+- **Single control path (`C4`):** `tt_httpd` (`uid 200`) writes `"block 271\n"` / `"unblock 271\n"` directly to `/dev/obd`; the earlier `telltale_obd` IPC channel is retired so `obd_gw` is the sole writer to `/data/telltale/obd_blocked` and any write failure propagates directly to the caller.
 - **Scope note:** OBD request counters (`requests`, `last_pid`) are in-memory and reset if `obd_gw` restarts; only the `block 271`/`unblock 271` policy persists across restarts.
 
 ### Simulated OBD Clients (`obd_sim`: `scanner` uid `270`, `dongle` uid `271`)

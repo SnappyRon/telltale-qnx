@@ -59,7 +59,10 @@ export async function sendControl(action: ControlAction): Promise<{
 }> {
   const raw = await requestJson<ControlResponse | LedgerVerifyResult>('/control', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Telltale-Driver': '1',
+    },
     body: JSON.stringify({ action }),
   });
 

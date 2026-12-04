@@ -267,6 +267,7 @@ static int record_mode_receipt(enum tt_mode next)
     if (next == TT_UNFOLLOW) {
         proof.has_unfollow = true;
         proof.since_seq = seq;
+        proof.since_ts_ms = now;
         proof.refused = 0;
         proof.cloud_disclosures = 0;
     } else {
@@ -541,6 +542,8 @@ static int reset_demo(void)
     memset(refused, 0, sizeof refused);
     atomic_store(&sos_async_served, 0);
     atomic_store(&sos_deadline, 0); /* SOS dormant again (a tightening) */
+    if (tt_unlink(TT_CRASH_FILE) == -1) /* so a restart does not re-release SOS */
+        perror("clear cached crash release");
     for (size_t c = 0; c < UNKNOWN; ++c)
         leases[c].active = false;
     return mode_command(TT_SHARING);
@@ -664,13 +667,14 @@ static int read_control(resmgr_context_t *ctp, struct location_ocb *ocb, size_t 
                      "insurer served=%" PRIu64 " refused=%" PRIu64 "\n"
                      "sos served=%" PRIu64 " refused=%" PRIu64 "\n"
                      "proof since_seq=%" PRIu64 " refused=%" PRIu64
-                     " cloud_disclosures=%" PRIu64 " verified=%d\n",
+                     " cloud_disclosures=%" PRIu64 " verified=%d\n"
+                     "proof_meta since_ts_ms=%" PRId64 "\n",
                      tt_mode_name[mode], sos_released(), has_fix, cur.lat_e6 / 1e6,
                      cur.lon_e6 / 1e6, cur.kmh, cur.trip, (unsigned)cur.ignition,
                      served[NAV], refused[NAV], served[CLOUD], refused[CLOUD],
                      served[INSURER], refused[INSURER], sos_total, refused[SOS],
                      proof.since_seq, proof.refused, proof.cloud_disclosures,
-                     ledger.writable ? 1 : 0);
+                     ledger.writable ? 1 : 0, proof.since_ts_ms);
     if (n < 0 || (size_t)n >= sizeof buffer)
         return EOVERFLOW;
     if (pending.active) { /* C1/D6: present only while a loosening is held */

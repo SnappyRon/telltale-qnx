@@ -16,6 +16,7 @@
 #define TT_EVENT_PREV_FILE TT_HOME "/events.1.jsonl"
 #define TT_WEB_DIR TT_HOME "/web"
 #define TT_OBD_BLOCK_FILE TT_HOME "/obd_blocked"
+#define TT_SUPER_STATE_FILE TT_HOME "/super.state"
 #define TT_RUN_DIR TT_HOME "/runtime"
 #define TT_FIX_FILE TT_RUN_DIR "/last_fix"
 #define TT_CRASH_FILE TT_RUN_DIR "/crash_latch"
@@ -32,7 +33,6 @@
 #define TT_CRASH_NAME "telltale_crashd"
 #define TT_PULSE_NAME "telltale_locd"
 #define TT_SUPER_NAME "telltale_super"
-#define TT_OBD_NAME "telltale_obd"
 
 enum {
     TT_DRIVER = 200, TT_NAV = 210, TT_CLOUD = 220, TT_INSURER = 230,
@@ -57,7 +57,7 @@ extern const char *const tt_mode_name[TT_MODE_COUNT];
 
 enum {
     TT_MSG_FIX = 0x7101, TT_MSG_CRASH = 0x7102, TT_MSG_CRASH_ACK = 0x7103,
-    TT_MSG_SUPER = 0x7104, TT_MSG_OBD_CTL = 0x7105,
+    TT_MSG_SUPER = 0x7104,
     TT_PULSE_CRASH = 42, TT_KEY_BYTES = 32, TT_MAC_HEX = 64
 };
 
@@ -66,20 +66,16 @@ enum tt_sup_op {
     TT_SUP_CRASH = 2,
     TT_SUP_KILL_GUARDIAN = 3,
     TT_SUP_CLOUD_NONCOMPLIANT = 4,
-    TT_SUP_OBD_BLOCK = 5,
-    TT_SUP_OBD_UNBLOCK = 6,
     TT_SUP_VERIFY_LEDGER = 7,
     TT_SUP_TAMPER_DEMO = 8,
     TT_SUP_RESET_DEMO = 9,
-    TT_SUP_BLE_EVENT = 10
+    TT_SUP_HTTP_REFUSAL = 11
 };
 
 struct tt_sup_req {
     uint16_t type;
     uint16_t op;
-    uint32_t trips_seen;
-    char tag[24];
-    char status[16];
+    char detail[44];
 };
 
 struct tt_sup_rep {
@@ -91,11 +87,6 @@ struct tt_sup_rep {
     int64_t uptime_s;
     uint64_t entries;
     int64_t bad_entry;
-};
-
-struct tt_obd_ctl {
-    uint16_t type;
-    uint16_t blocked;
 };
 
 struct tt_fix {

@@ -8,6 +8,7 @@
 #include <limits.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -28,6 +29,8 @@ enum {
     SSE_RING_CAP = 500,
     SSE_OUT_CAP = 131072,
     CONN_TIMEOUT_MS = 3000,
+    WORK_TIMEOUT_MS = 5000,
+    SSE_IDLE_MS = 90000,
     HEARTBEAT_MS = 15000,
     LEDGER_TAIL_MAX = 200
 };
@@ -35,6 +38,7 @@ enum {
 enum conn_state {
     CONN_UNUSED = 0,
     CONN_READING,
+    CONN_PENDING_WORK,
     CONN_WRITING,
     CONN_SSE
 };
@@ -42,6 +46,7 @@ enum conn_state {
 struct http_conn {
     int fd;
     enum conn_state state;
+    uint64_t job_id;
     int64_t deadline_ms;
     size_t in_len;
     size_t header_len;
@@ -52,6 +57,26 @@ struct http_conn {
     size_t out_len;
     size_t out_sent;
     size_t out_cap;
+};
+
+enum job_kind {
+    JOB_VERIFY_LEDGER = 1,
+    JOB_CONTROL_ACTION = 2,
+    JOB_LOG_REFUSAL = 3
+};
+
+struct work_job {
+    uint64_t job_id;
+    size_t conn_idx;
+    enum job_kind kind;
+    char arg[44];
+};
+
+struct work_result {
+    uint64_t job_id;
+    size_t conn_idx;
+    int http_code;
+    char json[256];
 };
 
 struct sse_item {
@@ -82,6 +107,20 @@ static const struct waypoint_ref sydney_loop[] = {
 
 static volatile sig_atomic_t stop_requested;
 static struct http_conn conns[MAX_CONNS];
+static uint64_t next_job_id = 1;
+
+/* Async control worker (C8/B-5): keeps every blocking IPC/device control write
+ * off the single-threaded poll() loop so live SSE/state requests never stall. */
+enum { WORK_QUEUE_CAP = 64 };
+static pthread_mutex_t work_mtx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t work_cv = PTHREAD_COND_INITIALIZER;
+static bool worker_stop;
+static struct work_job pending_jobs[WORK_QUEUE_CAP];
+static size_t job_head, job_count;
+static struct work_result done_jobs[WORK_QUEUE_CAP];
+static size_t done_head, done_count;
+static int wake_pipe[2] = {-1, -1};
+
 static struct sse_item sse_ring[SSE_RING_CAP];
 static size_t sse_ring_head;
 static size_t sse_ring_count;
@@ -93,7 +132,7 @@ static dev_t tail_dev;
 static off_t tail_off;
 static char tail_line[1024];
 static size_t tail_line_len;
-static int utc_offset_min = 660; /* Default +11:00 (Sydney loop); overridden by TT_UTC_OFFSET_MIN */
+static int utc_offset_min = 660;
 
 static void on_term(int signo)
 {
@@ -160,6 +199,33 @@ static bool buf_printf(struct dynbuf *b, const char *fmt, ...)
     return true;
 }
 
+static bool append_json_escaped(struct dynbuf *b, const char *s)
+{
+    for (const unsigned char *p = (const unsigned char *)s; *p != '\0'; ++p) {
+        if (*p == '"' || *p == '\\') {
+            char esc[2] = {'\\', (char)*p};
+            if (!buf_append(b, esc, 2))
+                return false;
+        } else if (*p == '\n') {
+            if (!buf_append(b, "\\n", 2))
+                return false;
+        } else if (*p == '\r') {
+            if (!buf_append(b, "\\r", 2))
+                return false;
+        } else if (*p == '\t') {
+            if (!buf_append(b, "\\t", 2))
+                return false;
+        } else if (*p >= 0x20 && *p < 0x7f) {
+            if (!buf_append(b, p, 1))
+                return false;
+        } else {
+            if (!buf_printf(b, "\\u%04x", (unsigned)*p))
+                return false;
+        }
+    }
+    return true;
+}
+
 static void close_conn(struct http_conn *c)
 {
     if (c->fd != -1) {
@@ -199,7 +265,7 @@ static bool sse_queue_raw(struct http_conn *c, const char *data, size_t len)
     return true;
 }
 
-static void flush_conn(struct http_conn *c)
+static void flush_conn(struct http_conn *c, int64_t now_ms)
 {
     while (c->out_sent < c->out_len) {
         ssize_t n = send(c->fd, c->out_buf + c->out_sent, c->out_len - c->out_sent, 0);
@@ -216,6 +282,8 @@ static void flush_conn(struct http_conn *c)
             return;
         }
         c->out_sent += (size_t)n;
+        if (c->state == CONN_SSE && now_ms > 0)
+            c->deadline_ms = now_ms + SSE_IDLE_MS;
     }
     if (c->state == CONN_WRITING)
         close_conn(c);
@@ -228,7 +296,7 @@ static void flush_conn(struct http_conn *c)
 static bool valid_sse_type(const char *t)
 {
     static const char *const types[] = {
-        "disclosure", "refusal", "mode", "crash",
+        "disclosure", "refusal", "mode", "mode_request", "crash",
         "guardian_restart", "obd", "ble", "ledger_verify"
     };
     for (size_t i = 0; i < sizeof types / sizeof types[0]; ++i)
@@ -254,7 +322,7 @@ static bool extract_event_type(const char *json, char type_out[24])
     return valid_sse_type(type_out);
 }
 
-static void record_event_line(const char *line, size_t len, bool broadcast)
+static void record_event_line(const char *line, size_t len, bool broadcast, int64_t now_ms)
 {
     if (len == 0 || len >= sizeof sse_ring[0].data)
         return;
@@ -291,11 +359,11 @@ static void record_event_line(const char *line, size_t len, bool broadcast)
         if (!sse_queue_raw(&conns[i], frame, (size_t)flen))
             close_conn(&conns[i]);
         else
-            flush_conn(&conns[i]);
+            flush_conn(&conns[i], now_ms);
     }
 }
 
-static void drain_tail_fd(bool broadcast)
+static void drain_tail_fd(bool broadcast, int64_t now_ms)
 {
     if (tail_fd == -1)
         return;
@@ -312,7 +380,7 @@ static void drain_tail_fd(bool broadcast)
         tail_off += n;
         for (ssize_t i = 0; i < n; ++i) {
             if (chunk[i] == '\n') {
-                record_event_line(tail_line, tail_line_len, broadcast);
+                record_event_line(tail_line, tail_line_len, broadcast, now_ms);
                 tail_line_len = 0;
             } else if (tail_line_len + 1 < sizeof tail_line) {
                 tail_line[tail_line_len++] = chunk[i];
@@ -339,7 +407,7 @@ static void preload_file_events(const char *path)
             break;
         for (ssize_t i = 0; i < n; ++i) {
             if (chunk[i] == '\n') {
-                record_event_line(line, llen, false);
+                record_event_line(line, llen, false, 0);
                 llen = 0;
             } else if (llen + 1 < sizeof line) {
                 line[llen++] = chunk[i];
@@ -349,7 +417,7 @@ static void preload_file_events(const char *path)
     (void)close(fd);
 }
 
-static void poll_events_tail(bool initial)
+static void poll_events_tail(bool initial, int64_t now_ms)
 {
     if (initial) {
         preload_file_events(TT_EVENT_PREV_FILE);
@@ -361,17 +429,17 @@ static void poll_events_tail(bool initial)
                 tail_dev = st.st_dev;
             }
             tail_off = 0;
-            drain_tail_fd(false);
+            drain_tail_fd(false, 0);
         }
         return;
     }
 
-    drain_tail_fd(true);
+    drain_tail_fd(true, now_ms);
     struct stat st;
     if (stat(TT_EVENT_FILE, &st) == -1)
         return;
     if (tail_fd == -1 || st.st_ino != tail_ino || st.st_dev != tail_dev || st.st_size < tail_off) {
-        drain_tail_fd(true);
+        drain_tail_fd(true, now_ms);
         if (tail_fd != -1)
             (void)close(tail_fd);
         tail_line_len = 0;
@@ -380,12 +448,12 @@ static void poll_events_tail(bool initial)
         if (tail_fd != -1) {
             tail_ino = st.st_ino;
             tail_dev = st.st_dev;
-            drain_tail_fd(true);
+            drain_tail_fd(true, now_ms);
         }
     }
 }
 
-static void send_heartbeat(void)
+static void send_heartbeat(int64_t now_ms)
 {
     static const char hb[] = ": heartbeat\n\n";
     for (size_t i = 0; i < MAX_CONNS; ++i) {
@@ -394,7 +462,7 @@ static void send_heartbeat(void)
         if (!sse_queue_raw(&conns[i], hb, sizeof hb - 1))
             close_conn(&conns[i]);
         else
-            flush_conn(&conns[i]);
+            flush_conn(&conns[i], now_ms);
     }
 }
 
@@ -447,7 +515,7 @@ static void respond_bytes(struct http_conn *c, int code, const char *ctype,
     c->out_sent = 0;
     c->state = CONN_WRITING;
     c->deadline_ms = now_ms + CONN_TIMEOUT_MS;
-    flush_conn(c);
+    flush_conn(c, now_ms);
 }
 
 static void respond_json(struct http_conn *c, int code, const char *json, int64_t now_ms)
@@ -458,26 +526,21 @@ static void respond_json(struct http_conn *c, int code, const char *json, int64_
 static void respond_error(struct http_conn *c, int code, const char *extra_hdr,
                           const char *msg, int64_t now_ms)
 {
-    char body[256];
-    int n = snprintf(body, sizeof body, "{\"ok\":false,\"error\":\"%s\"}", msg);
-    if (n < 0 || (size_t)n >= sizeof body) {
+    struct dynbuf b;
+    if (!buf_init(&b, 160)) {
         close_conn(c);
         return;
     }
-    respond_bytes(c, code, "application/json; charset=utf-8", extra_hdr, body, (size_t)n, now_ms);
-}
-
-static int call_super(uint16_t op, struct tt_sup_rep *rep)
-{
-    int coid = name_open(TT_SUPER_NAME, 0);
-    if (coid == -1)
-        return -1;
-    struct tt_sup_req req = {.type = TT_MSG_SUPER, .op = op};
-    int rc = tt_send_recv(coid, &req, sizeof req, rep, sizeof *rep, UINT64_C(7000000000));
-    int saved = errno;
-    tt_ipc_close(coid);
-    errno = saved;
-    return rc;
+    bool ok = buf_append(&b, "{\"ok\":false,\"error\":\"", 21) &&
+              append_json_escaped(&b, msg) &&
+              buf_append(&b, "\"}", 2);
+    if (!ok) {
+        free(b.data);
+        close_conn(c);
+        return;
+    }
+    respond_bytes(c, code, "application/json; charset=utf-8", extra_hdr, b.data, b.len, now_ms);
+    free(b.data);
 }
 
 static ssize_t read_small_file(const char *path, char *buf, size_t cap)
@@ -503,19 +566,95 @@ static ssize_t read_small_file(const char *path, char *buf, size_t cap)
     return (ssize_t)total;
 }
 
-static bool append_json_escaped(struct dynbuf *b, const char *s)
+/* Validates a single NDJSON object line from /dev/obd or /dev/ble (F6). */
+static bool valid_ndjson_object(const char **start_out, const char *line, size_t *len_out)
 {
-    for (const unsigned char *p = (const unsigned char *)s; *p != '\0'; ++p) {
-        if (*p == '"' || *p == '\\') {
-            char esc[2] = {'\\', (char)*p};
-            if (!buf_append(b, esc, 2))
-                return false;
-        } else if (*p >= 0x20 && *p < 0x7f) {
-            if (!buf_append(b, p, 1))
-                return false;
+    while (*line == ' ' || *line == '\t')
+        ++line;
+    size_t len = strlen(line);
+    while (len > 0 && (line[len - 1] == '\r' || line[len - 1] == ' ' || line[len - 1] == '\t'))
+        --len;
+    if (len < 2 || len > 512 || line[0] != '{' || line[len - 1] != '}')
+        return false;
+
+    int depth = 0;
+    bool in_str = false;
+    bool escaped = false;
+    for (size_t i = 0; i < len; ++i) {
+        unsigned char ch = (unsigned char)line[i];
+        if (ch < 0x20 || ch == 0x7f)
+            return false;
+        if (in_str) {
+            if (escaped)
+                escaped = false;
+            else if (ch == '\\')
+                escaped = true;
+            else if (ch == '"')
+                in_str = false;
+        } else {
+            if (ch == '"') {
+                in_str = true;
+            } else if (ch == '{') {
+                ++depth;
+            } else if (ch == '}') {
+                --depth;
+                if (depth < 0 || (depth == 0 && i + 1 < len))
+                    return false;
+            }
         }
     }
+    if (in_str || depth != 0)
+        return false;
+    *start_out = line;
+    *len_out = len;
     return true;
+}
+
+static bool append_ndjson_file_array(struct dynbuf *out, const char *path)
+{
+    char raw[4096];
+    if (read_small_file(path, raw, sizeof raw) <= 0)
+        return true;
+    bool first = true;
+    char *save = NULL;
+    for (char *ln = strtok_r(raw, "\n", &save); ln != NULL; ln = strtok_r(NULL, "\n", &save)) {
+        const char *obj = NULL;
+        size_t olen = 0;
+        if (!valid_ndjson_object(&obj, ln, &olen))
+            continue;
+        if (!first && !buf_append(out, ",", 1))
+            return false;
+        if (!buf_append(out, obj, olen))
+            return false;
+        first = false;
+    }
+    return true;
+}
+
+static void read_super_snapshot(int32_t *pid_out, uint32_t *restarts_out,
+                                int64_t *last_ms_out, int64_t *uptime_s_out, int64_t now_mono)
+{
+    *pid_out = 0;
+    *restarts_out = 0;
+    *last_ms_out = -1;
+    *uptime_s_out = 1;
+
+    char raw[160];
+    if (read_small_file(TT_SUPER_STATE_FILE, raw, sizeof raw) <= 0)
+        return;
+    int pid = 0;
+    unsigned restarts = 0;
+    int64_t last_ms = -1, boot_ms = 0;
+    if (sscanf(raw, "pid=%d restarts=%u last_restart_ms=%" SCNd64 " boot_ms=%" SCNd64,
+               &pid, &restarts, &last_ms, &boot_ms) == 4) {
+        *pid_out = pid;
+        *restarts_out = restarts;
+        *last_ms_out = last_ms;
+        if (now_mono > boot_ms) {
+            int64_t s = (now_mono - boot_ms) / 1000;
+            *uptime_s_out = s < 1 ? 1 : s;
+        }
+    }
 }
 
 static void handle_get_state(struct http_conn *c, int64_t now_ms)
@@ -525,6 +664,14 @@ static void handle_get_state(struct http_conn *c, int64_t now_ms)
     double lat = sydney_loop[0].lat, lon = sydney_loop[0].lon;
     unsigned trip = 1, ign = 0;
     uint64_t served[4] = {0}, refused[4] = {0};
+    bool has_proof = false;
+    uint64_t proof_seq = 0, proof_ref = 0, proof_cloud = 0;
+    int64_t proof_ts = 0;
+    int proof_ver = 0;
+    bool has_pending = false;
+    char pending_mode[16] = {0};
+    int64_t pending_ts = 0;
+    uint64_t pending_seq = 0;
 
     char ctl[1024];
     if (read_small_file(TT_CONTROL, ctl, sizeof ctl) > 0) {
@@ -549,15 +696,32 @@ static void handle_get_state(struct http_conn *c, int64_t now_ms)
                 (void)sscanf(line + 1, "%*s served=%" SCNu64 " refused=%" SCNu64,
                              &served[i], &refused[i]);
         }
+        const char *pline = strstr(ctl, "\nproof ");
+        if (pline != NULL &&
+            sscanf(pline + 1, "proof since_seq=%" SCNu64 " refused=%" SCNu64
+                   " cloud_disclosures=%" SCNu64 " verified=%d",
+                   &proof_seq, &proof_ref, &proof_cloud, &proof_ver) == 4) {
+            has_proof = true;
+        }
+        const char *pmeta = strstr(ctl, "\nproof_meta ");
+        if (pmeta != NULL)
+            (void)sscanf(pmeta + 1, "proof_meta since_ts_ms=%" SCNd64, &proof_ts);
+        const char *pend = strstr(ctl, "\npending ");
+        if (pend != NULL &&
+            sscanf(pend + 1, "pending mode=%15s since_ts_ms=%" SCNd64 " seq=%" SCNu64,
+                   pending_mode, &pending_ts, &pending_seq) == 3) {
+            has_pending = true;
+        }
     }
 
     const char *cloud_prec = strcmp(mode, "sharing") == 0 ? "exact" :
                              strcmp(mode, "discreet") == 0 ? "city" : "none";
     const char *sos_prec = sos_rel ? "exact" : "none";
 
-    struct tt_sup_rep sup = {.guardian_pid = 0, .guardian_restarts = 0,
-                             .last_restart_ms = -1, .uptime_s = 1};
-    (void)call_super(TT_SUP_STATUS, &sup);
+    int32_t gpid = 0;
+    uint32_t grestarts = 0;
+    int64_t glast_ms = -1, uptime_s = 1;
+    read_super_snapshot(&gpid, &grestarts, &glast_ms, &uptime_s, now_ms);
 
     struct dynbuf out;
     if (!buf_init(&out, 2048)) {
@@ -566,69 +730,51 @@ static void handle_get_state(struct http_conn *c, int64_t now_ms)
     }
 
     char restart_buf[32];
-    if (sup.last_restart_ms < 0)
+    if (glast_ms < 0)
         snprintf(restart_buf, sizeof restart_buf, "null");
     else
-        snprintf(restart_buf, sizeof restart_buf, "%" PRId64, sup.last_restart_ms);
+        snprintf(restart_buf, sizeof restart_buf, "%" PRId64, glast_ms);
 
-    bool ok = buf_printf(&out,
-        "{\"mode\":\"%s\",\"sos_released\":%s,\"uptime_s\":%" PRId64 ","
-        "\"position\":{\"lat\":%.6f,\"lon\":%.6f,\"kmh\":%d,\"trip\":%u},"
-        "\"flows\":["
-        "{\"client\":\"navigation\",\"precision\":\"exact\",\"served\":%" PRIu64 ",\"refused\":%" PRIu64 ",\"leaves_car\":false},"
-        "{\"client\":\"cloud\",\"precision\":\"%s\",\"served\":%" PRIu64 ",\"refused\":%" PRIu64 ",\"leaves_car\":true},"
-        "{\"client\":\"insurer\",\"precision\":\"speed\",\"served\":%" PRIu64 ",\"refused\":%" PRIu64 ",\"leaves_car\":true},"
-        "{\"client\":\"sos\",\"precision\":\"%s\",\"served\":%" PRIu64 ",\"refused\":%" PRIu64 ",\"leaves_car\":true}"
-        "],"
-        "\"guardian\":{\"pid\":%d,\"restarts\":%u,\"last_restart_ms\":%s},"
-        "\"obd\":[",
-        mode, sos_rel ? "true" : "false", sup.uptime_s,
-        lat, lon, kmh, trip,
-        served[0], refused[0],
-        cloud_prec, served[1], refused[1],
-        served[2], refused[2],
-        sos_prec, served[3], refused[3],
-        sup.guardian_pid, sup.guardian_restarts, restart_buf);
+    bool ok = buf_append(&out, "{\"source\":\"qnx\",\"mode\":\"", 24) &&
+              append_json_escaped(&out, mode) &&
+              buf_printf(&out,
+                  "\",\"sos_released\":%s,\"uptime_s\":%" PRId64 ","
+                  "\"position\":{\"lat\":%.6f,\"lon\":%.6f,\"kmh\":%d,\"trip\":%u},"
+                  "\"flows\":["
+                  "{\"client\":\"navigation\",\"precision\":\"exact\",\"served\":%" PRIu64 ",\"refused\":%" PRIu64 ",\"leaves_car\":false},"
+                  "{\"client\":\"cloud\",\"precision\":\"%s\",\"served\":%" PRIu64 ",\"refused\":%" PRIu64 ",\"leaves_car\":true},"
+                  "{\"client\":\"insurer\",\"precision\":\"speed\",\"served\":%" PRIu64 ",\"refused\":%" PRIu64 ",\"leaves_car\":true},"
+                  "{\"client\":\"sos\",\"precision\":\"%s\",\"served\":%" PRIu64 ",\"refused\":%" PRIu64 ",\"leaves_car\":true}"
+                  "],"
+                  "\"guardian\":{\"pid\":%d,\"restarts\":%u,\"last_restart_ms\":%s},"
+                  "\"obd\":[",
+                  sos_rel ? "true" : "false", uptime_s,
+                  lat, lon, kmh, trip,
+                  served[0], refused[0],
+                  cloud_prec, served[1], refused[1],
+                  served[2], refused[2],
+                  sos_prec, served[3], refused[3],
+                  gpid, grestarts, restart_buf);
 
-    char obd_raw[1024];
-    bool first = true;
-    if (ok && read_small_file(TT_OBD, obd_raw, sizeof obd_raw) > 0) {
-        char *save = NULL;
-        for (char *ln = strtok_r(obd_raw, "\n", &save); ln != NULL; ln = strtok_r(NULL, "\n", &save)) {
-            char dev[32], pid[16], st[16];
-            unsigned duid = 0;
-            uint64_t reqs = 0;
-            if (sscanf(ln, "device=%31s uid=%u requests=%" SCNu64 " last_pid=%15s status=%15s",
-                       dev, &duid, &reqs, pid, st) == 5) {
-                ok = ok && buf_printf(&out,
-                    "%s{\"device\":\"%s\",\"uid\":%u,\"requests\":%" PRIu64
-                    ",\"last_pid\":\"%s\",\"status\":\"%s\"}",
-                    first ? "" : ",", dev, duid, reqs, pid, st);
-                first = false;
-            }
-        }
-    }
-
+    ok = ok && append_ndjson_file_array(&out, TT_OBD);
     ok = ok && buf_append(&out, "],\"ble\":[", 9);
-    char ble_raw[1024];
-    first = true;
-    if (ok && read_small_file(TT_BLE_DEV, ble_raw, sizeof ble_raw) > 0) {
-        char *save = NULL;
-        for (char *ln = strtok_r(ble_raw, "\n", &save); ln != NULL; ln = strtok_r(NULL, "\n", &save)) {
-            if (ln[0] == '#')
-                continue;
-            char tag[32], st[16];
-            unsigned trips = 0, days = 0, known = 0;
-            if (sscanf(ln, "tag=%31s trips_seen=%u days=%u known=%u status=%15s",
-                       tag, &trips, &days, &known, st) == 5) {
-                ok = ok && buf_printf(&out,
-                    "%s{\"tag\":\"%s\",\"trips_seen\":%u,\"days\":%u,\"known\":%s,\"status\":\"%s\"}",
-                    first ? "" : ",", tag, trips, days, known ? "true" : "false", st);
-                first = false;
-            }
-        }
+    ok = ok && append_ndjson_file_array(&out, TT_BLE_DEV);
+    ok = ok && buf_append(&out, "]", 1);
+
+    if (ok && strcmp(mode, "unfollow") == 0 && has_proof) {
+        ok = buf_printf(&out,
+            ",\"proof\":{\"since_seq\":%" PRIu64 ",\"since_ts_ms\":%" PRId64
+            ",\"refused\":%" PRIu64 ",\"cloud_disclosures\":%" PRIu64 ",\"verified\":%s}",
+            proof_seq, proof_ts < 0 ? 0 : proof_ts, proof_ref, proof_cloud,
+            proof_ver ? "true" : "false");
     }
-    ok = ok && buf_append(&out, "]}", 2);
+    if (ok && has_pending) {
+        ok = buf_append(&out, ",\"pending\":{\"mode\":\"", 20) &&
+             append_json_escaped(&out, pending_mode) &&
+             buf_printf(&out, "\",\"since_ts_ms\":%" PRId64 ",\"seq\":%" PRIu64 "}",
+                        pending_ts < 0 ? 0 : pending_ts, pending_seq);
+    }
+    ok = ok && buf_append(&out, "}", 1);
 
     if (!ok) {
         free(out.data);
@@ -643,7 +789,7 @@ struct ledger_row {
     uint64_t seq;
     int64_t ts_ms;
     char client[16];
-    char precision[16];
+    char precision[24];
     char data[96];
     char mac[TT_MAC_HEX + 1];
 };
@@ -743,24 +889,6 @@ static void handle_get_ledger(struct http_conn *c, int64_t now_ms)
     free(out.data);
 }
 
-static void handle_verify_ledger(struct http_conn *c, int64_t now_ms)
-{
-    struct tt_sup_rep rep = {0};
-    if (call_super(TT_SUP_VERIFY_LEDGER, &rep) == -1) {
-        respond_error(c, 500, NULL, "Ledger verify unavailable", now_ms);
-        return;
-    }
-    poll_events_tail(false);
-    char body[160];
-    if (rep.verify_ok)
-        snprintf(body, sizeof body, "{\"ok\":true,\"entries\":%" PRIu64 ",\"bad_entry\":null}",
-                 rep.entries);
-    else
-        snprintf(body, sizeof body, "{\"ok\":false,\"entries\":%" PRIu64 ",\"bad_entry\":%" PRId64 "}",
-                 rep.entries, rep.bad_entry);
-    respond_json(c, 200, body, now_ms);
-}
-
 struct hist_rec {
     int64_t ts_ms;
     double lat;
@@ -800,7 +928,6 @@ static void handle_get_history(struct http_conn *c, const char *query, int64_t n
     struct hist_rec recs[256];
     size_t nrecs = 0;
 
-    /* Deterministic daytime Sydney CBD loop points across the past week. */
     static const int day_mins[3] = {9 * 60, 13 * 60, 17 * 60 + 30};
     const size_t n_wp = sizeof sydney_loop / sizeof sydney_loop[0];
     for (int d = 6; d >= 0; --d) {
@@ -819,7 +946,6 @@ static void handle_get_history(struct http_conn *c, const char *query, int64_t n
         }
     }
 
-    /* 47 synthetic overnight parked checks (00:20-03:10 local) on the Sydney CBD loop. */
     static const int night_counts[4] = {11, 12, 12, 12};
     for (int n = 0; n < 4; ++n) {
         int64_t start = midnight_utc_ms - (int64_t)n * day_ms + INT64_C(20) * INT64_C(60000);
@@ -838,7 +964,6 @@ static void handle_get_history(struct http_conn *c, const char *query, int64_t n
         }
     }
 
-    /* Merge real recent cloud accesses from the signed ledger (R6). */
     struct ledger_row *rows = calloc(32, sizeof *rows);
     if (rows != NULL) {
         size_t lcount = load_recent_ledger(rows, 32);
@@ -879,133 +1004,561 @@ static void handle_get_history(struct http_conn *c, const char *query, int64_t n
     free(out.data);
 }
 
-static bool parse_action_json(const char *body, size_t len, char out[32])
+/* Worker-side helpers (never run on the poll() thread). */
+static int call_super_worker(uint16_t op, const char *detail, struct tt_sup_rep *rep)
 {
-    if (memchr(body, '\0', len) != NULL)
-        return false;
-    const char *p = body, *end = body + len;
-    while (p < end && isspace((unsigned char)*p))
-        ++p;
-    if (p >= end || *p != '{')
-        return false;
-    ++p;
-    while (p < end && isspace((unsigned char)*p))
-        ++p;
-    if ((size_t)(end - p) < 8 || memcmp(p, "\"action\"", 8) != 0)
-        return false;
-    p += 8;
-    while (p < end && isspace((unsigned char)*p))
-        ++p;
-    if (p >= end || *p != ':')
-        return false;
-    ++p;
-    while (p < end && isspace((unsigned char)*p))
-        ++p;
-    if (p >= end || *p != '"')
-        return false;
-    ++p;
-    size_t alen = 0;
-    while (p < end && *p != '"') {
-        unsigned char ch = (unsigned char)*p++;
-        if (ch == '\\' || ch < 0x20 || ch >= 0x7f || alen + 1 >= 32)
-            return false;
-        out[alen++] = (char)ch;
-    }
-    if (p >= end || *p != '"' || alen == 0)
-        return false;
-    ++p;
-    while (p < end && isspace((unsigned char)*p))
-        ++p;
-    if (p >= end || *p != '}')
-        return false;
-    ++p;
-    while (p < end && isspace((unsigned char)*p))
-        ++p;
-    if (p != end)
-        return false;
-    out[alen] = '\0';
-    return true;
+    int coid = name_open(TT_SUPER_NAME, 0);
+    if (coid == -1)
+        return -1;
+    struct tt_sup_req req = {.type = TT_MSG_SUPER, .op = op};
+    if (detail != NULL)
+        snprintf(req.detail, sizeof req.detail, "%s", detail);
+    int rc = tt_send_recv(coid, &req, sizeof req, rep, sizeof *rep, UINT64_C(2000000000));
+    int saved = errno;
+    tt_ipc_close(coid);
+    errno = saved;
+    return rc;
 }
 
-static int write_mode_ctl(const char *cmd)
+static int write_device_cmd(const char *dev_path, const char *cmd)
 {
-    int fd = open(TT_CONTROL, O_WRONLY | O_CLOEXEC);
+    int fd = open(dev_path, O_WRONLY | O_CLOEXEC);
     if (fd == -1)
         return -1;
     return tt_close(fd, tt_write_all(fd, cmd, strlen(cmd)));
 }
 
-static void wait_guardian_ready(uint32_t min_restarts, bool check_restarts)
+/* C1/D6 (G1 integration): locd accepts a loosening write but holds it until
+ * the in-car console (uid 205) confirms. A held request shows as a trailing
+ * "pending mode=..." line in /dev/location-ctl; line 1 is unchanged. */
+static bool loosening_held(void)
 {
-    for (int i = 0; i < 25; ++i) {
-        struct tt_sup_rep sup = {0};
-        char ctl[128];
-        if (call_super(TT_SUP_STATUS, &sup) == 0 && sup.guardian_pid > 0 &&
-            (!check_restarts || sup.guardian_restarts >= min_restarts) &&
-            read_small_file(TT_CONTROL, ctl, sizeof ctl) > 0)
+    char ctl[1024];
+    return read_small_file(TT_CONTROL, ctl, sizeof ctl) > 0 && strstr(ctl, "\npending ") != NULL;
+}
+
+static void wait_guardian_ready_worker(uint32_t min_restarts, bool check_restarts)
+{
+    for (int i = 0; i < 30; ++i) {
+        char raw[160], ctl[128];
+        int pid = 0;
+        unsigned restarts = 0;
+        int64_t last_ms = -1, boot_ms = 0;
+        if (read_small_file(TT_SUPER_STATE_FILE, raw, sizeof raw) > 0 &&
+            sscanf(raw, "pid=%d restarts=%u last_restart_ms=%" SCNd64 " boot_ms=%" SCNd64,
+                   &pid, &restarts, &last_ms, &boot_ms) == 4 &&
+            pid > 0 && (!check_restarts || restarts >= min_restarts) &&
+            read_small_file(TT_CONTROL, ctl, sizeof ctl) > 0) {
             return;
+        }
         (void)tt_sleep_ms(15);
     }
 }
 
-static void handle_post_control(struct http_conn *c, const char *body, size_t len, int64_t now_ms)
+static void run_work_job(const struct work_job *job, struct work_result *res)
 {
+    memset(res, 0, sizeof *res);
+    res->job_id = job->job_id;
+    res->conn_idx = job->conn_idx;
+
+    struct tt_sup_rep rep = {0};
+    if (job->kind == JOB_LOG_REFUSAL) {
+        (void)call_super_worker(TT_SUP_HTTP_REFUSAL, job->arg, &rep);
+        res->job_id = 0;
+        return;
+    }
+
+    if (job->kind == JOB_VERIFY_LEDGER) {
+        if (call_super_worker(TT_SUP_VERIFY_LEDGER, NULL, &rep) == -1) {
+            res->http_code = 500;
+            snprintf(res->json, sizeof res->json, "{\"ok\":false,\"error\":\"Ledger verify unavailable\"}");
+            return;
+        }
+        res->http_code = 200;
+        if (rep.verify_ok)
+            snprintf(res->json, sizeof res->json,
+                     "{\"ok\":true,\"entries\":%" PRIu64 ",\"bad_entry\":null}", rep.entries);
+        else
+            snprintf(res->json, sizeof res->json,
+                     "{\"ok\":false,\"entries\":%" PRIu64 ",\"bad_entry\":%" PRId64 "}",
+                     rep.entries, rep.bad_entry);
+        return;
+    }
+
+    const char *action = job->arg;
+    int rc = 0;
+    bool may_hold = false; /* C1: action can leave a held loosening */
+    if (strcmp(action, "unfollow_on") == 0) {
+        rc = write_device_cmd(TT_CONTROL, "unfollow on\n");
+    } else if (strcmp(action, "unfollow_discreet") == 0) {
+        rc = write_device_cmd(TT_CONTROL, "unfollow discreet\n");
+        may_hold = true;
+    } else if (strcmp(action, "unfollow_off") == 0) {
+        rc = write_device_cmd(TT_CONTROL, "unfollow off\n");
+        may_hold = true;
+    } else if (strcmp(action, "cancel_request") == 0) {
+        /* C1: locd's command is "cancel"; ENOENT means nothing is held. */
+        rc = write_device_cmd(TT_CONTROL, "cancel\n");
+        if (rc == -1 && errno == ENOENT) {
+            res->http_code = 409;
+            snprintf(res->json, sizeof res->json, "{\"ok\":false,\"error\":\"No pending request\"}");
+            return;
+        }
+    } else if (strcmp(action, "obd_block") == 0) {
+        rc = write_device_cmd(TT_OBD, "block 271\n");
+    } else if (strcmp(action, "obd_unblock") == 0) {
+        rc = write_device_cmd(TT_OBD, "unblock 271\n");
+    } else if (strcmp(action, "crash") == 0) {
+        rc = call_super_worker(TT_SUP_CRASH, NULL, &rep);
+    } else if (strcmp(action, "kill_guardian") == 0) {
+        int32_t gpid = 0;
+        uint32_t before = 0;
+        int64_t lms = -1, up = 1;
+        read_super_snapshot(&gpid, &before, &lms, &up, 0);
+        rc = call_super_worker(TT_SUP_KILL_GUARDIAN, NULL, &rep);
+        if (rc == 0)
+            wait_guardian_ready_worker(before + 1, true);
+    } else if (strcmp(action, "cloud_noncompliant_on") == 0) {
+        rc = call_super_worker(TT_SUP_CLOUD_NONCOMPLIANT, NULL, &rep);
+    } else if (strcmp(action, "tamper_demo") == 0) {
+        if (call_super_worker(TT_SUP_TAMPER_DEMO, NULL, &rep) == -1) {
+            res->http_code = 500;
+            snprintf(res->json, sizeof res->json, "{\"ok\":false,\"error\":\"Tamper demo failed\"}");
+            return;
+        }
+        res->http_code = 200;
+        snprintf(res->json, sizeof res->json,
+                 "{\"ok\":true,\"verify\":{\"ok\":false,\"entries\":%" PRIu64
+                 ",\"bad_entry\":%" PRId64 "}}",
+                 rep.entries, rep.bad_entry);
+        return;
+    } else if (strcmp(action, "reset_demo") == 0) {
+        rc = call_super_worker(TT_SUP_RESET_DEMO, NULL, &rep);
+        if (rc == 0)
+            wait_guardian_ready_worker(0, false);
+        may_hold = true;
+    } else {
+        res->http_code = 400;
+        snprintf(res->json, sizeof res->json, "{\"ok\":false,\"error\":\"Unknown control action\"}");
+        return;
+    }
+
+    if (rc == -1) {
+        res->http_code = 500;
+        snprintf(res->json, sizeof res->json, "{\"ok\":false,\"error\":\"Control action failed\"}");
+        return;
+    }
+    res->http_code = 200;
+    /* D0-F02(a)/D6: tell the UI the change waits for the in-car confirm. */
+    if (may_hold && loosening_held())
+        snprintf(res->json, sizeof res->json, "{\"ok\":true,\"pending\":true}");
+    else
+        snprintf(res->json, sizeof res->json, "{\"ok\":true}");
+}
+
+static void *control_worker(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        struct work_job job;
+        if (pthread_mutex_lock(&work_mtx) != EOK)
+            return NULL;
+        while (!worker_stop && job_count == 0)
+            (void)pthread_cond_wait(&work_cv, &work_mtx);
+        if (worker_stop && job_count == 0) {
+            (void)pthread_mutex_unlock(&work_mtx);
+            return NULL;
+        }
+        job = pending_jobs[job_head];
+        job_head = (job_head + 1) % WORK_QUEUE_CAP;
+        --job_count;
+        (void)pthread_mutex_unlock(&work_mtx);
+
+        struct work_result res;
+        run_work_job(&job, &res);
+        if (res.job_id == 0)
+            continue;
+
+        if (pthread_mutex_lock(&work_mtx) == EOK) {
+            if (done_count < WORK_QUEUE_CAP) {
+                size_t slot = (done_head + done_count) % WORK_QUEUE_CAP;
+                done_jobs[slot] = res;
+                ++done_count;
+            }
+            (void)pthread_mutex_unlock(&work_mtx);
+        }
+        char byte = 'w';
+        (void)write(wake_pipe[1], &byte, 1);
+    }
+}
+
+static bool enqueue_job(size_t conn_idx, enum job_kind kind, const char *arg, uint64_t *id_out)
+{
+    bool ok = false;
+    if (pthread_mutex_lock(&work_mtx) != EOK)
+        return false;
+    if (job_count < WORK_QUEUE_CAP) {
+        uint64_t id = kind == JOB_LOG_REFUSAL ? 0 : next_job_id++;
+        size_t slot = (job_head + job_count) % WORK_QUEUE_CAP;
+        pending_jobs[slot] = (struct work_job){
+            .job_id = id, .conn_idx = conn_idx, .kind = kind
+        };
+        if (arg != NULL)
+            snprintf(pending_jobs[slot].arg, sizeof pending_jobs[slot].arg, "%s", arg);
+        ++job_count;
+        if (id_out != NULL)
+            *id_out = id;
+        ok = true;
+        (void)pthread_cond_signal(&work_cv);
+    }
+    (void)pthread_mutex_unlock(&work_mtx);
+    return ok;
+}
+
+static void drain_completed_jobs(int64_t now_ms)
+{
+    char sink[64];
+    while (read(wake_pipe[0], sink, sizeof sink) > 0)
+        ;
+    poll_events_tail(false, now_ms);
+
+    for (;;) {
+        struct work_result res;
+        bool has = false;
+        if (pthread_mutex_lock(&work_mtx) == EOK) {
+            if (done_count > 0) {
+                res = done_jobs[done_head];
+                done_head = (done_head + 1) % WORK_QUEUE_CAP;
+                --done_count;
+                has = true;
+            }
+            (void)pthread_mutex_unlock(&work_mtx);
+        }
+        if (!has)
+            break;
+        if (res.conn_idx < MAX_CONNS) {
+            struct http_conn *c = &conns[res.conn_idx];
+            if (c->state == CONN_PENDING_WORK && c->job_id == res.job_id)
+                respond_json(c, res.http_code, res.json, now_ms);
+        }
+    }
+}
+
+/* JSON parser accepting "action" at any key position in a top-level object (B-6). */
+static const char *skip_ws(const char *p, const char *end)
+{
+    while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n'))
+        ++p;
+    return p;
+}
+
+static const char *parse_json_string(const char *p, const char *end, char *out, size_t cap)
+{
+    if (p >= end || *p != '"')
+        return NULL;
+    ++p;
+    size_t len = 0;
+    while (p < end && *p != '"') {
+        unsigned char ch = (unsigned char)*p++;
+        if (ch < 0x20 || ch == 0x7f)
+            return NULL;
+        if (ch == '\\') {
+            if (p >= end)
+                return NULL;
+            unsigned char esc = (unsigned char)*p++;
+            if (out != NULL)
+                return NULL; /* Action tokens never contain escapes. */
+            if (esc == 'u') {
+                if ((size_t)(end - p) < 4)
+                    return NULL;
+                for (int i = 0; i < 4; ++i)
+                    if (!isxdigit((unsigned char)p[i]))
+                        return NULL;
+                p += 4;
+            }
+            continue;
+        }
+        if (out != NULL) {
+            if (len + 1 >= cap)
+                return NULL;
+            out[len++] = (char)ch;
+        }
+    }
+    if (p >= end || *p != '"')
+        return NULL;
+    if (out != NULL)
+        out[len] = '\0';
+    return p + 1;
+}
+
+static const char *skip_json_value(const char *p, const char *end, int depth);
+static const char *skip_json_array(const char *p, const char *end, int depth)
+{
+    if (depth > 8 || p >= end || *p != '[')
+        return NULL;
+    p = skip_ws(p + 1, end);
+    if (p < end && *p == ']')
+        return p + 1;
+    for (;;) {
+        p = skip_json_value(p, end, depth + 1);
+        if (p == NULL)
+            return NULL;
+        p = skip_ws(p, end);
+        if (p < end && *p == ']')
+            return p + 1;
+        if (p >= end || *p != ',')
+            return NULL;
+        p = skip_ws(p + 1, end);
+    }
+}
+
+static const char *skip_json_object(const char *p, const char *end, int depth)
+{
+    if (depth > 8 || p >= end || *p != '{')
+        return NULL;
+    p = skip_ws(p + 1, end);
+    if (p < end && *p == '}')
+        return p + 1;
+    for (;;) {
+        p = parse_json_string(p, end, NULL, 0);
+        if (p == NULL)
+            return NULL;
+        p = skip_ws(p, end);
+        if (p >= end || *p != ':')
+            return NULL;
+        p = skip_json_value(skip_ws(p + 1, end), end, depth + 1);
+        if (p == NULL)
+            return NULL;
+        p = skip_ws(p, end);
+        if (p < end && *p == '}')
+            return p + 1;
+        if (p >= end || *p != ',')
+            return NULL;
+        p = skip_ws(p + 1, end);
+    }
+}
+
+static const char *skip_json_value(const char *p, const char *end, int depth)
+{
+    p = skip_ws(p, end);
+    if (p >= end)
+        return NULL;
+    if (*p == '"')
+        return parse_json_string(p, end, NULL, 0);
+    if (*p == '{')
+        return skip_json_object(p, end, depth);
+    if (*p == '[')
+        return skip_json_array(p, end, depth);
+    if ((size_t)(end - p) >= 4 && memcmp(p, "true", 4) == 0)
+        return p + 4;
+    if ((size_t)(end - p) >= 5 && memcmp(p, "false", 5) == 0)
+        return p + 5;
+    if ((size_t)(end - p) >= 4 && memcmp(p, "null", 4) == 0)
+        return p + 4;
+    if (*p == '-' || isdigit((unsigned char)*p)) {
+        if (*p == '-')
+            ++p;
+        if (p >= end || !isdigit((unsigned char)*p))
+            return NULL;
+        while (p < end && (isdigit((unsigned char)*p) || *p == '.' ||
+                           *p == 'e' || *p == 'E' || *p == '+' || *p == '-'))
+            ++p;
+        return p;
+    }
+    return NULL;
+}
+
+static bool parse_action_json(const char *body, size_t len, char out[32])
+{
+    if (memchr(body, '\0', len) != NULL)
+        return false;
+    const char *end = body + len;
+    const char *p = skip_ws(body, end);
+    if (p >= end || *p != '{')
+        return false;
+    p = skip_ws(p + 1, end);
+    if (p < end && *p == '}')
+        return false;
+
+    bool found = false;
+    for (;;) {
+        char key[32];
+        p = parse_json_string(p, end, key, sizeof key);
+        if (p == NULL)
+            return false;
+        p = skip_ws(p, end);
+        if (p >= end || *p != ':')
+            return false;
+        p = skip_ws(p + 1, end);
+        if (strcmp(key, "action") == 0) {
+            if (found)
+                return false;
+            p = parse_json_string(p, end, out, 32);
+            if (p == NULL || out[0] == '\0')
+                return false;
+            found = true;
+        } else {
+            p = skip_json_value(p, end, 1);
+            if (p == NULL)
+                return false;
+        }
+        p = skip_ws(p, end);
+        if (p < end && *p == '}') {
+            p = skip_ws(p + 1, end);
+            return found && p == end;
+        }
+        if (p >= end || *p != ',')
+            return false;
+        p = skip_ws(p + 1, end);
+    }
+}
+
+static bool valid_known_action(const char *action)
+{
+    static const char *const allowed[] = {
+        "unfollow_on", "unfollow_discreet", "unfollow_off", "cancel_request",
+        "crash", "kill_guardian", "cloud_noncompliant_on",
+        "obd_block", "obd_unblock", "tamper_demo", "reset_demo"
+    };
+    for (size_t i = 0; i < sizeof allowed / sizeof allowed[0]; ++i)
+        if (strcmp(action, allowed[i]) == 0)
+            return true;
+    return false;
+}
+
+static void trim_ows(char *s)
+{
+    size_t len = strlen(s);
+    while (len > 0 && (s[len - 1] == ' ' || s[len - 1] == '\t'))
+        s[--len] = '\0';
+}
+
+/* G0-04 / B-1 allowlist: Host must be localhost[:port] or 127.0.0.1[:port];
+ * Origin (when present) must be http://<same Host>; Content-Type must be
+ * application/json; X-Telltale-Driver must be 1. */
+static bool allowed_loopback_host(const char *host)
+{
+    size_t prefix = 0;
+    if (strncasecmp(host, "localhost", 9) == 0)
+        prefix = 9;
+    else if (strncmp(host, "127.0.0.1", 9) == 0)
+        prefix = 9;
+    else
+        return false;
+
+    if (host[prefix] == '\0')
+        return true;
+    if (host[prefix] != ':')
+        return false;
+    const char *port = host + prefix + 1;
+    if (*port == '\0')
+        return false;
+    unsigned long pval = 0;
+    for (size_t i = 0; port[i] != '\0'; ++i) {
+        if (!isdigit((unsigned char)port[i]))
+            return false;
+        pval = pval * 10 + (unsigned long)(port[i] - '0');
+        if (pval > 65535)
+            return false;
+    }
+    return pval >= 1 && pval <= 65535;
+}
+
+struct req_headers {
+    bool has_host, dup_host;
+    bool has_origin, dup_origin;
+    bool has_ctype, dup_ctype;
+    bool has_driver, dup_driver;
+    bool has_last_id;
+    char host[128];
+    char origin[192];
+    char ctype[128];
+    char driver[32];
+    char last_id[64];
+};
+
+static const char *check_g0_04(const struct req_headers *h, const char **log_tag)
+{
+    if (!h->has_host || h->dup_host || !allowed_loopback_host(h->host)) {
+        *log_tag = "bad-host";
+        return "Untrusted or missing Host header";
+    }
+    if (h->dup_origin) {
+        *log_tag = "dup-origin";
+        return "Duplicate Origin header";
+    }
+    if (h->has_origin) {
+        if (strncasecmp(h->origin, "http://", 7) != 0) {
+            *log_tag = "bad-origin-scheme";
+            return "Disallowed Origin header";
+        }
+        const char *ohost = h->origin + 7;
+        if (strchr(ohost, '/') != NULL || strchr(ohost, '@') != NULL ||
+            !allowed_loopback_host(ohost) || strcasecmp(ohost, h->host) != 0) {
+            *log_tag = "foreign-origin";
+            return "Foreign Origin rejected";
+        }
+    }
+    if (!h->has_ctype || h->dup_ctype ||
+        strncasecmp(h->ctype, "application/json", 16) != 0 ||
+        (h->ctype[16] != '\0' && h->ctype[16] != ';' &&
+         h->ctype[16] != ' ' && h->ctype[16] != '\t')) {
+        *log_tag = "bad-content-type";
+        return "Content-Type application/json required";
+    }
+    if (!h->has_driver || h->dup_driver || strcmp(h->driver, "1") != 0) {
+        *log_tag = "missing-driver-hdr";
+        return "Missing X-Telltale-Driver: 1 header";
+    }
+    return NULL;
+}
+
+static size_t conn_index(const struct http_conn *c)
+{
+    return (size_t)(c - conns);
+}
+
+static void handle_verify_ledger(struct http_conn *c, int64_t now_ms)
+{
+    uint64_t jid = 0;
+    if (!enqueue_job(conn_index(c), JOB_VERIFY_LEDGER, NULL, &jid)) {
+        respond_error(c, 503, NULL, "Control queue busy", now_ms);
+        return;
+    }
+    c->state = CONN_PENDING_WORK;
+    c->job_id = jid;
+    c->deadline_ms = now_ms + WORK_TIMEOUT_MS;
+}
+
+static void handle_post_control(struct http_conn *c, const struct req_headers *hdrs,
+                                const char *body, size_t len, int64_t now_ms)
+{
+    const char *tag = "g0-04";
+    const char *deny = check_g0_04(hdrs, &tag);
+    if (deny != NULL) {
+        (void)enqueue_job(0, JOB_LOG_REFUSAL, tag, NULL);
+        respond_error(c, 403, NULL, deny, now_ms);
+        return;
+    }
+
     char action[32];
     if (!parse_action_json(body, len, action)) {
         respond_error(c, 400, NULL, "Invalid JSON control payload", now_ms);
         return;
     }
-
-    int rc = 0;
-    struct tt_sup_rep rep = {0};
-    if (strcmp(action, "unfollow_on") == 0) {
-        rc = write_mode_ctl("unfollow on\n");
-    } else if (strcmp(action, "unfollow_discreet") == 0) {
-        rc = write_mode_ctl("unfollow discreet\n");
-    } else if (strcmp(action, "unfollow_off") == 0) {
-        rc = write_mode_ctl("unfollow off\n");
-    } else if (strcmp(action, "crash") == 0) {
-        rc = call_super(TT_SUP_CRASH, &rep);
-    } else if (strcmp(action, "kill_guardian") == 0) {
-        struct tt_sup_rep before = {0};
-        (void)call_super(TT_SUP_STATUS, &before);
-        rc = call_super(TT_SUP_KILL_GUARDIAN, &rep);
-        if (rc == 0)
-            wait_guardian_ready(before.guardian_restarts + 1, true);
-    } else if (strcmp(action, "cloud_noncompliant_on") == 0) {
-        rc = call_super(TT_SUP_CLOUD_NONCOMPLIANT, &rep);
-    } else if (strcmp(action, "obd_block") == 0) {
-        rc = call_super(TT_SUP_OBD_BLOCK, &rep);
-    } else if (strcmp(action, "obd_unblock") == 0) {
-        rc = call_super(TT_SUP_OBD_UNBLOCK, &rep);
-    } else if (strcmp(action, "tamper_demo") == 0) {
-        if (call_super(TT_SUP_TAMPER_DEMO, &rep) == -1) {
-            respond_error(c, 500, NULL, "Tamper demo failed", now_ms);
-            return;
-        }
-        poll_events_tail(false);
-        char json[192];
-        snprintf(json, sizeof json,
-                 "{\"ok\":true,\"verify\":{\"ok\":false,\"entries\":%" PRIu64
-                 ",\"bad_entry\":%" PRId64 "}}",
-                 rep.entries, rep.bad_entry);
-        respond_json(c, 200, json, now_ms);
-        return;
-    } else if (strcmp(action, "reset_demo") == 0) {
-        rc = call_super(TT_SUP_RESET_DEMO, &rep);
-        if (rc == 0)
-            wait_guardian_ready(0, false);
-    } else {
+    if (!valid_known_action(action)) {
         respond_error(c, 400, NULL, "Unknown control action", now_ms);
         return;
     }
 
-    poll_events_tail(false);
-    if (rc == -1) {
-        respond_error(c, 500, NULL, "Control execution failed", now_ms);
+    uint64_t jid = 0;
+    if (!enqueue_job(conn_index(c), JOB_CONTROL_ACTION, action, &jid)) {
+        respond_error(c, 503, NULL, "Control queue busy", now_ms);
         return;
     }
-    respond_json(c, 200, "{\"ok\":true}", now_ms);
+    c->state = CONN_PENDING_WORK;
+    c->job_id = jid;
+    c->deadline_ms = now_ms + WORK_TIMEOUT_MS;
 }
 
 static bool parse_u64_strict(const char *s, uint64_t *out)
@@ -1047,7 +1600,7 @@ static void handle_get_events(struct http_conn *c, const char *last_event_hdr, i
     c->out_len = 0;
     c->out_sent = 0;
     c->state = CONN_SSE;
-    c->deadline_ms = 0;
+    c->deadline_ms = now_ms + SSE_IDLE_MS;
 
     static const char sse_hdr[] =
         "HTTP/1.1 200 OK\r\n"
@@ -1072,8 +1625,7 @@ static void handle_get_events(struct http_conn *c, const char *last_event_hdr, i
             }
         }
     }
-    flush_conn(c);
-    (void)now_ms;
+    flush_conn(c, now_ms);
 }
 
 static const char *mime_for_path(const char *path)
@@ -1122,7 +1674,6 @@ static bool sanitize_path(const char *raw, char out[256], int *err_code)
                 return false;
             }
             unsigned char decoded = (unsigned char)((hi << 4) | lo);
-            /* Reject encoded NUL, slashes, backslashes, or double-encoding (%25). */
             if (decoded < 0x20 || decoded >= 0x7f || decoded == '/' ||
                 decoded == '\\' || decoded == '%') {
                 *err_code = decoded == 0 ? 400 : 403;
@@ -1251,8 +1802,7 @@ static void dispatch_http(struct http_conn *c, int64_t now_ms)
         return;
     }
 
-    char last_event_id[64] = {0};
-    bool has_last_id = false;
+    struct req_headers hdrs = {0};
     char *cursor = line_end + 2;
     while (cursor < hdr_end && *cursor != '\0') {
         char *next = strstr(cursor, "\r\n");
@@ -1267,9 +1817,35 @@ static void dispatch_http(struct http_conn *c, int64_t now_ms)
         const char *val = colon + 1;
         while (*val == ' ' || *val == '\t')
             ++val;
-        if (strcasecmp(cursor, "Last-Event-ID") == 0) {
-            snprintf(last_event_id, sizeof last_event_id, "%s", val);
-            has_last_id = true;
+
+        if (strcasecmp(cursor, "Host") == 0) {
+            if (hdrs.has_host)
+                hdrs.dup_host = true;
+            hdrs.has_host = true;
+            snprintf(hdrs.host, sizeof hdrs.host, "%s", val);
+            trim_ows(hdrs.host);
+        } else if (strcasecmp(cursor, "Origin") == 0) {
+            if (hdrs.has_origin)
+                hdrs.dup_origin = true;
+            hdrs.has_origin = true;
+            snprintf(hdrs.origin, sizeof hdrs.origin, "%s", val);
+            trim_ows(hdrs.origin);
+        } else if (strcasecmp(cursor, "Content-Type") == 0) {
+            if (hdrs.has_ctype)
+                hdrs.dup_ctype = true;
+            hdrs.has_ctype = true;
+            snprintf(hdrs.ctype, sizeof hdrs.ctype, "%s", val);
+            trim_ows(hdrs.ctype);
+        } else if (strcasecmp(cursor, "X-Telltale-Driver") == 0) {
+            if (hdrs.has_driver)
+                hdrs.dup_driver = true;
+            hdrs.has_driver = true;
+            snprintf(hdrs.driver, sizeof hdrs.driver, "%s", val);
+            trim_ows(hdrs.driver);
+        } else if (strcasecmp(cursor, "Last-Event-ID") == 0) {
+            hdrs.has_last_id = true;
+            snprintf(hdrs.last_id, sizeof hdrs.last_id, "%s", val);
+            trim_ows(hdrs.last_id);
         }
         if (next == NULL)
             break;
@@ -1296,7 +1872,7 @@ static void dispatch_http(struct http_conn *c, int64_t now_ms)
             respond_error(c, 405, "Allow: POST\r\n", "Method not allowed", now_ms);
             return;
         }
-        handle_post_control(c, body, c->content_len, now_ms);
+        handle_post_control(c, &hdrs, body, c->content_len, now_ms);
         return;
     }
 
@@ -1308,7 +1884,7 @@ static void dispatch_http(struct http_conn *c, int64_t now_ms)
     if (strcmp(clean_path, "/api/state") == 0)
         handle_get_state(c, now_ms);
     else if (strcmp(clean_path, "/api/events") == 0)
-        handle_get_events(c, has_last_id ? last_event_id : NULL, now_ms);
+        handle_get_events(c, hdrs.has_last_id ? hdrs.last_id : NULL, now_ms);
     else if (strcmp(clean_path, "/api/ledger") == 0)
         handle_get_ledger(c, now_ms);
     else if (strcmp(clean_path, "/api/ledger/verify") == 0)
@@ -1434,7 +2010,7 @@ static void read_conn(struct http_conn *c, int64_t now_ms)
     }
 }
 
-static void read_sse_eof(struct http_conn *c)
+static void read_idle_eof(struct http_conn *c)
 {
     char sink[128];
     for (;;) {
@@ -1466,6 +2042,8 @@ static void accept_clients(int listen_fd, int64_t now_ms)
             perror("accept HTTP client");
             return;
         }
+        int keepalive = 1;
+        (void)setsockopt(client, SOL_SOCKET, SO_KEEPALIVE, &keepalive, sizeof keepalive);
         if (fcntl(client, F_SETFD, FD_CLOEXEC) == -1 ||
             fcntl(client, F_SETFL, O_NONBLOCK) == -1) {
             (void)close(client);
@@ -1522,6 +2100,22 @@ int main(void)
         return EXIT_FAILURE;
     }
 
+    if (pipe(wake_pipe) == -1 ||
+        fcntl(wake_pipe[0], F_SETFD, FD_CLOEXEC) == -1 ||
+        fcntl(wake_pipe[1], F_SETFD, FD_CLOEXEC) == -1 ||
+        fcntl(wake_pipe[0], F_SETFL, O_NONBLOCK) == -1 ||
+        fcntl(wake_pipe[1], F_SETFL, O_NONBLOCK) == -1) {
+        perror("create HTTP worker wake pipe");
+        return EXIT_FAILURE;
+    }
+
+    pthread_t worker;
+    int tstatus = pthread_create(&worker, NULL, control_worker, NULL);
+    if (tstatus != EOK) {
+        fprintf(stderr, "tt_httpd: pthread_create: %s\n", strerror(tstatus));
+        return EXIT_FAILURE;
+    }
+
     for (size_t i = 0; i < MAX_CONNS; ++i)
         conns[i].fd = -1;
 
@@ -1538,6 +2132,11 @@ int main(void)
         (void)close(listen_fd);
         return EXIT_FAILURE;
     }
+    /* G0-04 / B-7 rationale: QEMU user-mode networking (hostfwd=tcp:127.0.0.1:9090-:9090)
+     * forwards host loopback traffic into the guest's virtual NIC (10.0.2.15), not
+     * guest 127.0.0.1, so the guest listener must bind INADDR_ANY. Host exposure is
+     * confined to 127.0.0.1 by QEMU, and POST /api/control enforces loopback Host,
+     * matching Origin, Content-Type: application/json, and X-Telltale-Driver: 1. */
     struct sockaddr_in addr = {
         .sin_family = AF_INET,
         .sin_addr.s_addr = htonl(INADDR_ANY),
@@ -1550,24 +2149,26 @@ int main(void)
         return EXIT_FAILURE;
     }
 
-    poll_events_tail(true);
+    poll_events_tail(true, 0);
     int64_t last_hb = tt_ms(CLOCK_MONOTONIC);
     if (last_hb < 0)
         last_hb = 0;
 
     while (!stop_requested) {
-        struct pollfd pfds[1 + MAX_CONNS];
-        size_t map[1 + MAX_CONNS];
+        struct pollfd pfds[2 + MAX_CONNS];
+        size_t map[2 + MAX_CONNS];
         nfds_t nfds = 0;
 
         pfds[nfds] = (struct pollfd){.fd = listen_fd, .events = POLLIN};
         map[nfds++] = SIZE_MAX;
+        pfds[nfds] = (struct pollfd){.fd = wake_pipe[0], .events = POLLIN};
+        map[nfds++] = SIZE_MAX - 1;
 
         for (size_t i = 0; i < MAX_CONNS; ++i) {
             if (conns[i].state == CONN_UNUSED)
                 continue;
             short ev = 0;
-            if (conns[i].state == CONN_READING)
+            if (conns[i].state == CONN_READING || conns[i].state == CONN_PENDING_WORK)
                 ev = POLLIN;
             else if (conns[i].state == CONN_WRITING)
                 ev = POLLOUT;
@@ -1589,8 +2190,10 @@ int main(void)
 
         if (ready > 0 && (pfds[0].revents & POLLIN) != 0)
             accept_clients(listen_fd, now_ms);
+        if (ready > 0 && (pfds[1].revents & POLLIN) != 0)
+            drain_completed_jobs(now_ms);
 
-        for (nfds_t k = 1; k < nfds; ++k) {
+        for (nfds_t k = 2; k < nfds; ++k) {
             struct http_conn *c = &conns[map[k]];
             if (c->state == CONN_UNUSED)
                 continue;
@@ -1601,34 +2204,45 @@ int main(void)
             }
             if (c->state == CONN_READING && (rev & (POLLIN | POLLHUP)) != 0)
                 read_conn(c, now_ms);
+            else if (c->state == CONN_PENDING_WORK && (rev & (POLLIN | POLLHUP)) != 0)
+                read_idle_eof(c);
             else if (c->state == CONN_WRITING && (rev & (POLLOUT | POLLHUP)) != 0)
-                flush_conn(c);
+                flush_conn(c, now_ms);
             else if (c->state == CONN_SSE) {
                 if ((rev & (POLLIN | POLLHUP)) != 0)
-                    read_sse_eof(c);
+                    read_idle_eof(c);
                 if (c->state == CONN_SSE && (rev & POLLOUT) != 0)
-                    flush_conn(c);
+                    flush_conn(c, now_ms);
             }
         }
 
         for (size_t i = 0; i < MAX_CONNS; ++i) {
-            if (conns[i].state != CONN_UNUSED && conns[i].state != CONN_SSE &&
+            if (conns[i].state != CONN_UNUSED &&
                 conns[i].deadline_ms > 0 && now_ms >= conns[i].deadline_ms)
                 close_conn(&conns[i]);
         }
 
-        poll_events_tail(false);
+        poll_events_tail(false, now_ms);
         if (now_ms - last_hb >= HEARTBEAT_MS) {
-            send_heartbeat();
+            send_heartbeat(now_ms);
             last_hb = now_ms;
         }
     }
+
+    if (pthread_mutex_lock(&work_mtx) == EOK) {
+        worker_stop = true;
+        (void)pthread_cond_broadcast(&work_cv);
+        (void)pthread_mutex_unlock(&work_mtx);
+    }
+    (void)pthread_join(worker, NULL);
 
     for (size_t i = 0; i < MAX_CONNS; ++i)
         if (conns[i].state != CONN_UNUSED)
             close_conn(&conns[i]);
     if (tail_fd != -1)
         (void)close(tail_fd);
+    (void)close(wake_pipe[0]);
+    (void)close(wake_pipe[1]);
     (void)close(listen_fd);
     return EXIT_SUCCESS;
 }

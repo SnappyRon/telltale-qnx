@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/obd.schema.json",
+  "title": "SSE obd event",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["device", "pid", "status"],
+  "properties": {
+    "device": { "type": "string" },
+    "pid": { "type": "string" },
+    "status": { "type": "string", "enum": ["known", "flagged", "blocked"] }
+  }
+}
