@@ -60,6 +60,8 @@ has_fix() { state 2>/dev/null | grep -q 'fix=1'; }
 dormant() { state 2>/dev/null | grep -q 'sos_released=0'; }
 wait_for 60 has_fix
 wait_for 650 dormant
+run_start=$(date +%s)
+ledger_start=$(as 200 cat "$L" | wc -l | tr -d ' ')
 
 echo "===== A1 per-uid precision ====="
 echo "$(state | head -1)"
@@ -187,24 +189,65 @@ cat "$work/verify-tampered"
 [ "$code" -eq 1 ] && grep -q '"ok":false.*"bad_entry":0' "$work/verify-tampered" || fail "tamper detection"
 echo "PASS A6"
 
+echo "===== A6 ledger growth policy: one signed receipt lease per flow ====="
+# A receipt is written and fsynced before the first disclosure it covers, then
+# covers the same client at the same precision for up to 30 s (see locd.c).
+receipts() { as 200 cat "$L" | grep -c "^[0-9]*|[0-9]*|$1|$2|" || :; }
+before=$(wc -l <"$E")
+ins_before=$(receipts insurer speed)
+for i in 1 2 3 4 5; do
+    once 230 insurer >/dev/null || fail "insurer read $i"
+done
+ins_new=$(( $(receipts insurer speed) - ins_before ))
+seqs=$(events_since disclosure "$before" | grep '"client":"insurer"' |
+    sed 's/.*"seq":\([0-9]*\).*/\1/' | sort -un | tr '\n' ' ')
+echo "5 insurer reads in a row added $ins_new receipt(s); their disclosure events cite receipt seq: $seqs"
+[ "$ins_new" -le 1 ] || fail "repeated reads must share one receipt lease"
+city_before=$(receipts cloud city)
+mode discreet
+expect '^uid=220 city -33\.9,151\.2$' once 220 cloud
+expect '^uid=220 city -33\.9,151\.2$' once 220 cloud
+city_new=$(( $(receipts cloud city) - city_before ))
+mode unfollow
+echo "A precision change (unfollow -> discreet) wrote $city_new fresh cloud city receipt(s) before disclosure:"
+as 200 cat "$L" | grep '|cloud|city|' | tail -1 | cut -d'|' -f1-5
+# Exactly one is expected; two only if the 30 s lease expired between the reads.
+[ "$city_new" -ge 1 ] && [ "$city_new" -le 2 ] || fail "precision change must start a new receipt"
+as 200 cat "$L" >"$work/growth"
+expect '^\{"ok":true,"entries":[1-9][0-9]*,"bad_entry":null\}$' "$CTL" verify "$work/growth"
+ledger_now=$(wc -l <"$work/growth" | tr -d ' ')
+echo "Ledger grew by $((ledger_now - ledger_start)) receipts during this $(( $(date +%s) - run_start )) s run."
+echo "PASS A6 growth policy"
+
 echo "===== A7 target identities and scheduling (build captured separately) ====="
 grep "locd: ready pid=$current mode=unfollow dispatch_base=25 FIFO" "$D/super.log" ||
     fail "guardian dispatch base priority"
-pidin -F '%a %n %W %p' >"$work/priorities"
-awk '$2 ~ /^\/?data\/telltale\/(tt_super|locd|gnss_sim|crashd|tt_client)$/ {
+# The dispatch thread keeps QNX message-driven priority inheritance: it serves
+# each request at the sender's priority. Prove it with a FIFO 15 reader (no
+# other Telltale process uses 15); retry because other clients send every second.
+inherited() {
+    on -p 15f "$CTL" as 210 "$CLIENT" nav --once >/dev/null || return 1
+    pidin -p "$current" -F '%b %p' >"$work/dispatch" || return 1
+    awk '$1 == 1 && $2 == "15f" {found = 1} END {exit !found}' "$work/dispatch"
+}
+wait_for 30 inherited
+echo "locd dispatch thread ran at 15f right after a FIFO 15 nav read (priority inheritance)."
+pidin -F '%a %b %n %W %p' >"$work/priorities"
+awk '$3 ~ /^\/?data\/telltale\/(tt_super|locd|gnss_sim|crashd|tt_client)$/ {
     print
-    if ($2 ~ /\/tt_super$/ && $3 == 0 && $4 == "30f") super = 1
-    if ($2 ~ /\/locd$/ && $3 == 0 && $4 == "40f") pulse = 1
-    if ($2 ~ /\/gnss_sim$/ && $3 == 250 && $4 == "20f") gnss = 1
-    if ($2 ~ /\/crashd$/ && $3 == 260 && $4 == "40f") crash = 1
-    if ($2 ~ /\/tt_client$/) {
-        if ($3 == 210 && $4 ~ /^10[or]$/) nav = 1
-        if ($3 == 220 && $4 ~ /^10[or]$/) cloud = 1
-        if ($3 == 230 && $4 ~ /^10[or]$/) insurer = 1
-        if ($3 == 240 && $4 == "35f") sos = 1
+    if ($3 ~ /\/tt_super$/ && $4 == 0 && $5 == "30f") super = 1
+    if ($3 ~ /\/locd$/ && $2 == 1 && $4 == 0 && $5 ~ /^[0-9]+f$/) dispatch = 1
+    if ($3 ~ /\/locd$/ && $2 == 2 && $4 == 0 && $5 == "40f") pulse = 1
+    if ($3 ~ /\/gnss_sim$/ && $4 == 250 && $5 == "20f") gnss = 1
+    if ($3 ~ /\/crashd$/ && $4 == 260 && $5 == "40f") crash = 1
+    if ($3 ~ /\/tt_client$/) {
+        if ($4 == 210 && $5 ~ /^10[or]$/) nav = 1
+        if ($4 == 220 && $5 ~ /^10[or]$/) cloud = 1
+        if ($4 == 230 && $5 ~ /^10[or]$/) insurer = 1
+        if ($4 == 240 && $5 == "35f") sos = 1
     }
 }
-END { if (!super || !pulse || !gnss || !crash || !nav || !cloud || !insurer || !sos) exit 1 }
+END { if (!super || !dispatch || !pulse || !gnss || !crash || !nav || !cloud || !insurer || !sos) exit 1 }
 ' "$work/priorities" || fail "runtime UID or scheduling table"
 ls -l "$D/key" "$D/state" "$D/ledger.log"
 echo "M1 target checks complete."
