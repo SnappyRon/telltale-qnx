@@ -76,7 +76,7 @@
   - F2 result: crash pulse → SOS release went from ~600–900 µs to **30–49 µs** warm (emulated, A/B only). Record both numbers, labelled, in `M2_RESULTS.md`.
 - Fix in Part E (owner: `tt-core-impl-agy`):
   - **A-m1:** `exec_child()` redirects stderr before the `procmgr_ability`/`tt_set_identity` error logs, so those errors are lost (`tt_super.c:110-131`). Log first, or redirect after.
-  - **A-m2:** `tt_ledger_open()` leaks `ledger->fd` on `ledger.count` errors, and `ttctl verify` ignores `ledger.count` (`ledger.c:114-126`, `ttctl.c:64-82`).
+  - **A-m2 (moved to T-CORE-3, owner `tt-core-backup-impl-agy`):** `tt_ledger_open()` leaks `ledger->fd` on `ledger.count` errors, and `ttctl verify` ignores `ledger.count` (`ledger.c:114-126`, `ttctl.c:64-82`).
 - **Part B:** an early (preliminary) security review by `tt-core-httpd-rev-agy` will land as `telltale/reviews/T-CORE-2-B-r0-prelim.md`. Fix its findings before the formal Part B handoff.
 - **G0-04 (Principal Auditor, MAJOR; G1 entry condition)**, owner `tt-core-impl-agy`, in Part B before the formal handoff:
   - `POST /api/control` requires `Content-Type: application/json`, the header `X-Telltale-Driver: 1`, and a same-origin `Origin`/`Host` check; anything else gets 403 and a log line.
