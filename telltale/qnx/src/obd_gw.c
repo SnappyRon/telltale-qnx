@@ -27,6 +27,7 @@ struct obd_ocb;
 #define IOFUNC_OCB_T struct obd_ocb
 #include <sys/iofunc.h>
 #include <sys/dispatch.h>
+#include "ipc.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -333,6 +334,35 @@ static int handle_driver_command(const char *cmd)
     return EINVAL;
 }
 
+static int receive_obd_ctl(message_context_t *ctp, int code, unsigned flags, void *handle)
+{
+    (void)code;
+    (void)flags;
+    (void)handle;
+
+    uid_t uid = (uid_t)-1;
+    int status = tt_client_uid_ext(ctp->info.scoid, &uid);
+    if (status == EOK && !tt_driver(uid)) {
+        log_unknown_refusal(uid);
+        status = EACCES;
+    }
+    if (status == EOK) {
+        if (ctp->info.srcmsglen != sizeof(struct tt_obd_ctl) ||
+            ctp->info.msglen != sizeof(struct tt_obd_ctl)) {
+            status = EINVAL;
+        } else {
+            struct tt_obd_ctl ctl;
+            memcpy(&ctl, ctp->msg, sizeof ctl);
+            if (ctl.type != TT_MSG_OBD_CTL || (ctl.blocked != 0 && ctl.blocked != 1))
+                status = EINVAL;
+            else
+                status = handle_driver_command(ctl.blocked ? "block 271" : "unblock 271");
+        }
+    }
+    tt_reply(ctp->rcvid, status);
+    return 0;
+}
+
 static int write_obd(resmgr_context_t *ctp, io_write_t *msg, struct obd_ocb *ocb)
 {
     uid_t uid = (uid_t)-1;
@@ -425,6 +455,14 @@ int main(void)
     if (resmgr_attach(dispatch, &res, TT_OBD_DEV, _FTYPE_ANY, 0,
                       &connect, &io, &obd_attr) == -1) {
         perror("obd_gw: resmgr_attach " TT_OBD_DEV);
+        return EXIT_FAILURE;
+    }
+
+    message_attr_t msg_attr = {.nparts_max = 1, .msg_max_size = 2048};
+    if (message_attach(dispatch, &msg_attr, TT_MSG_OBD_CTL, TT_MSG_OBD_CTL,
+                       receive_obd_ctl, NULL) == -1 ||
+        name_attach(dispatch, TT_OBD_NAME, 0) == NULL) {
+        perror("obd_gw: attach control channel " TT_OBD_NAME);
         return EXIT_FAILURE;
     }
 
