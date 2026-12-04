@@ -137,3 +137,7 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - T-CORE-3 APPROVED (`ccb9f37`).
   - C+D r2: CD-r1 fixes verified; new F6 MAJOR (`tt_httpd` parses `key=value` but the devices emit JSON) routed to the primary.
   - M2 (`tt/core` + `tt/httpd`) merges to main only after the Part B fixes, Part E and the **G1 auditor gate**.
+- **Dec 5, ~06:30 AEDT. UI/UX Design & Dashboard Engineering Department created** (the Operator asked for it). Charter: `docs/ops/DESIGN.md`.
+  - Designer: `tt-uiux-design-claude` (Claude Opus subagent).
+  - Reviewer: `tt-uiux-rev-agy` (Agy Gemini, account 1; the existing `tt-core-rev-agy` session repurposed when the account-1 quota returns ~07:30). Kilo can't review visuals: it rejects images.
+  - Figma: waiting for the Operator to connect it (`/mcp` → claude.ai Figma); until then, an HTML prototype is rendered to PNG.
