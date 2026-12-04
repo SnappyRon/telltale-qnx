@@ -33,3 +33,10 @@
 3. C4: the `/dev/obd` direct write from `tt_httpd`, with errors propagated.
 4. C8/B-5: no blocking of the event loop beyond 100 ms on control actions.
 5. A contract schema skeleton (`telltale/contract/*.schema.json` for `/api/state`, every SSE event and the control requests), with a test that validates the mock against it.
+
+## D6 (Dec 5, from design round 2): pending loosening in the API (ACCEPTED, additive)
+- `GET /api/state` gains the optional `"pending": {"mode":"sharing|discreet","since_ts_ms":…,"seq":…}`, present only while a loosening is held in `locd` (C1).
+- New SSE event `mode_request`: `{mode, status: "held|committed|expired|cancelled", seq, ts_ms}`.
+- New control action `cancel_request`.
+- The confirmation itself happens only on the QNX console (uid 205), never through HTTP.
+- Owner: Core (with C1). The Web department adds it to the contract schemas.
