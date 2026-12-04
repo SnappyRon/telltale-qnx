@@ -33,6 +33,11 @@ events_since() {
     first=$2
     awk -v start="$first" -v type="$type" 'NR > start && index($0, "\"type\":\"" type "\"")' "$E"
 }
+super_since() {
+    first=$1
+    awk -v start="$first" 'NR > start' "$D/super.log"
+}
+obd_gw_pid() { pidin -F '%a %n' | awk '$2 ~ /^\/?data\/telltale\/obd_gw$/ {print $1}'; }
 
 echo "Telltale M2 Part C/D on-target acceptance (/dev/obd + /dev/ble)"
 uname -a
@@ -91,6 +96,7 @@ echo "PASS 2: scanner known, dongle flagged, spoofed role & non-driver control r
 
 echo "===== 3. Part C: Driver blocks uid 271 -> reads refused EACCES & logged -> unblock reverses ====="
 ev_before=$(wc -l <"$E")
+log_before=$(wc -l <"$D/super.log")
 as 200 sh -c "printf 'block 271\n' > $OBD"
 as 200 cat "$OBD" >"$work/obd-blocked.json"
 cat "$work/obd-blocked.json"
@@ -115,11 +121,29 @@ as 270 "$OBD_SIM" scanner --once vin >"$work/scanner-ok"
 cat "$work/scanner-ok"
 grep -q 'uid=270 vin TELLTALE-SYNTH-001' "$work/scanner-ok" || fail "scanner failed while dongle blocked"
 
-# Verify blocked events in events.jsonl and refusal log in super.log.
+# Verify blocked events in events.jsonl and refusal log in super.log (since test start).
 events_since obd "$ev_before" | grep -q '"device":"unknown-dongle","pid":"gps","status":"blocked"' ||
     fail "missing blocked obd event in events.jsonl"
-grep -q 'obd_gw: refused gps read from unknown-dongle (uid=271, blocked)' "$D/super.log" ||
+super_since "$log_before" | grep -q 'obd_gw: refused gps read from unknown-dongle (uid=271, blocked)' ||
     fail "missing blocked read log line in super.log"
+
+# Verify fail-closed persistence across obd_gw restart (CD-r1 F2) and telltale_obd IPC channel (F1).
+[ -e /dev/name/local/telltale_obd ] || fail "missing /dev/name/local/telltale_obd"
+old_gw=$(obd_gw_pid)
+[ -n "$old_gw" ] || fail "obd_gw PID unavailable"
+slay -f -s KILL -m pid "$old_gw" >/dev/null 2>&1 || :
+gw_restarted() {
+    new_gw=$(obd_gw_pid)
+    [ -n "$new_gw" ] && [ "$new_gw" != "$old_gw" ] &&
+        as 200 cat "$OBD" >"$work/obd-after-restart.json" 2>/dev/null
+}
+wait_for 60 gw_restarted
+grep -q '"device":"unknown-dongle","uid":271.*"status":"blocked"' "$work/obd-after-restart.json" ||
+    fail "obd_gw did not restore block fail-closed after restart"
+code=0
+as 271 "$OBD_SIM" dongle --once gps >"$work/dongle-after-restart" 2>&1 || code=$?
+[ "$code" -eq 3 ] || fail "expected exit 3 (EACCES) after obd_gw restart, got $code"
+echo "obd_gw restart ($old_gw -> $new_gw) restored block fail-closed; telltale_obd attached"
 
 # Non-driver UID cannot unblock 271.
 for uid in 220 271 300; do
