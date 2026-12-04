@@ -12,7 +12,7 @@ cd "$QNX_TARGET_DIR"
 
 [[ -f output/ifs.bin && -f output/disk-qemu.vmdk ]] || { echo "No image yet. Run tools/qemu/build-image.sh"; exit 1; }
 
-if pid=$(pgrep -f "qemu-system-aarch64 .*-kernel output/ifs.bin" | head -1) && [[ -n "$pid" ]]; then
+if pid=$(pgrep -f "hostfwd=tcp:127.0.0.1:${QNX_SSH_PORT}-:22" | head -1) && [[ -n "$pid" ]]; then
   echo "QNX is already running (QEMU pid $pid). Nothing to do."
   echo "  Log in:       tools/qemu/ssh.sh"
   echo "  Deploy code:  tools/qemu/deploy-core.sh"
@@ -25,8 +25,8 @@ exec qemu-system-aarch64 \
   -machine virt -cpu cortex-a57 -smp 2 -accel tcg -m 1G \
   -drive file=output/disk-qemu.vmdk,if=none,id=drv0 \
   -device virtio-blk-device,drive=drv0 \
-  -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${QNX_SSH_PORT}-:22,hostfwd=tcp:127.0.0.1:${QNX_TELEMETRY_PORT}-:${QNX_TELEMETRY_PORT}" \
-  -device virtio-net-device,netdev=net0,mac=52:54:00:b4:ae:64 \
+  -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${QNX_SSH_PORT}-:22,hostfwd=tcp:127.0.0.1:${QNX_TELEMETRY_PORT}-:${QNX_GUEST_HTTP_PORT}" \
+  -device virtio-net-device,netdev=net0,mac=${QNX_GUEST_MAC} \
   -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-device,rng=rng0 \
   -kernel output/ifs.bin \
   -nographic -serial mon:stdio
