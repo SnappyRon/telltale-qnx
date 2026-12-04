@@ -45,6 +45,14 @@ export interface BleSightingState {
   status: string;
 }
 
+export interface ProofSummary {
+  since_seq: number;
+  since_ts_ms: number;
+  refused: number;
+  cloud_disclosures: number;
+  verified: boolean;
+}
+
 export interface TelltaleState {
   source?: TelemetrySource;
   mode: PrivacyMode;
@@ -55,13 +63,14 @@ export interface TelltaleState {
   guardian: GuardianHealth;
   obd: ObdDeviceState[];
   ble: BleSightingState[];
+  proof?: ProofSummary;
 }
 
 export interface LedgerEntry {
   seq: number;
   ts_ms: number;
-  client: ClientId;
-  precision: PrecisionLevel;
+  client: ClientId | (string & {});
+  precision: PrecisionLevel | 'mode' | 'refused' | (string & {});
   data: string;
   mac: string;
 }
@@ -127,7 +136,8 @@ export interface ModeEvent {
 }
 
 export interface CrashEvent {
-  latency_us: number;
+  latency_us?: number;
+  e2e_latency_us?: number;
   ts_ms: number;
 }
 

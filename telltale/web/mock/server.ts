@@ -64,8 +64,8 @@ const MIME_TYPES: Record<string, string> = {
 function computeEntryMac(
   seq: number,
   tsMs: number,
-  client: ClientId,
-  precision: PrecisionLevel,
+  client: string,
+  precision: string,
   data: string,
   prevHex: string,
 ): string {

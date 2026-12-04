@@ -7,10 +7,8 @@ import {
   verifyLedger,
 } from './api';
 import { DetectionsPanel } from './components/DetectionsPanel';
-import {
-  type CloudAppObservation,
-  OwnerPhoneMock,
-} from './components/OwnerPhoneMock';
+import { OwnerPhoneMock, type CloudAppObservation } from './components/OwnerPhoneMock';
+import { ProofCard } from './components/ProofCard';
 import { ReceiptsLedger } from './components/ReceiptsLedger';
 import {
   type CrashTelemetry,
@@ -69,6 +67,13 @@ function createInitialActivity(): Record<ClientId, FlowActivityState> {
       lastRefusalReason: null,
     },
   };
+}
+
+function toPrecisionLevel(p: string, fallback: PrecisionLevel): PrecisionLevel {
+  if (p === 'exact' || p === 'city' || p === 'speed' || p === 'none') {
+    return p;
+  }
+  return fallback;
 }
 
 function precisionForClientInMode(
@@ -147,7 +152,7 @@ export function App() {
         if (coords) {
           setCloudObs((prev) => ({
             lastDisclosedAtMs: prev.lastDisclosedAtMs ?? lastCloud.ts_ms,
-            lastPrecision: lastCloud.precision,
+            lastPrecision: toPrecisionLevel(lastCloud.precision, prev.lastPrecision),
             exactLat:
               lastCloud.precision === 'exact' ? coords.lat : prev.exactLat ?? coords.lat,
             exactLon:
@@ -209,7 +214,7 @@ export function App() {
           const coords = parseCoordsFromLedgerData(lastCloud.data);
           setCloudObs({
             lastDisclosedAtMs: lastCloud.ts_ms,
-            lastPrecision: lastCloud.precision,
+            lastPrecision: toPrecisionLevel(lastCloud.precision, 'exact'),
             exactLat: coords?.lat ?? st.position.lat,
             exactLon: coords?.lon ?? st.position.lon,
             cityLat:
@@ -350,7 +355,10 @@ export function App() {
 
         case 'crash': {
           const ev = payload as SSEEventMap['crash'];
-          setCrashInfo({ latencyUs: ev.latency_us, tsMs: ev.ts_ms });
+          setCrashInfo((prev) => ({
+            latencyUs: typeof ev.latency_us === 'number' ? ev.latency_us : prev.latencyUs,
+            tsMs: ev.ts_ms,
+          }));
           setState((prev) => {
             if (!prev) return prev;
             return {
@@ -531,6 +539,11 @@ export function App() {
     }
   }, []);
 
+  const handleInspectLedger = useCallback(() => {
+    const el = document.getElementById('receipts-ledger');
+    el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, []);
+
   const historySummary = useMemo(
     () => analyzeHistoryRecords(historyRecords),
     [historyRecords],
@@ -641,6 +654,14 @@ export function App() {
       <main class="cockpit-grid">
         <div class="col-left">
           <TelltaleControl mode={state.mode} onControl={handleControl} />
+          {state.mode === 'unfollow' && state.proof && (
+            <ProofCard
+              proof={state.proof}
+              verifyState={verifyState}
+              nowMs={nowMs}
+              onInspectLedger={handleInspectLedger}
+            />
+          )}
           <DetectionsPanel
             ble={state.ble}
             obd={state.obd}
