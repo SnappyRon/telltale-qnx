@@ -50,3 +50,11 @@
   - **On the design canvas** (Operator decision, Dec 5: **no Figma, canvas only**): https://claude.ai/artifact/LHepwCto9oHy3UxHLxaTvf (private until the Operator shares it).
   - One artboard per state; the Captain publishes the designer's files.
 - Reviews in `telltale/reviews/UIUX-r<n>.md`.
+
+## Decision log
+- **Dec 5, ~07:15. Two views (Operator approved).**
+  - **Driver view:** the real in-car product. Glanceable, no engineering detail.
+  - **QNX X-ray view:** for judges. Schematic, kernel uids, priorities, receipts, demo controls.
+  - A toggle between them on the same moment, for the video cut "what the driver sees → what QNX is doing".
+- **Dec 5. C1 applies to the UI:** loosening privacy is a *pending* request confirmed on the in-car QNX console (uid 205), not a browser hold.
+- **Round 2** was sent to `tt-uiux-design-claude`: 5 Driver states, 5 X-ray states, a laptop check, and the design system v0.2.
