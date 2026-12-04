@@ -84,3 +84,13 @@
   - Document why `INADDR_ANY` is needed (QEMU port forward).
   - The Web department adds the header in the dashboard client.
   - See `docs/audits/G0-actions.md`.
+- **CD-r1 (`telltale/reviews/T-CORE-2-CD-r1.md` on `tt/review`, `1f85a22`): CHANGES REQUESTED.**
+  - **CD-MAJOR, owner `tt-core-impl-agy` (`tt_super.c`, Part B):** `set_obd_blocked()` sends to the name `telltale_obd`, which nothing attaches. The failure is swallowed and `/api/control obd_block` still returns ok.
+    - Fix: follow the HANDOFF interface. Write `block 271`/`unblock 271` to `/dev/obd` (`tt_super` is root, which is allowed).
+    - Propagate any failure as `{"ok":false,"error":...}`.
+    - Add a test that the dongle is really refused after `obd_block` through the API.
+  - **CD minors, owner `tt-core-backup-impl-agy`:**
+    1. `obd_gw` restart fails open. Persist the block state to the currently unused `TT_OBD_BLOCK_FILE` and reload it before `resmgr_attach` (fail-closed, like `locd`).
+    2. BLE/OBD in-memory history resets on restart: add an honesty note to `DEVICES.md`, or persist it.
+    3. Tests grep a stale `super.log`: fix them.
+  - **Part E (primary):** `deploy.sh` must include `tt_httpd`.
