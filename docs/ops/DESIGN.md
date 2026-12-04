@@ -7,7 +7,7 @@
 
 | Role | Agent | Platform | Why this choice |
 |---|---|---|---|
-| UI/UX Design Implementer | `tt-uiux-design-claude` | Claude Opus subagent (Captain-launched, fresh context) | Strongest available design and vision model. It can render and screenshot its own work and use Figma once the Operator connects it |
+| UI/UX Design Implementer | `tt-uiux-design-claude` | Claude Opus subagent (Captain-launched, fresh context) | Strongest available design and vision model. It can render and screenshot its own work |
 | Independent UI/UX Reviewer | `tt-uiux-rev-agy` | Agy, Gemini, **account 1** (existing session repurposed; no new login) | Must see images (the Kilo models reject image input). A different model family from the designer |
 | Frontend implementation | Web department (`tt-web-impl-agy`; backup: the designer) | Agy / Claude | Implements the approved design in `telltale/web/` |
 | Visual + technical verification | `tt-web-rev-kilo` (code, text-level checks) + Captain (looks at screenshots and the running app) | | |
@@ -47,5 +47,6 @@
   - the data-binding table (U1);
   - accessibility notes.
 - High-fidelity screens for the 8 storyboard states at 1920×1080, plus the 2 laptop sizes for 2 key states.
-  - **Figma**, once the Operator connects it; otherwise an HTML/CSS prototype in `telltale/design/prototype/` rendered to PNG in `telltale/design/screens/`.
+  - **On the design canvas** (Operator decision, Dec 5: **no Figma, canvas only**): https://claude.ai/artifact/LHepwCto9oHy3UxHLxaTvf (private until the Operator shares it).
+  - One artboard per state; the Captain publishes the designer's files.
 - Reviews in `telltale/reviews/UIUX-r<n>.md`.
