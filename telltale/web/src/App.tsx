@@ -96,6 +96,7 @@ export function App() {
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [verifyState, setVerifyState] = useState<LedgerVerifyResult | null>(null);
   const [historyRecords, setHistoryRecords] = useState<HistoryRecord[]>([]);
+  const [historySynthetic, setHistorySynthetic] = useState<boolean>(false);
   const [sseStatus, setSseStatus] = useState<ConnectionStatus>('connecting');
   const [apiError, setApiError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -177,6 +178,7 @@ export function App() {
       if (includeHistory) {
         const hist = await fetchHistory(168);
         setHistoryRecords(hist.records);
+        setHistorySynthetic(hist.synthetic === true);
       }
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Unable to reach /api/state');
@@ -199,6 +201,7 @@ export function App() {
         setLedger(led.entries);
         setVerifyState(ver);
         setHistoryRecords(hist.records);
+        setHistorySynthetic(hist.synthetic === true);
         setApiError(null);
 
         const lastCloud = [...led.entries].reverse().find((e) => e.client === 'cloud');
@@ -498,6 +501,7 @@ export function App() {
           setLedger(led.entries);
           setVerifyState(ver);
           setHistoryRecords(hist.records);
+          setHistorySynthetic(hist.synthetic === true);
           setCloudObs({
             lastDisclosedAtMs: Date.now(),
             lastPrecision: 'exact',
@@ -641,6 +645,7 @@ export function App() {
             ble={state.ble}
             obd={state.obd}
             historySummary={historySummary}
+            historySynthetic={historySynthetic}
             onControl={handleControl}
           />
         </div>

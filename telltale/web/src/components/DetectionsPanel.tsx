@@ -5,6 +5,7 @@ interface DetectionsPanelProps {
   ble: ReadonlyArray<BleSightingState>;
   obd: ReadonlyArray<ObdDeviceState>;
   historySummary: HistoryPatternSummary;
+  historySynthetic: boolean;
   onControl: (action: ControlAction) => Promise<void>;
 }
 
@@ -12,6 +13,7 @@ export function DetectionsPanel({
   ble,
   obd,
   historySummary,
+  historySynthetic,
   onControl,
 }: DetectionsPanelProps) {
   const unknownBle = ble.filter((b) => !b.known);
@@ -51,6 +53,13 @@ export function DetectionsPanel({
               {historySummary.flagged ? 'PATTERN NOTED' : 'ROUTINE'}
             </span>
           </div>
+          {historySynthetic && (
+            <div class="detection-synthetic-row">
+              <span class="synthetic-tag" data-testid="synthetic-week-label">
+                synthetic week (simulated)
+              </span>
+            </div>
+          )}
           {historySummary.flagged ? (
             <>
               <div class="detection-headline">

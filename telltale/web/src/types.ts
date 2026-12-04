@@ -85,6 +85,7 @@ export interface HistoryRecord {
 }
 
 export interface HistoryResponse {
+  synthetic?: boolean;
   records: HistoryRecord[];
 }
 

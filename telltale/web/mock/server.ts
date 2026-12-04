@@ -738,6 +738,7 @@ export function createMockServer(options?: {
       const allRecords = generateSyntheticHistory(Date.now(), discoveryRevealed);
       const cutoff = Date.now() - clampedHours * 3_600_000;
       sendJson(res, 200, {
+        synthetic: true,
         records: allRecords.filter((r) => r.ts_ms >= cutoff),
       });
       return;
