@@ -42,3 +42,4 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - It was replaced by `tt-core-impl-agy` (Antigravity, model Claude Opus 5.5).
   - Agy usage at the switch: Gemini group 90% weekly / 64% 5-hour remaining (shared); Claude group 100% / 100%.
 - **Dec 4: compliance checklist** added (`docs/compliance/`); reviewers must verify compliance (REVIEW_CHECKLIST §6).
+- **Dec 4, ~22:05.** Eligibility confirmed by the Operator (A1–A3, A5). Added `tt-compliance-research-kilo` (Kilo, GLM-5.3 Nvidia, pane w6:p3) to research AI-assisted-development policy → `docs/compliance/ai-assistance-research.md`. Qwen is not logged in (it shows the provider setup screen), so it **can't be a backup until the Operator logs it in**. Clarification email drafted for the Operator: `docs/compliance/clarification-email-draft.md`.

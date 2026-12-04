@@ -10,11 +10,11 @@ Legend: ✅ satisfied (with evidence) · 🟡 in progress · ⏳ due later · �
 
 | # | Requirement | Status | Evidence / action |
 |---|---|---|---|
-| A1 | Entrant is 18+ at time of entry | ❓ | Operator to confirm |
-| A2 | Not resident in a prohibited/OFAC-sanctioned country | ❓ | Operator to confirm country of residence |
-| A3 | Not an employee/agent/family of BlackBerry, QNX, Devpost or a judge | ❓ | Operator to confirm |
+| A1 | Entrant is 18+ at time of entry | ✅ | Operator confirmed (24), Dec 4 |
+| A2 | Not resident in a prohibited/OFAC-sanctioned country | ✅ | Operator resides in the Philippines (not in the rules' list or comprehensively sanctioned), confirmed Dec 4 |
+| A3 | Not an employee/agent/family of BlackBerry, QNX, Devpost or a judge | ✅ | Operator confirmed none, Dec 4 |
 | A4 | No financial or preferential support or commercial license from the sponsor (§4) | ✅ | Free non-commercial QNX Everywhere SDP license only |
-| A5 | One submission; registered on Devpost ("Join hackathon") | ❓ | Operator to confirm registration |
+| A5 | One submission; registered on Devpost ("Join hackathon") | ✅ | Operator confirmed registered, Dec 4 |
 
 ## B. Project requirements (§4)
 
@@ -63,5 +63,5 @@ Legend: ✅ satisfied (with evidence) · 🟡 in progress · ⏳ due later · �
 | # | Question | Why it matters | Captain's recommendation |
 |---|---|---|---|
 | ❓E1 | **AI-assisted development.** The rules don't mention AI coding tools. They allow "technical assistance" if the submission is "the Entrant's ideas and creativity" and the Entrant "owns all rights" (§4 IP). Prize verification checks "the role of the potential winner in the creation" (§8) | Ambiguity, and §11 says entrants "must submit a written request for clarification" | (1) The Operator sends a short written clarification request to Devpost support (draft provided). (2) Disclose AI assistance honestly in the README. (3) The Operator keeps directing the product decisions and must be able to explain the design. |
-| ❓E2 | Eligibility A1–A3, A5 | Disqualification risk | Operator confirms |
+| ✅E2 | Eligibility A1–A3, A5 | Resolved Dec 4 | Confirmed by the Operator |
 | ❓E3 | Naming real companies/products in the **text** description (e.g. citing the NYT story, OEM privacy modes, patents as prior art) | Trademark rule applies to the video explicitly; nominative citation in text is normally fine | Cite in the README/Devpost text as references only, with no logos; keep the video brand-free |
