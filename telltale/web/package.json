@@ -1,0 +1,26 @@
+{
+  "name": "telltale-web",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Telltale in-vehicle privacy dashboard and §4 mock server",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173",
+    "mock": "node mock/server.ts",
+    "typecheck": "tsc --noEmit",
+    "screenshots": "node scripts/capture-storyboard.ts",
+    "verify": "node scripts/verify-criteria.ts"
+  },
+  "dependencies": {
+    "preact": "^10.25.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "playwright-core": "^1.50.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
+  }
+}
