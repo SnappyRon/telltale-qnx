@@ -141,3 +141,7 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - Designer: `tt-uiux-design-claude` (Claude Opus subagent).
   - Reviewer: `tt-uiux-rev-agy` (Agy Gemini, account 1; the existing `tt-core-rev-agy` session repurposed when the account-1 quota returns ~07:30). Kilo can't review visuals: it rejects images.
   - Figma: waiting for the Operator to connect it (`/mcp` → claude.ai Figma); until then, an HTML prototype is rendered to PNG.
+- **Dec 5, ~06:45 AEDT. QNX-DEPUTY-CAPTAIN-PRINCIPAL-ARCHITECT added** (the Operator asked for it). Charter: `docs/ops/DEPUTY.md`.
+  - Agent: `tt-deputy-architect-claude` (Claude Opus subagent; Codex would add model diversity but is paused).
+  - Review chain for major work: Implementer → Reviewer → Auditor → **Deputy** → Captain.
+  - First engagement, D0: a system architecture baseline + an interface/contract audit + ADRs + a risk register + challenges to Captain decisions, before G1.

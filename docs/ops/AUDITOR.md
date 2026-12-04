@@ -4,7 +4,7 @@
 **Approved by the Operator:** Dec 5, 2026.
 
 ## Workflow
-`Implementer → Departmental Reviewer (APPROVE) → Principal Auditor (gate) → Captain → merge / final approval`
+`Implementer → Departmental Reviewer (APPROVE) → Principal Auditor (gate) → Deputy Captain & Principal Architect (system verdict; see DEPUTY.md) → Captain → merge / final approval`
 
 - Every gate verdict is **PASS**, **PASS WITH ACTIONS** or **FAIL**.
 - On FAIL, the work goes back to the owning department with numbered, actionable corrections. The Captain turns these into a task message, and the gate re-runs after the fixes.
