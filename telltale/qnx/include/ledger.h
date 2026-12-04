@@ -21,6 +21,11 @@ struct tt_proof {
     uint64_t since_seq;
     uint64_t refused;
     uint64_t cloud_disclosures;
+    /* C1 (additive): filled by tt_ledger_scan for locd's restart checks. */
+    int last_mode;            /* last signed driver|mode entry, or -1 if none */
+    bool request_open;        /* a driver|mode-request has no signed outcome */
+    uint64_t request_seq;
+    char request_target[16];
 };
 
 /* A nonnegative result is 0 for intact or 1 for a bad entry at chain->entries. */

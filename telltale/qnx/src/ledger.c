@@ -182,12 +182,47 @@ static void apply_proof_line(const char *line, size_t len, struct tt_proof *proo
         return;
     *p5 = '\0';
 
-    if (strcmp(client, "driver") == 0 && strcmp(precision, "mode") == 0 &&
-        strcmp(data, "unfollow") == 0) {
-        proof->has_unfollow = true;
-        proof->since_seq = (uint64_t)seq;
-        proof->refused = 0;
-        proof->cloud_disclosures = 0;
+    if (strcmp(client, "driver") == 0 && strcmp(precision, "mode") == 0) {
+        int signed_mode = -1;
+        for (int m = TT_UNFOLLOW; m < TT_MODE_COUNT; ++m)
+            if (strcmp(data, tt_mode_name[m]) == 0)
+                signed_mode = m;
+        if (signed_mode < 0)
+            return;
+        proof->last_mode = signed_mode;
+        proof->request_open = false; /* C1: a signed mode change settles any request */
+        if (signed_mode == TT_UNFOLLOW) {
+            proof->has_unfollow = true;
+            proof->since_seq = (uint64_t)seq;
+            proof->refused = 0;
+            proof->cloud_disclosures = 0;
+        } else {
+            /* C1/F03: a signed loosening ends the unfollow window. since_seq and
+             * the counters keep their final values; nothing after this line is
+             * counted as "since Unfollow" (locd does the same in memory). */
+            proof->has_unfollow = false;
+        }
+        return;
+    }
+    /* C1: pending loosening requests and their signed outcomes. */
+    if (strcmp(precision, "mode-request") == 0 && strcmp(client, "driver") == 0) {
+        size_t n = strlen(data);
+        if (n == 0 || n >= sizeof proof->request_target)
+            return;
+        proof->request_open = true;
+        proof->request_seq = (uint64_t)seq;
+        memcpy(proof->request_target, data, n + 1);
+        return;
+    }
+    if (strcmp(precision, "mode-confirm") == 0 || strcmp(precision, "mode-expired") == 0 ||
+        strcmp(precision, "mode-cancel") == 0) {
+        const char *colon = strrchr(data, ':');
+        if (colon == NULL || colon[1] == '\0')
+            return;
+        errno = 0;
+        unsigned long long req = strtoull(colon + 1, &end, 10);
+        if (errno == 0 && *end == '\0' && proof->request_open && req == proof->request_seq)
+            proof->request_open = false;
         return;
     }
     if (!proof->has_unfollow)
@@ -209,6 +244,7 @@ static void apply_proof_line(const char *line, size_t len, struct tt_proof *proo
 int tt_ledger_scan(const struct tt_ledger *ledger, struct tt_proof *proof)
 {
     memset(proof, 0, sizeof *proof);
+    proof->last_mode = -1;
     if (ledger->fd < 0 || ledger->chain.size <= 0)
         return 0;
 

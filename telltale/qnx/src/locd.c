@@ -19,6 +19,7 @@ struct location_ocb;
 #include <sys/procmgr.h>
 #include <sys/stat.h>
 #include <sys/syspage.h>
+#include <signal.h>
 #include <unistd.h>
 
 enum client { NAV, CLOUD, INSURER, SOS, UNKNOWN };
@@ -39,6 +40,7 @@ struct location_ocb {
  * sos_lock use PTHREAD_PRIO_INHERIT so the FIFO-40 crash thread wakes blocked
  * SOS readers immediately without priority inversion or lost wake-ups. */
 static iofunc_attr_t location_attr, control_attr, ledger_attr;
+static iofunc_attr_t confirm_attr; /* C1 */
 static struct tt_ledger ledger = {.fd = -1};
 static struct tt_proof proof;
 static enum tt_mode mode = TT_UNFOLLOW;
@@ -68,6 +70,48 @@ struct refusal_window {
     uint64_t pending;
 };
 static struct refusal_window refusal_windows[UNKNOWN + 1];
+
+/* C1: a loosening of privacy (to sharing, or unfollow -> discreet) is never
+ * applied on request. locd signs a driver|mode-request receipt and holds it
+ * here until kernel-verified uid 205 (the in-car console) confirms it on
+ * /dev/location-confirm. A one-shot CLOCK_MONOTONIC timer delivers a pulse to
+ * this dispatch channel after TT_PENDING_MS, so expiry needs no polling. The
+ * hold lives in memory only: if locd dies, the restarted guardian signs the
+ * request as expired and stays at the last signed mode (fail closed). */
+struct pending_request {
+    bool active;
+    bool refusal_signed;  /* at most one signed confirm refusal per request */
+    enum tt_mode target;
+    uint64_t seq;         /* seq of the driver|mode-request receipt */
+    int64_t since_ts_ms;  /* CLOCK_REALTIME, for the API */
+    int64_t expires_ms;   /* CLOCK_MONOTONIC */
+};
+static struct pending_request pending;
+static timer_t pending_timer;
+static uint64_t confirm_refused;
+
+/* C1/F03: the counts of an open refusal window are mirrored to the runtime
+ * directory, so a SIGKILLed guardian signs them on restart instead of losing
+ * them from the "since Unfollow" proof. */
+struct saved_refusals {
+    uint64_t pending[UNKNOWN + 1];
+};
+
+static void save_refusal_windows(void)
+{
+    struct saved_refusals saved = {0};
+    bool any = false;
+    for (size_t c = 0; c <= UNKNOWN; ++c) {
+        saved.pending[c] = refusal_windows[c].active ? refusal_windows[c].pending : 0;
+        any = any || saved.pending[c] != 0;
+    }
+    if (!any) {
+        if (tt_unlink(TT_REFUSAL_FILE) == -1)
+            perror("clear saved refusal windows");
+    } else if (tt_store(TT_REFUSAL_FILE, &saved, sizeof saved, false) == -1) {
+        perror("save refusal windows");
+    }
+}
 
 /* Receipt policy (bounds ledger growth). A receipt is a signed lease: it is
  * appended and fsynced BEFORE the first disclosure it covers, and it covers
@@ -121,6 +165,7 @@ static void flush_refusal_window(enum client client, int64_t now_rt)
     }
     w->active = false;
     w->pending = 0;
+    save_refusal_windows(); /* C1 */
 }
 
 static void flush_refusals(bool force)
@@ -160,6 +205,7 @@ static void record_refusal_ledger(enum client client, int64_t now_rt)
         }
     } else {
         ++w->pending;
+        save_refusal_windows(); /* C1 */
     }
 }
 
@@ -223,7 +269,12 @@ static int record_mode_receipt(enum tt_mode next)
         proof.since_seq = seq;
         proof.refused = 0;
         proof.cloud_disclosures = 0;
+    } else {
+        /* C1/F03: a signed loosening closes the unfollow window, exactly as
+         * tt_ledger_scan() replays it after a restart. */
+        proof.has_unfollow = false;
     }
+    proof.last_mode = (int)next;
     return 0;
 }
 
@@ -236,9 +287,32 @@ static int change_mode(enum tt_mode next)
 
     flush_refusals(true);
 
-    /* Tighten in memory before touching storage. Loosening always needs a saved
-     * policy and signed mode receipt first. */
     enum tt_mode previous = mode;
+    if (next > previous) {
+        /* C1: only confirm_pending() reaches this, after uid 205 confirmed. The
+         * signed receipt is durable BEFORE the policy file changes, so storage
+         * can never hold a loosening the ledger does not show. If the store
+         * then fails, the restart check sees file < ledger and re-signs the
+         * stricter mode. */
+        if (!ledger.writable)
+            return EIO;
+        if (record_mode_receipt(next) == -1) {
+            int err = errno;
+            perror("record location mode receipt");
+            return err != 0 ? err : EIO;
+        }
+        if (tt_store(TT_MODE_FILE, text, (size_t)len, true) == -1) {
+            int err = errno;
+            perror("persist location mode");
+            return err;
+        }
+        mode = next;
+        leases[CLOUD].active = false;
+        tt_event(events_fd, "{\"type\":\"mode\",\"mode\":\"%s\"}", tt_mode_name[mode]);
+        return EOK;
+    }
+
+    /* Tighten in memory before touching storage. */
     if (next < previous)
         mode = next;
     int result = tt_store(TT_MODE_FILE, text, (size_t)len, true);
@@ -255,12 +329,8 @@ static int change_mode(enum tt_mode next)
         return err;
     }
 
-    if (record_mode_receipt(next) == -1) {
-        int err = errno;
-        perror("record location mode receipt");
-        if (next > previous)
-            return err;
-    }
+    if (record_mode_receipt(next) == -1)
+        perror("record location mode receipt"); /* tightening still applies */
 
     mode = next;
     /* Only unfollow permanently revokes open cloud handles; sharing -> discreet
@@ -271,6 +341,204 @@ static int change_mode(enum tt_mode next)
         leases[CLOUD].active = false;
     tt_event(events_fd, "{\"type\":\"mode\",\"mode\":\"%s\"}", tt_mode_name[mode]);
     return EOK;
+}
+
+/* ---- C1: pending loosening, in-car confirm, cancel, expiry ---- */
+
+static void emit_mode_request(const char *status, enum tt_mode target, uint64_t seq, int64_t ts)
+{
+    tt_event(events_fd, "{\"type\":\"mode_request\",\"mode\":\"%s\",\"status\":\"%s\""
+             ",\"seq\":%" PRIu64 ",\"ts_ms\":%" PRId64 "}",
+             tt_mode_name[target], status, seq, ts);
+}
+
+static int sign_request_outcome(const char *actor, const char *kind, const char *target,
+                                uint64_t seq, int64_t now)
+{
+    char data[48];
+    int n = snprintf(data, sizeof data, "%s:%" PRIu64, target, seq);
+    if (n < 0 || (size_t)n >= sizeof data) {
+        errno = EOVERFLOW;
+        return -1;
+    }
+    if (tt_receipt(&ledger, now, actor, kind, data) == -1)
+        return -1;
+    ledger_attr.nbytes = ledger.chain.size;
+    return 0;
+}
+
+static void arm_pending_timer(int64_t ms)
+{
+    struct itimerspec spec = {0};
+    if (ms > 0) {
+        spec.it_value.tv_sec = (time_t)(ms / 1000);
+        spec.it_value.tv_nsec = (long)(ms % 1000) * 1000000L;
+    }
+    if (timer_settime(pending_timer, 0, &spec, NULL) == -1)
+        perror("arm pending-request timer");
+}
+
+/* Ends the held request with a signed outcome and its D6 event. Expiry and
+ * cancellation keep the stricter mode, so they end the hold even if the
+ * receipt cannot be written (fail closed); the failure is logged. */
+static void end_pending(const char *status, const char *actor, const char *kind)
+{
+    if (!pending.active)
+        return;
+    int64_t now = tt_ms(CLOCK_REALTIME);
+    if (now < 0 || sign_request_outcome(actor, kind, tt_mode_name[pending.target],
+                                        pending.seq, now) == -1)
+        perror("sign pending-request outcome");
+    arm_pending_timer(0);
+    pending.active = false;
+    fprintf(stderr, "locd: mode request seq=%" PRIu64 " to %s %s\n",
+            pending.seq, tt_mode_name[pending.target], status);
+    emit_mode_request(status, pending.target, pending.seq, now < 0 ? 0 : now);
+}
+
+static int request_loosening(enum tt_mode target)
+{
+    if (pending.active) {
+        if (pending.target == target)
+            return EOK; /* the same request is already held; keep its seq */
+        end_pending("cancelled", "driver", "mode-cancel"); /* superseded */
+    }
+    int64_t now = tt_ms(CLOCK_REALTIME);
+    int64_t mono = tt_ms(CLOCK_MONOTONIC);
+    if (now < 0 || mono < 0)
+        return EIO;
+    flush_refusals(true);
+    uint64_t seq = ledger.chain.entries;
+    if (tt_receipt(&ledger, now, "driver", "mode-request", tt_mode_name[target]) == -1) {
+        int err = errno;
+        perror("record mode request receipt");
+        return err != 0 ? err : EIO;
+    }
+    ledger_attr.nbytes = ledger.chain.size;
+    pending = (struct pending_request){
+        .active = true, .target = target, .seq = seq,
+        .since_ts_ms = now, .expires_ms = mono + TT_PENDING_MS
+    };
+    arm_pending_timer(TT_PENDING_MS);
+    fprintf(stderr, "locd: holding mode request seq=%" PRIu64 " to %s for in-car confirm\n",
+            seq, tt_mode_name[target]);
+    emit_mode_request("held", target, seq, now);
+    return EOK;
+}
+
+/* Every mode write from the driver UI lands here. Tightening stays immediate. */
+static int mode_command(enum tt_mode next)
+{
+    if (next > mode)
+        return request_loosening(next);
+    /* Any write that is not a loosening (including a tightening) ends a hold. */
+    end_pending("cancelled", "driver", "mode-cancel");
+    return change_mode(next);
+}
+
+static bool pending_expired_now(void)
+{
+    int64_t mono = tt_ms(CLOCK_MONOTONIC);
+    return pending.active && (mono < 0 || mono >= pending.expires_ms);
+}
+
+static int on_pending_timer(message_context_t *ctp, int code, unsigned flags, void *handle)
+{
+    (void)ctp;
+    (void)code;
+    (void)flags;
+    (void)handle;
+    if (!pending.active)
+        return 0; /* stale pulse after a confirm or cancel */
+    if (pending_expired_now()) {
+        end_pending("expired", "guardian", "mode-expired");
+    } else {
+        int64_t mono = tt_ms(CLOCK_MONOTONIC);
+        arm_pending_timer(pending.expires_ms - mono);
+    }
+    return 0;
+}
+
+static int confirm_pending(uint64_t seq)
+{
+    if (pending.active && pending_expired_now())
+        end_pending("expired", "guardian", "mode-expired");
+    if (!pending.active)
+        return ENOENT;
+    if (seq != pending.seq)
+        return ESTALE; /* the console must name the request it was shown */
+    int64_t now = tt_ms(CLOCK_REALTIME);
+    if (now < 0)
+        return EIO;
+    if (sign_request_outcome("in-car", "mode-confirm", tt_mode_name[pending.target],
+                             pending.seq, now) == -1) {
+        int err = errno;
+        perror("sign in-car confirm");
+        return err != 0 ? err : EIO;
+    }
+    struct pending_request held = pending;
+    pending.active = false;
+    arm_pending_timer(0);
+    int status = change_mode(held.target);
+    if (status != EOK) {
+        /* Storage failed after the confirm receipt: the mode did not change. */
+        pending = held;
+        end_pending("cancelled", "guardian", "mode-cancel");
+        return status;
+    }
+    fprintf(stderr, "locd: mode request seq=%" PRIu64 " to %s committed by uid %d\n",
+            held.seq, tt_mode_name[held.target], TT_HMI);
+    emit_mode_request("committed", held.target, held.seq, now);
+    return EOK;
+}
+
+static void log_confirm_refusal(uid_t uid)
+{
+    ++confirm_refused;
+    int64_t now = tt_ms(CLOCK_REALTIME);
+    fprintf(stderr, "locd: refused in-car confirm from uid=%u (only uid %d)\n",
+            (unsigned)uid, TT_HMI);
+    if (now < 0)
+        return;
+    /* Bounded: one signed refusal per held request; every attempt is an event. */
+    if (pending.active && !pending.refusal_signed && ledger.writable) {
+        char actor[24];
+        int n = snprintf(actor, sizeof actor, "uid-%u", (unsigned)uid);
+        if (n > 0 && (size_t)n < sizeof actor &&
+            sign_request_outcome(actor, "confirm-refused", tt_mode_name[pending.target],
+                                 pending.seq, now) == 0)
+            pending.refusal_signed = true;
+        else
+            perror("sign confirm refusal");
+    }
+    tt_event(events_fd, "{\"type\":\"refusal\",\"client\":\"uid-%u\",\"reason\":\"not-in-car\""
+             ",\"ts_ms\":%" PRId64 "}", (unsigned)uid, now);
+}
+
+/* C2/F03: reset_demo reaches the guardian as a control write from tt_super
+ * instead of tt_super writing the mode file. locd clears the demo counters,
+ * signs a demo-reset receipt, and then treats "back to sharing" like any other
+ * loosening: held until the in-car confirm. A reset can never loosen privacy
+ * from the network. */
+static int reset_demo(void)
+{
+    int64_t now = tt_ms(CLOCK_REALTIME);
+    if (now < 0)
+        return EIO;
+    flush_refusals(true);
+    if (tt_receipt(&ledger, now, "driver", "demo-reset", tt_mode_name[TT_SHARING]) == -1) {
+        int err = errno;
+        perror("record demo-reset receipt");
+        return err != 0 ? err : EIO;
+    }
+    ledger_attr.nbytes = ledger.chain.size;
+    memset(served, 0, sizeof served);
+    memset(refused, 0, sizeof refused);
+    atomic_store(&sos_async_served, 0);
+    atomic_store(&sos_deadline, 0); /* SOS dormant again (a tightening) */
+    for (size_t c = 0; c < UNKNOWN; ++c)
+        leases[c].active = false;
+    return mode_command(TT_SHARING);
 }
 
 static struct location_ocb *alloc_ocb(resmgr_context_t *ctp, iofunc_attr_t *attr)
@@ -294,10 +562,10 @@ static int open_device(resmgr_context_t *ctp, io_open_t *msg, RESMGR_HANDLE_T *h
     if (status != EOK)
         return status;
 
+    bool metadata_only = (msg->connect.subtype == _IO_CONNECT_COMBINE ||
+                          msg->connect.subtype == _IO_CONNECT_COMBINE_CLOSE) &&
+                         (msg->connect.ioflag & (_IO_FLAG_RD | _IO_FLAG_WR)) == 0;
     if (attr == &location_attr) {
-        bool metadata_only = (msg->connect.subtype == _IO_CONNECT_COMBINE ||
-                              msg->connect.subtype == _IO_CONNECT_COMBINE_CLOSE) &&
-                             (msg->connect.ioflag & (_IO_FLAG_RD | _IO_FLAG_WR)) == 0;
         enum client client = classify(uid);
         if (client == UNKNOWN) {
             if (!metadata_only || !tt_driver(uid)) {
@@ -309,6 +577,13 @@ static int open_device(resmgr_context_t *ctp, io_open_t *msg, RESMGR_HANDLE_T *h
         } else if (client == CLOUD && mode == TT_UNFOLLOW) {
             if (msg->connect.subtype == _IO_CONNECT_OPEN)
                 log_refusal(client, "unfollow");
+            return EACCES;
+        }
+    } else if (attr == &confirm_attr) {
+        /* C1: only the in-car uid; not root, not the driver UI (uid 200). */
+        if (uid != TT_HMI) {
+            if (!metadata_only)
+                log_confirm_refusal(uid);
             return EACCES;
         }
     } else if (!tt_driver(uid)) {
@@ -368,7 +643,9 @@ static int read_ledger(resmgr_context_t *ctp, struct location_ocb *ocb, size_t w
 
 static int read_control(resmgr_context_t *ctp, struct location_ocb *ocb, size_t want)
 {
-    char buffer[640];
+    char buffer[768];
+    if (pending.active && pending_expired_now())
+        end_pending("expired", "guardian", "mode-expired"); /* C1: timer pulse may be queued */
     if (pthread_mutex_lock(&fix_lock) != EOK)
         return EIO;
     struct tt_fix cur = fix;
@@ -389,6 +666,42 @@ static int read_control(resmgr_context_t *ctp, struct location_ocb *ocb, size_t 
                      served[INSURER], refused[INSURER], sos_total, refused[SOS],
                      proof.since_seq, proof.refused, proof.cloud_disclosures,
                      ledger.writable ? 1 : 0);
+    if (n < 0 || (size_t)n >= sizeof buffer)
+        return EOVERFLOW;
+    if (pending.active) { /* C1/D6: present only while a loosening is held */
+        int64_t mono = tt_ms(CLOCK_MONOTONIC);
+        int64_t left = mono < 0 || mono >= pending.expires_ms ? 0 : pending.expires_ms - mono;
+        int m = snprintf(buffer + n, sizeof buffer - (size_t)n,
+                         "pending mode=%s since_ts_ms=%" PRId64 " seq=%" PRIu64
+                         " remaining_ms=%" PRId64 "\n",
+                         tt_mode_name[pending.target], pending.since_ts_ms, pending.seq, left);
+        if (m < 0 || (size_t)m >= sizeof buffer - (size_t)n)
+            return EOVERFLOW;
+        n += m;
+    }
+    if (ocb->base.offset >= n)
+        return read_reply(ctp, ocb, NULL, 0);
+    size_t offset = (size_t)ocb->base.offset;
+    size_t remaining = (size_t)n - offset;
+    return read_reply(ctp, ocb, buffer + offset, want < remaining ? want : remaining);
+}
+
+/* C1: what the in-car console shows before the driver confirms. */
+static int read_confirm(resmgr_context_t *ctp, struct location_ocb *ocb, size_t want)
+{
+    char buffer[160];
+    if (pending.active && pending_expired_now())
+        end_pending("expired", "guardian", "mode-expired");
+    int n;
+    if (pending.active) {
+        int64_t mono = tt_ms(CLOCK_MONOTONIC);
+        int64_t left = mono < 0 || mono >= pending.expires_ms ? 0 : pending.expires_ms - mono;
+        n = snprintf(buffer, sizeof buffer,
+                     "pending mode=%s since_ts_ms=%" PRId64 " seq=%" PRIu64 " remaining_ms=%" PRId64 "\n",
+                     tt_mode_name[pending.target], pending.since_ts_ms, pending.seq, left);
+    } else {
+        n = snprintf(buffer, sizeof buffer, "none\n");
+    }
     if (n < 0 || (size_t)n >= sizeof buffer)
         return EOVERFLOW;
     if (ocb->base.offset >= n)
@@ -589,7 +902,8 @@ static int read_device(resmgr_context_t *ctp, io_read_t *msg, struct location_oc
         return status;
     iofunc_attr_t *attr = ocb->base.attr;
     if ((attr == &location_attr && uid != ocb->uid) ||
-        (attr != &location_attr && !tt_driver(uid)))
+        (attr == &confirm_attr && uid != TT_HMI) || /* C1 */
+        (attr != &location_attr && attr != &confirm_attr && !tt_driver(uid)))
         return EACCES;
 
     status = iofunc_read_verify(ctp, msg, (iofunc_ocb_t *)ocb, NULL);
@@ -606,11 +920,70 @@ static int read_device(resmgr_context_t *ctp, io_read_t *msg, struct location_oc
         return read_ledger(ctp, ocb, want);
     if (attr == &control_attr)
         return read_control(ctp, ocb, want);
+    if (attr == &confirm_attr)
+        return read_confirm(ctp, ocb, want);
     return read_location(ctp, ocb, want);
+}
+
+/* Reads one bounded, NUL-free command line from a write message. */
+static int get_command(resmgr_context_t *ctp, io_write_t *msg, char *command, size_t size,
+                       ssize_t *nbytes)
+{
+    uint64_t want = _IO_WRITE_GET_NBYTES(msg);
+    if (want == 0 || want >= size)
+        return EINVAL;
+    ssize_t n = resmgr_msgget(ctp, command, (size_t)want, sizeof msg->i);
+    if (n < 0)
+        return errno;
+    if ((uint64_t)n != want || memchr(command, '\0', (size_t)n))
+        return EINVAL;
+    size_t len = (size_t)n;
+    if (command[len - 1] == '\n')
+        --len;
+    command[len] = '\0';
+    *nbytes = n;
+    return EOK;
+}
+
+/* C1: "confirm <seq>" from kernel-verified uid 205 commits the held request. */
+static int write_confirm(resmgr_context_t *ctp, io_write_t *msg, struct location_ocb *ocb)
+{
+    uid_t uid;
+    int status = tt_client_uid(ctp->info.scoid, &uid);
+    if (status != EOK)
+        return status;
+    if (uid != TT_HMI || ocb->uid != TT_HMI) { /* re-checked: an fd can be passed on */
+        log_confirm_refusal(uid);
+        return EACCES;
+    }
+    status = iofunc_write_verify(ctp, msg, (iofunc_ocb_t *)ocb, NULL);
+    if (status != EOK)
+        return status;
+    if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE || msg->i.type != _IO_WRITE)
+        return ENOSYS;
+    char command[48];
+    ssize_t n;
+    status = get_command(ctp, msg, command, sizeof command, &n);
+    if (status != EOK)
+        return status;
+    char *end;
+    if (strncmp(command, "confirm ", 8) != 0 || command[8] < '0' || command[8] > '9')
+        return EINVAL;
+    errno = 0;
+    unsigned long long seq = strtoull(command + 8, &end, 10);
+    if (errno != 0 || *end != '\0')
+        return EINVAL;
+    status = confirm_pending((uint64_t)seq);
+    if (status != EOK)
+        return status;
+    _IO_SET_WRITE_NBYTES(ctp, n);
+    return EOK;
 }
 
 static int write_control(resmgr_context_t *ctp, io_write_t *msg, struct location_ocb *ocb)
 {
+    if (ocb->base.attr == &confirm_attr)
+        return write_confirm(ctp, msg, ocb);
     if (ocb->base.attr != &control_attr)
         return EBADF;
     uid_t uid;
@@ -626,18 +999,25 @@ static int write_control(resmgr_context_t *ctp, io_write_t *msg, struct location
         return ENOSYS;
 
     char command[32];
-    uint64_t want = _IO_WRITE_GET_NBYTES(msg);
-    if (want == 0 || want >= sizeof command)
-        return EINVAL;
-    ssize_t n = resmgr_msgget(ctp, command, (size_t)want, sizeof msg->i);
-    if (n < 0)
-        return errno;
-    if ((uint64_t)n != want || memchr(command, '\0', (size_t)n))
-        return EINVAL;
-    size_t len = (size_t)n;
-    if (command[len - 1] == '\n')
-        --len;
-    command[len] = '\0';
+    ssize_t n;
+    status = get_command(ctp, msg, command, sizeof command, &n);
+    if (status != EOK)
+        return status;
+
+    if (strcmp(command, "cancel") == 0) { /* C1/D6 cancel_request */
+        if (!pending.active)
+            return ENOENT;
+        end_pending("cancelled", "driver", "mode-cancel");
+        _IO_SET_WRITE_NBYTES(ctp, n);
+        return EOK;
+    }
+    if (strcmp(command, "reset demo") == 0) { /* C2 */
+        status = reset_demo();
+        if (status != EOK)
+            return status;
+        _IO_SET_WRITE_NBYTES(ctp, n);
+        return EOK;
+    }
 
     static const char *const commands[] = {
         [TT_UNFOLLOW] = "unfollow on", [TT_DISCREET] = "unfollow discreet",
@@ -645,7 +1025,7 @@ static int write_control(resmgr_context_t *ctp, io_write_t *msg, struct location
     };
     for (enum tt_mode next = TT_UNFOLLOW; next < TT_MODE_COUNT; ++next) {
         if (strcmp(command, commands[next]) == 0) {
-            status = change_mode(next);
+            status = mode_command(next); /* C1: loosening is held, not applied */
             if (status != EOK)
                 return status;
             _IO_SET_WRITE_NBYTES(ctp, n);
@@ -977,7 +1357,8 @@ static int attach_devices(dispatch_t *dispatch)
     } devices[] = {
         {TT_LOCATION, &location_attr, 0444},
         {TT_CONTROL, &control_attr, 0666},
-        {TT_LEDGER, &ledger_attr, 0444}
+        {TT_LEDGER, &ledger_attr, 0444},
+        {TT_CONFIRM, &confirm_attr, 0666} /* C1: access decided by kernel-verified uid */
     };
     resmgr_attr_t res = {.nparts_max = 1, .msg_max_size = 2048};
     for (size_t i = 0; i < sizeof devices / sizeof devices[0]; ++i) {
@@ -1002,6 +1383,56 @@ static int init_pi_mutex(pthread_mutex_t *mtx)
         status = pthread_mutex_init(mtx, &mattr);
     int cleanup = pthread_mutexattr_destroy(&mattr);
     return status == EOK ? cleanup : status;
+}
+
+/* C1/F03: sign refusal counts a dead guardian could not flush. */
+static void restore_refusal_windows(void)
+{
+    struct saved_refusals saved;
+    if (tt_load(TT_REFUSAL_FILE, &saved, sizeof saved) == -1) {
+        if (errno != ENOENT)
+            perror("restore refusal windows");
+        return;
+    }
+    int64_t now = tt_ms(CLOCK_REALTIME);
+    bool ok = now >= 0;
+    for (size_t c = 0; ok && c <= UNKNOWN; ++c) {
+        if (saved.pending[c] == 0)
+            continue;
+        char data[48];
+        int n = snprintf(data, sizeof data, "%s:%" PRIu64, client_name[c], saved.pending[c]);
+        ok = n > 0 && (size_t)n < sizeof data &&
+             tt_receipt(&ledger, now, "guardian", "refused", data) == 0;
+        if (ok)
+            fprintf(stderr, "locd: signed %" PRIu64 " %s refusal(s) left by the previous guardian\n",
+                    saved.pending[c], client_name[c]);
+    }
+    if (!ok)
+        perror("sign restored refusal windows");
+    else if (tt_unlink(TT_REFUSAL_FILE) == -1)
+        perror("clear restored refusal windows");
+}
+
+/* C1/F03: the signed ledger, not the state file, decides how loose locd may
+ * start. A state file looser than the last signed mode (an unsigned write,
+ * e.g. the old reset_demo) is pulled back; a stricter one gets its receipt. */
+static void reconcile_mode(void)
+{
+    enum tt_mode signed_mode = proof.last_mode < 0 ? TT_UNFOLLOW : (enum tt_mode)proof.last_mode;
+    if (mode > signed_mode) {
+        fprintf(stderr, "locd: state file says %s but the last signed mode is %s; using %s\n",
+                tt_mode_name[mode], tt_mode_name[signed_mode], tt_mode_name[signed_mode]);
+        mode = signed_mode;
+        char text[16];
+        int len = snprintf(text, sizeof text, "%s\n", tt_mode_name[mode]);
+        if (len > 0 && (size_t)len < sizeof text &&
+            tt_store(TT_MODE_FILE, text, (size_t)len, true) == -1)
+            perror("restore signed location mode");
+    }
+    if (proof.last_mode < 0 || mode < signed_mode) {
+        if (record_mode_receipt(mode) == -1)
+            perror("record restored mode receipt");
+    }
 }
 
 static int run(int ready_fd)
@@ -1037,10 +1468,30 @@ static int run(int ready_fd)
         perror("open or verify receipt ledger");
     else {
         fprintf(stderr, "locd: verified %" PRIu64 " persisted receipts\n", ledger.chain.entries);
+        restore_refusal_windows(); /* C1: before the scan, so the proof includes them */
         if (tt_ledger_scan(&ledger, &proof) == -1)
             perror("scan persisted ledger proof state");
-        else if (!proof.has_unfollow && mode == TT_UNFOLLOW && record_mode_receipt(TT_UNFOLLOW) == -1)
-            perror("record initial unfollow receipt");
+        else
+            reconcile_mode(); /* C1 */
+    }
+    /* C1: a request held by a guardian that died is void; sign it expired. */
+    bool request_voided = false;
+    enum tt_mode voided_target = TT_SHARING;
+    uint64_t voided_seq = proof.request_seq;
+    int64_t voided_ts = tt_ms(CLOCK_REALTIME);
+    if (ledger.writable && proof.request_open && voided_ts >= 0) {
+        for (enum tt_mode m = TT_UNFOLLOW; m < TT_MODE_COUNT; ++m)
+            if (strcmp(proof.request_target, tt_mode_name[m]) == 0)
+                voided_target = m;
+        if (sign_request_outcome("guardian", "mode-expired", proof.request_target,
+                                 proof.request_seq, voided_ts) == 0) {
+            request_voided = true;
+            proof.request_open = false;
+            fprintf(stderr, "locd: mode request seq=%" PRIu64 " voided by guardian restart\n",
+                    voided_seq);
+        } else {
+            perror("sign voided mode request");
+        }
     }
 
     events_fd = open(TT_EVENT_FILE, O_WRONLY | O_APPEND | O_CLOEXEC | O_NOFOLLOW);
@@ -1048,6 +1499,8 @@ static int run(int ready_fd)
         perror("open Telltale event log");
         return EXIT_FAILURE;
     }
+    if (request_voided)
+        emit_mode_request("expired", voided_target, voided_seq, voided_ts);
 
     cycles_per_sec = SYSPAGE_ENTRY(qtime)->cycles_per_sec;
     if (cycles_per_sec == 0) {
@@ -1063,6 +1516,20 @@ static int run(int ready_fd)
     self_coid = message_connect(dispatch, MSG_FLAG_SIDE_CHANNEL);
     if (sos_pulse_code == -1 || self_coid == -1) {
         perror("attach internal SOS pulse");
+        return EXIT_FAILURE;
+    }
+    /* C1: the pending-request expiry is a kernel timer that delivers a pulse to
+     * this dispatch channel. It is created before procmgr_ability() drops root
+     * abilities; arming it later needs none. */
+    int pending_code = pulse_attach(dispatch, MSG_FLAG_ALLOC_PULSE, 0, on_pending_timer, NULL);
+    struct sigevent expiry;
+    if (pending_code == -1) {
+        perror("attach pending-request pulse");
+        return EXIT_FAILURE;
+    }
+    SIGEV_PULSE_INIT(&expiry, self_coid, TT_LOC_PRIO, pending_code, 0);
+    if (timer_create(CLOCK_MONOTONIC, &expiry, &pending_timer) == -1) {
+        perror("create pending-request timer");
         return EXIT_FAILURE;
     }
     message_attr_t options = {.nparts_max = 1, .msg_max_size = 2048};

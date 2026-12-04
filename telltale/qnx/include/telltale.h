@@ -20,10 +20,12 @@
 #define TT_FIX_FILE TT_RUN_DIR "/last_fix"
 #define TT_CRASH_FILE TT_RUN_DIR "/crash_latch"
 #define TT_TAMPER_FILE TT_RUN_DIR "/ledger.tamper"
+#define TT_REFUSAL_FILE TT_RUN_DIR "/refusal_windows" /* C1: survives locd death */
 
 #define TT_LOCATION "/dev/location"
 #define TT_CONTROL "/dev/location-ctl"
 #define TT_LEDGER "/dev/location-ledger"
+#define TT_CONFIRM "/dev/location-confirm" /* C1: in-car confirm, uid 205 only */
 #define TT_OBD "/dev/obd"
 #define TT_BLE_DEV "/dev/ble"
 #define TT_GNSS_NAME "telltale_gnss"
@@ -37,6 +39,9 @@ enum {
     TT_SOS = 240, TT_GNSS = 250, TT_CRASHD = 260,
     TT_OBD_SCANNER = 270, TT_OBD_DONGLE = 271, TT_BLE = 280
 };
+/* C1: the in-car console / steering-wheel button. Only this kernel-verified uid
+ * can commit a privacy loosening that locd holds as pending. */
+enum { TT_HMI = 205, TT_PENDING_MS = 15000 };
 enum {
     TT_SUP_PRIO = 30, TT_LOC_PRIO = 25, TT_OBD_PRIO = 22, TT_GNSS_PRIO = 20,
     TT_SOS_PRIO = 35, TT_CRASH_PRIO = 40, TT_OTHER_PRIO = 10
