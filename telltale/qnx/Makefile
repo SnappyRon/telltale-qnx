@@ -25,7 +25,7 @@ $(BUILD)/tt_super: $(addprefix $(BUILD)/,tt_super.o common.o ipc.o events.o ledg
 $(BUILD)/ttctl: $(addprefix $(BUILD)/,ttctl.o common.o ipc.o ledger.o sha256.o)
 $(BUILD)/tt_httpd: $(addprefix $(BUILD)/,tt_httpd.o common.o ipc.o)
 $(BUILD)/tt_httpd: LDLIBS := -lsocket
-$(BUILD)/obd_gw: $(addprefix $(BUILD)/,obd_gw.o common.o ipc.o events.o) # T-CORE-2 Part C/D
+$(BUILD)/obd_gw: $(addprefix $(BUILD)/,obd_gw.o common.o events.o) # T-CORE-2 Part C/D
 $(BUILD)/obd_sim: $(addprefix $(BUILD)/,obd_sim.o common.o) # T-CORE-2 Part C/D
 $(BUILD)/ble_sim: $(addprefix $(BUILD)/,ble_sim.o common.o events.o) # T-CORE-2 Part C/D
 

@@ -266,6 +266,8 @@ static pid_t spawn_child(struct child *child)
     return pid;
 }
 
+static void publish_super_state(void);
+
 static void read_ready(void)
 {
     if (ready_fd == -1)
@@ -287,6 +289,7 @@ static void read_ready(void)
     if (planned_guardian_reset) {
         planned_guardian_reset = false;
         guardian->detected_ms = -1;
+        publish_super_state();
         return;
     }
     if (guardian->detected_ms >= 0 && guardian->pid > 0) {
@@ -294,6 +297,7 @@ static void read_ready(void)
         int64_t downtime = elapsed > 0 ? elapsed : 0;
         ++guardian_restarts;
         last_restart_ms = downtime;
+        publish_super_state();
         tt_event(events_fd,
                  "{\"type\":\"guardian_restart\",\"pid\":%d,\"downtime_ms\":%" PRId64
                  ",\"mode_restored\":\"%s\"}", guardian->pid, downtime, tt_mode_name[ready.mode]);
@@ -369,14 +373,39 @@ static void stop_children(void)
             perror("kill Telltale child after shutdown deadline");
 }
 
-static bool safe_token(const char *s, size_t cap)
+static void publish_super_state(void)
+{
+    char text[128], tmp[160];
+    int len = snprintf(text, sizeof text,
+                       "pid=%d restarts=%u last_restart_ms=%" PRId64 " boot_ms=%" PRId64 "\n",
+                       (int)children[0].pid, guardian_restarts, last_restart_ms, boot_ms);
+    if (len <= 0 || (size_t)len >= sizeof text)
+        return;
+    int tlen = snprintf(tmp, sizeof tmp, "%s.tmp", TT_SUPER_STATE_FILE);
+    if (tlen <= 0 || (size_t)tlen >= sizeof tmp)
+        return;
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd == -1)
+        return;
+    int rc = tt_write_all(fd, text, (size_t)len);
+    if (rc == 0)
+        rc = fchown(fd, 0, TT_DRIVER);
+    if (rc == 0)
+        rc = fchmod(fd, 0640);
+    rc = tt_close(fd, rc);
+    if (rc == 0 && rename(tmp, TT_SUPER_STATE_FILE) == 0)
+        return;
+    (void)tt_unlink(tmp);
+}
+
+static bool safe_detail(const char *s, size_t cap)
 {
     size_t len = strnlen(s, cap);
     if (len == 0 || len == cap)
         return false;
     for (size_t i = 0; i < len; ++i) {
         unsigned char c = (unsigned char)s[i];
-        if (!isalnum(c) && c != '-' && c != '_')
+        if (!isalnum(c) && c != '-' && c != '_' && c != ':')
             return false;
     }
     return true;
@@ -414,18 +443,13 @@ static int run_ledger_verify(struct tt_sup_rep *rep)
     return EOK;
 }
 
-static int set_obd_blocked(bool blocked)
+static void unblock_obd_direct(void)
 {
-    const char *text = blocked ? "1\n" : "0\n";
-    if (tt_store(TT_OBD_BLOCK_FILE, text, 2, true) == -1)
-        return errno;
-    int coid = name_open(TT_OBD_NAME, 0);
-    if (coid != -1) {
-        struct tt_obd_ctl msg = {.type = TT_MSG_OBD_CTL, .blocked = blocked ? 1 : 0};
-        (void)tt_send(coid, &msg, sizeof msg, UINT64_C(200000000));
-        tt_ipc_close(coid);
-    }
-    return EOK;
+    int fd = open(TT_OBD, O_WRONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd == -1)
+        return;
+    (void)tt_write_all(fd, "unblock 271\n", 12);
+    (void)close(fd);
 }
 
 static void restart_cloud_child(int64_t now)
@@ -465,25 +489,6 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
     bool framed = info->srcmsglen == sizeof *req && info->msglen == sizeof *req &&
                   req->type == TT_MSG_SUPER;
     uint16_t op = framed ? req->op : 0;
-
-    if (uid == TT_BLE) {
-        if (!framed || op != TT_SUP_BLE_EVENT) {
-            log_super_refusal(uid, op);
-            tt_reply(rcvid, EACCES);
-            return;
-        }
-        if (!safe_token(req->tag, sizeof req->tag) ||
-            !safe_token(req->status, sizeof req->status)) {
-            tt_reply(rcvid, EINVAL);
-            return;
-        }
-        tt_event(events_fd, "{\"type\":\"ble\",\"tag\":\"%s\",\"trips_seen\":%u,\"status\":\"%s\"}",
-                 req->tag, req->trips_seen, req->status);
-        struct tt_sup_rep rep = {.status = EOK};
-        if (MsgReply(rcvid, EOK, &rep, sizeof rep) == -1 && errno != ESRCH)
-            perror("reply BLE event");
-        return;
-    }
 
     /* Privileged control actions are accepted strictly from kernel-verified uid 200. */
     if (uid != TT_DRIVER) {
@@ -531,12 +536,16 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
             restart_cloud_child(now);
         }
         break;
-    case TT_SUP_OBD_BLOCK:
-        status = set_obd_blocked(true);
+    case TT_SUP_HTTP_REFUSAL: {
+        const char *why = safe_detail(req->detail, sizeof req->detail) ? req->detail : "g0-04";
+        fprintf(stderr, "tt_super: tt_httpd rejected POST /api/control (%s)\n", why);
+        int64_t ts = tt_ms(CLOCK_REALTIME);
+        if (ts >= 0)
+            tt_event(events_fd,
+                     "{\"type\":\"refusal\",\"client\":\"http-control\",\"reason\":\"unknown-app\",\"ts_ms\":%" PRId64 "}",
+                     ts);
         break;
-    case TT_SUP_OBD_UNBLOCK:
-        status = set_obd_blocked(false);
-        break;
+    }
     case TT_SUP_VERIFY_LEDGER:
         status = run_ledger_verify(&rep);
         break;
@@ -560,7 +569,7 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
             restart_cloud_child(now);
         }
         (void)tt_unlink(TT_CRASH_FILE);
-        (void)set_obd_blocked(false);
+        unblock_obd_direct();
         if (tt_store(TT_MODE_FILE, "sharing\n", 8, true) == -1) {
             status = errno;
             break;
@@ -572,6 +581,7 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
         children[0].restart_ms = now;
         if (children[0].pid > 0 && kill(children[0].pid, SIGTERM) == -1 && errno != ESRCH)
             perror("reset guardian");
+        publish_super_state();
         tt_event(events_fd, "{\"type\":\"mode\",\"mode\":\"sharing\"}");
         status = run_ledger_verify(&rep);
         rep.guardian_restarts = 0;
@@ -629,6 +639,7 @@ int main(int argc, char **argv)
         perror("clock_gettime at supervisor boot");
         return EXIT_FAILURE;
     }
+    publish_super_state();
 
     fprintf(stderr, "tt_super: ready pid=%d priority=%d FIFO\n", getpid(), TT_SUP_PRIO);
     int result = EXIT_SUCCESS;
@@ -658,8 +669,10 @@ int main(int argc, char **argv)
                 pending = true;
             } else {
                 child->started_ms = now;
-                if (i == 0)
+                if (i == 0) {
                     pending = true;
+                    publish_super_state();
+                }
             }
         }
         if (stop_requested)

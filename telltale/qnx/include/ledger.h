@@ -19,6 +19,7 @@ struct tt_ledger {
 struct tt_proof {
     bool has_unfollow;
     uint64_t since_seq;
+    int64_t since_ts_ms;
     uint64_t refused;
     uint64_t cloud_disclosures;
 };
