@@ -20,6 +20,7 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
 | **Core (QNX C)** | `tt-core-impl-agy` (Antigravity · Claude Opus 5.5, since Dec 4 ~21:55; replaced Codex) | `tt-core-rev-agy` (Antigravity · Gemini 4 Carbon) | impl: `qwen`; review: Claude subagent for the security pass |
 | **Web (dashboard)** | `tt-web-impl-agy` (Gemini 4 Carbon) | `tt-web-rev-kilo` (GLM-5.3) | impl: `qwen`; review: `qwen`; `opencode` once fixed |
 | **AI detective** | Claude API chosen by the Operator (Dec 4; they will provide the account and key later via env var `ANTHROPIC_API_KEY`, never committed). Build with a rules-based fallback + mock LLM until the key arrives | — | — |
+| **Core backup team** (Herdr w9 "TT Backup"; second Agy account, Starter tier, Gemini 4 Hydrogen only) | `tt-core-backup-impl-agy` (w9:p1): Parts C+D, branch `tt/httpd`, QNX target B | `tt-core-indep-rev-agy` (w9:p2): reviews the primary's Parts A/B/E; C+D are reviewed by `tt-core-rev-agy` (Carbon) or Kilo, because the backup implementer uses the same model | QNX target B runs in w9:p3 (ssh 2223, http 9091) |
 | **Watchdog** | `tt-watchdog-kilo` (GLM): reads `herdr agent list` and panes, writes `docs/ops/WATCHDOG.md` | Captain checks it | — |
 
 **Rules:**
@@ -61,3 +62,26 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - `tt-core-impl-agy` was switched to Gemini 4 Carbon (high). Gemini: 57% weekly, 30% of the 5-hour window left.
   - So that the implementer and reviewer use different models, the M2 review will go to a new Kilo (GLM) reviewer, `tt-core-rev-kilo`, reusing the plan at `cbdaa53`.
   - `tt-core-rev-agy` becomes the backup reviewer.
+- **Dec 5, ~05:15 AEDT. Backup team launched** (the Operator asked for it and logged in a second, authorized Agy account).
+  - The account was verified with `/usage` in both new panes: Starter tier, Gemini 4 Hydrogen, 100% weekly quota.
+  - The existing agents are unchanged.
+  - Ownership was split to avoid conflicts. The primary `tt-core-impl-agy` keeps Part B (already in progress, uncommitted edits) and Part E. `tt-core-backup-impl-agy` takes Parts C+D (new files).
+  - `tt-core-indep-rev-agy` reviews Part A (`483206c`) now.
+  - Added a second QNX target B (`tools/qemu/target-b.env`) with a mkdir lock, so the primary's target A is never shared.
+  - Handoff: `telltale/tasks/HANDOFF-backup-team.md`.
+  - **Transition when the primary account's limits reset (Gemini 5-hour ~07:30; Claude weekly ~Dec 11):** the Captain merges `tt/httpd` into `tt/core` after review. The primary returns to full scope. The backup team moves to the AI detective or stands by.
+- **Dec 5, ~05:10 AEDT. Separate Agy logins per agent.**
+  - The Operator found that switching the account in one Agy pane switched the other: Agy keeps **one login per macOS user**, in `~/.gemini/antigravity-cli`.
+  - **Fix (tested and working):** run Agy with a private home (`~/.agy-homes/<agent>`) and these environment variables:
+    - `HOME=<private home>`;
+    - `TT_REAL_HOME=$HOME_REAL`, so the QNX docker build and the QEMU scripts still use the real SDP, license and targets;
+    - `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`;
+    - `DOCKER_CONFIG=<real>/.docker`.
+  - The private home links to the real `.gitconfig`. In that pane Agy started signed out, and the Operator signed in a **third** account (Starter; 100% weekly quota verified with `/usage`). The backup builder kept its own account.
+  - New agent: **`tt-core-httpd-rev-agy`** (w9:p4, account 3, Gemini 4 Hydrogen). It is the independent security reviewer for the primary's Part B (`tt_httpd`) and Part E, and is preparing a plan and attack harness until Part B lands.
+  - `tt-core-indep-rev-agy` (w9:p2, account 2) finishes the Part A review and then retires, leaving account 2's quota to `tt-core-backup-impl-agy`.
+  - **Account map:**
+    - account 1 (primary): w7 agents, Gemini 4.6% of the 5-hour window, refreshes ~07:30, Claude weekly 0%;
+    - account 2: `tt-core-backup-impl-agy` (+ `indep-rev` until it retires);
+    - account 3: `tt-core-httpd-rev-agy`.
+  - No account emails are recorded in the repo.
