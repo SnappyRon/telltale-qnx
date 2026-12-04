@@ -16,6 +16,8 @@ const FORBIDDEN_PATTERNS: ReadonlyArray<RegExp> = [
   /blocks\s+all\s+(?:obd\s+)?trackers/i,
   /impossible\s+on\s+linux/i,
   /decoy\s+location/i,
+  /no\s+one\s+can\s+track\s+you/i,
+  /nobody\s+can\s+track\s+you/i,
   /\b(?:AirTag|Apple|Tile|SmartTag|Mercedes|Tesla|Ford|FCA|Toyota|Porsche|BMW|OnStar|AirGuard)\b/i,
 ];
 
@@ -52,7 +54,7 @@ async function main() {
   const targetUrl = process.env.VERIFY_URL?.replace(/\/+$/, '');
   const externalTarget = Boolean(targetUrl);
   console.log(
-    `=== Verifying T-WEB-2 Acceptance Criteria (W1–W11) [${
+    `=== Verifying T-WEB-3 Acceptance Criteria (W1–W15) [${
       externalTarget ? targetUrl : 'in-process mock'
     }] ===`,
   );
@@ -156,13 +158,25 @@ async function main() {
     await page.waitForSelector('.cockpit-shell');
     staticLoaded = true;
 
-    // Fetch /api/state and /api/history directly to verify D4 & W8 API contract
+    // Fetch /api/state and /api/history directly to verify D4 & W8 & W12 initial state
     const stateRes = await fetch(`${baseUrl}/api/state`);
-    const stateJson = (await stateRes.json()) as { source?: string };
+    const stateJson = (await stateRes.json()) as {
+      source?: string;
+      mode?: string;
+      proof?: unknown;
+    };
     const isMock = stateJson.source === 'mock';
     if (!externalTarget && stateJson.source !== 'mock') {
       throw new Error(`D4/W7 FAIL: mock /api/state expected source="mock", got ${stateJson.source}`);
     }
+    if (stateJson.mode === 'sharing' && stateJson.proof !== undefined) {
+      throw new Error('W12 FAIL: /api/state must omit "proof" when mode !== "unfollow"');
+    }
+    const initialProofCount = await page.locator('[data-testid="proof-card"]').count();
+    if (stateJson.mode === 'sharing' && initialProofCount !== 0) {
+      throw new Error('W12 FAIL: Proof card must not appear in sharing mode');
+    }
+    console.log('[W12] Proof card and API "proof" absent in sharing mode.');
 
     const histRes = await fetch(`${baseUrl}/api/history?hours=168`);
     const histJson = (await histRes.json()) as { synthetic?: boolean };
@@ -203,13 +217,15 @@ async function main() {
 
     const finalMode = await page.textContent('[data-testid="topbar-mode-pill"]');
     const sosLatency = await page.textContent('[data-testid="sos-latency"]');
+    const sosE2eLatency = await page.textContent('[data-testid="sos-e2e-latency"]');
     const guardianDowntime = await page.textContent('[data-testid="guardian-downtime"]');
     const verifyBadge = await page.textContent('[data-testid="ledger-verify-badge"]');
     const guardianText = await page.textContent('[data-testid="guardian-panel"]');
     const bodyText = (await page.textContent('body')) ?? '';
 
     console.log(`[W2/W3] Final mode pill: "${finalMode?.trim()}"`);
-    console.log(`[W2/W7] SOS latency label: "${sosLatency?.trim()}"`);
+    console.log(`[W2/W7/W13] SOS guardian latency label: "${sosLatency?.trim()}"`);
+    console.log(`[D3/W13] SOS e2e latency label: "${sosE2eLatency?.trim()}"`);
     console.log(`[W2/W7] Guardian downtime label: "${guardianDowntime?.trim()}"`);
     console.log(`[W2/W3] Ledger verify badge: "${verifyBadge?.trim()}"`);
 
@@ -219,6 +235,11 @@ async function main() {
     const expectedTimingTag = isMock ? '(mock)' : '(emulated)';
     if (!sosLatency?.includes(expectedTimingTag)) {
       throw new Error(`W7/W6 FAIL: SOS latency missing "${expectedTimingTag}" label: ${sosLatency}`);
+    }
+    if (!sosE2eLatency?.includes(expectedTimingTag)) {
+      throw new Error(
+        `W13 FAIL: SOS e2e latency missing "${expectedTimingTag}" label: ${sosE2eLatency}`,
+      );
     }
     if (!guardianDowntime?.includes(expectedTimingTag)) {
       throw new Error(
@@ -231,6 +252,60 @@ async function main() {
     if (!guardianText?.includes('Fail-closed')) {
       throw new Error('W2/W3 FAIL: Expected Guardian fail-closed restart confirmation.');
     }
+
+    // W12: Verify ProofCard in unfollow (tamper path red -> re-verify intact -> values match API)
+    const proofCard = page.locator('[data-testid="proof-card"]');
+    await proofCard.waitFor({ state: 'visible' });
+    const proofClassTampered = await proofCard.getAttribute('class');
+    const proofStatusTampered = (await page.textContent('[data-testid="proof-verify-status"]'))?.trim();
+    if (!proofClassTampered?.includes('proof-card-tampered')) {
+      throw new Error(`W12 FAIL: Proof card did not turn red on tamper: ${proofClassTampered}`);
+    }
+    if (!proofStatusTampered?.includes('log altered at entry #2')) {
+      throw new Error(`W12 FAIL: Unexpected tamper status on proof card: ${proofStatusTampered}`);
+    }
+    console.log(`[W12] Proof card tamper state verified: "${proofStatusTampered}"`);
+
+    // Re-verify intact chain and check live API numbers match ProofCard
+    await page.click('button:has-text("Verify Chain")');
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="proof-verify-status"]')
+          ?.textContent?.includes('signed log verified'),
+      { timeout: 3000 },
+    );
+    const unfollowState = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
+      proof?: {
+        since_seq: number;
+        since_ts_ms: number;
+        refused: number;
+        cloud_disclosures: number;
+        verified: boolean;
+      };
+    };
+    if (!unfollowState.proof || !unfollowState.proof.verified || unfollowState.proof.cloud_disclosures !== 0) {
+      throw new Error(`W12 FAIL: Unexpected /api/state proof: ${JSON.stringify(unfollowState.proof)}`);
+    }
+    // Wait briefly so 1.5s state poll aligns DOM with latest API proof count
+    await new Promise((r) => setTimeout(r, 1600));
+    const latestState = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
+      proof?: { refused: number; cloud_disclosures: number };
+    };
+    const domRefused = Number(await page.textContent('[data-testid="proof-refused-count"]'));
+    const domCloud = Number(await page.textContent('[data-testid="proof-cloud-disclosures"]'));
+    if (
+      !latestState.proof ||
+      Math.abs(domRefused - latestState.proof.refused) > 2 ||
+      domCloud !== latestState.proof.cloud_disclosures
+    ) {
+      throw new Error(
+        `W12 FAIL: ProofCard mismatch DOM(refused=${domRefused}, cloud=${domCloud}) vs API(${JSON.stringify(latestState.proof)})`,
+      );
+    }
+    console.log(
+      `[W12] Proof card intact verified ✓ (refused=${domRefused}, cloud_disclosures=${domCloud})`,
+    );
 
     // W9a: Verify 403 enforcement on POST /api/control against mock/server
     await assert403(
@@ -310,9 +385,14 @@ async function main() {
         `W9 FAIL: UI control POST missing headers: ${JSON.stringify(resumePost)}`,
       );
     }
-    console.log('[W9] 2s hold confirmation + Content-Type: application/json + X-Telltale-Driver: 1 verified.');
+    const proofAfterResume = await page.locator('[data-testid="proof-card"]').count();
+    if (proofAfterResume !== 0) {
+      throw new Error('W12 FAIL: Proof card must disappear after returning to sharing');
+    }
+    console.log('[W9/W12] 2s hold confirmation, headers, and proof card hide-on-sharing verified.');
 
-    // D4: Verify missing `source` renders NO badge (simulate unknown server without `source`)
+    // D4 & W13: Verify missing `source` renders NO badge, and QNX source + missing `e2e_latency_us`
+    // renders `(emulated)` gracefully with zero errors.
     const d4Page = await context.newPage();
     await d4Page.route('**/api/state', async (route) => {
       const upstream = await route.fetch();
@@ -332,6 +412,42 @@ async function main() {
     }
     await d4Page.close();
     console.log('[D4] Missing "source" in /api/state handled as unknown with no badge.');
+
+    const qnxProbePage = await context.newPage();
+    await qnxProbePage.route('**/api/state', async (route) => {
+      const upstream = await route.fetch();
+      const json = (await upstream.json()) as Record<string, unknown>;
+      json.source = 'qnx';
+      json.sos_released = true;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(json),
+      });
+    });
+    await qnxProbePage.route('**/api/events', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream; charset=utf-8',
+        body: 'id: 9001\nevent: crash\ndata: {"latency_us":42,"ts_ms":1796382533470}\n\n',
+      });
+    });
+    await qnxProbePage.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+    await qnxProbePage.waitForSelector('[data-testid="sos-latency"]');
+    const qnxBadgeCount = await qnxProbePage.locator('[data-testid="mock-data-badge"]').count();
+    const qnxSosText = (await qnxProbePage.textContent('[data-testid="sos-latency"]'))?.trim();
+    const qnxE2eCount = await qnxProbePage.locator('[data-testid="sos-e2e-latency"]').count();
+    if (qnxBadgeCount !== 0) {
+      throw new Error('D4 FAIL: source="qnx" must render no MOCK DATA badge');
+    }
+    if (qnxSosText !== '42 µs (emulated)') {
+      throw new Error(`W13 FAIL: Expected "42 µs (emulated)", got "${qnxSosText}"`);
+    }
+    if (qnxE2eCount !== 0) {
+      throw new Error('W13 FAIL: Missing e2e_latency_us should not render an e2e timing row');
+    }
+    await qnxProbePage.close();
+    console.log('[W13] source="qnx" "(emulated)" label + missing e2e_latency_us handled gracefully.');
 
     // W4b: Verify all runtime requests after static load were strictly /api/*
     const nonApiRuntime = runtimeRequests.filter((p) => !p.startsWith('/api/'));
@@ -390,7 +506,7 @@ async function main() {
       }
     }
     console.log(`[W5] All ${expectedScreenshots.length} storyboard 1920x1080 screenshots verified.`);
-    console.log('=== ALL ACCEPTANCE CRITERIA (W1–W11) PASSED ===');
+    console.log('=== ALL ACCEPTANCE CRITERIA (W1–W15) PASSED ===');
   } finally {
     await browser.close();
     if (closeAll) closeAll();
