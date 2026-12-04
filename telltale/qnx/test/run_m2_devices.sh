@@ -171,7 +171,7 @@ echo "PASS 3: block/refuse/log/unblock flow verified"
 echo "===== 4. Part D: BLE unknown-1 flagged across trips, known items quiet ====="
 ble_flagged() {
     as 200 cat "$BLE" >"$work/ble.json" 2>/dev/null || return 1
-    grep -q '"tag":"unknown-1","trips_seen":[3-9][0-9]*.*"known":false,"status":"flagged"' "$work/ble.json"
+    grep -Eq '"tag":"unknown-1","trips_seen":([3-9]|[1-9][0-9]+).*"known":false,"status":"flagged"' "$work/ble.json"
 }
 wait_for 60 ble_flagged
 cat "$work/ble.json"
