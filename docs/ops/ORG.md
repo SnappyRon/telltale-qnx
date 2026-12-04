@@ -158,3 +158,9 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - `tt-uiux-rev-agy` (account 1, the repurposed `tt-core-rev-agy`) is reviewing design round 2.
   - **Note:** a macOS "Keychain Not Found → Reset To Defaults" dialog appears if Claude Code runs with a private HOME and no token. Always press Cancel.
   - **Confirmed by the Operator (07:45):** `tt-core-impl-claude` runs on a **separate** Claude subscription account (Claude account B), with its own 5-hour and weekly limits, independent of the Captain's account.
+- **Dec 5, ~07:55 AEDT. `tt-core-impl-claude` → `tt-qnx-principal-claude`, the Principal QNX Specialist** (Operator directive). Charter: `docs/ops/SPECIALIST.md`.
+  - A strategic, cross-department resource for high-stakes work.
+  - It may run its own subagents (with personas, context and criteria; the parent verifies their work).
+  - It never approves its own code.
+  - Current assignment: C1/C2/D6 (locd pending loosening with console confirm; signed reset), plus a mandatory evidence-based study (`docs/specialist/STUDY-NOTES.md`).
+  - The Watchdog monitors its status and usage via status lines only.
