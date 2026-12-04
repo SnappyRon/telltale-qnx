@@ -3,7 +3,7 @@ TARGET := -Vgcc_ntoaarch64le
 CPPFLAGS := -D_QNX_SOURCE -Iinclude
 CFLAGS := -std=gnu17 -O2 -Wall -Wextra -Werror
 BUILD := build
-PROGRAMS := locd gnss_sim tt_client crashd tt_super ttctl
+PROGRAMS := locd gnss_sim tt_client crashd tt_super ttctl obd_gw obd_sim ble_sim # T-CORE-2 Part C/D
 
 .PHONY: all clean
 all: $(addprefix $(BUILD)/,$(PROGRAMS))
@@ -23,6 +23,9 @@ $(BUILD)/tt_client: $(addprefix $(BUILD)/,clients.o common.o)
 $(BUILD)/crashd: $(addprefix $(BUILD)/,crashd.o common.o ipc.o)
 $(BUILD)/tt_super: $(addprefix $(BUILD)/,tt_super.o common.o events.o)
 $(BUILD)/ttctl: $(addprefix $(BUILD)/,ttctl.o common.o ipc.o ledger.o sha256.o)
+$(BUILD)/obd_gw: $(addprefix $(BUILD)/,obd_gw.o common.o events.o) # T-CORE-2 Part C/D
+$(BUILD)/obd_sim: $(addprefix $(BUILD)/,obd_sim.o common.o) # T-CORE-2 Part C/D
+$(BUILD)/ble_sim: $(addprefix $(BUILD)/,ble_sim.o common.o events.o) # T-CORE-2 Part C/D
 
 $(addprefix $(BUILD)/,$(PROGRAMS)):
 	$(CC) $(TARGET) $^ -o $@

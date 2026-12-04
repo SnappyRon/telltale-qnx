@@ -1,4 +1,5 @@
 #include "telltale.h"
+#include "devices.h" /* T-CORE-2 Part C/D */
 
 #include <errno.h>
 #include <fcntl.h>
@@ -33,7 +34,11 @@ static struct child children[] = {
     {.program = "tt_client", .role = "nav", .uid = TT_NAV, .detected_ms = -1},
     {.program = "tt_client", .role = "cloud", .uid = TT_CLOUD, .detected_ms = -1},
     {.program = "tt_client", .role = "insurer", .uid = TT_INSURER, .detected_ms = -1},
-    {.program = "tt_client", .role = "sos", .uid = TT_SOS, .priority = TT_SOS_PRIO, .detected_ms = -1}
+    {.program = "tt_client", .role = "sos", .uid = TT_SOS, .priority = TT_SOS_PRIO, .detected_ms = -1},
+    {.program = "obd_gw", .priority = TT_OBD_PRIO, .detected_ms = -1}, /* T-CORE-2 Part C/D */
+    {.program = "obd_sim", .role = "scanner", .uid = TT_OBD_SCANNER, .detected_ms = -1}, /* T-CORE-2 Part C/D */
+    {.program = "obd_sim", .role = "dongle", .uid = TT_OBD_DONGLE, .detected_ms = -1}, /* T-CORE-2 Part C/D */
+    {.program = "ble_sim", .uid = TT_BLE, .detected_ms = -1} /* T-CORE-2 Part C/D */
 };
 #define CHILD_COUNT (sizeof children / sizeof children[0])
 
@@ -125,6 +130,14 @@ static void exec_child(const struct child *child, int notify_fd)
             _exit(EXIT_FAILURE);
         }
     }
+    if (child->uid == TT_BLE) { /* T-CORE-2 Part C/D */
+        const unsigned grant = PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AOP_INHERIT_YES;
+        int status = procmgr_ability(0, grant | PROCMGR_AID_PATHSPACE, PROCMGR_AID_EOL);
+        if (status != EOK) {
+            fprintf(stderr, "tt_super: grant ble_sim abilities: %s\n", strerror(status));
+            _exit(EXIT_FAILURE);
+        }
+    }
     if (tt_set_identity(child->uid) == -1) {
         perror("set child identity");
         _exit(EXIT_FAILURE);
@@ -173,13 +186,25 @@ static pid_t spawn_child(struct child *child)
             return -1;
         }
     }
+    int ble_ev_fd = -1; /* T-CORE-2 Part C/D */
+    if (child->uid == TT_BLE && events_fd != -1) {
+        ble_ev_fd = dup(events_fd);
+        if (ble_ev_fd == -1)
+            return -1;
+    }
     pid_t pid = fork();
     if (pid == 0) {
         if (guardian && close(pipe_fds[0]) == -1) {
             perror("close child readiness reader");
             _exit(EXIT_FAILURE);
         }
-        exec_child(child, pipe_fds[1]);
+        exec_child(child, guardian ? pipe_fds[1] : ble_ev_fd);
+    }
+    if (ble_ev_fd != -1) { /* T-CORE-2 Part C/D */
+        int error = errno;
+        if (close(ble_ev_fd) == -1)
+            perror("close parent ble_sim event descriptor");
+        errno = error;
     }
     if (guardian) {
         int error = errno;
