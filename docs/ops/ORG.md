@@ -93,3 +93,4 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - Agent: `tt-principal-auditor-claude` (Claude Opus subagent, fresh context per gate).
   - Workflow: Implementer → Reviewer → **Auditor gate** → Captain. It runs at gates G0–G4 only. Charter: `docs/ops/AUDITOR.md`.
   - G0 baseline audit of merged M1 launched.
+- **Dec 5, ~05:45.** Part A APPROVED (`8ddca2b`). `tt-core-indep-rev-agy` is **retired to standby**: idle, so it uses no quota. It must not review Parts C/D (same model as their implementer).

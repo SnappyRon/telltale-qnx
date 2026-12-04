@@ -70,3 +70,11 @@
 - [ ] B8: `M2_RESULTS.md` holds real output; the HANDOFF lists every QNX API used, with file:function and an official doc link (feeds README rule C6).
 
 **Out of scope:** AI detective (`telltale/ai/`), UI redesign.
+
+## Follow-ups added by the Captain (Dec 5)
+- **Part A APPROVED** by `tt-core-indep-rev-agy` (`telltale/reviews/T-CORE-2-A-r1.md` on `tt/review`, `8ddca2b`).
+  - F2 result: crash pulse → SOS release went from ~600–900 µs to **30–49 µs** warm (emulated, A/B only). Record both numbers, labelled, in `M2_RESULTS.md`.
+- Fix in Part E (owner: `tt-core-impl-agy`):
+  - **A-m1:** `exec_child()` redirects stderr before the `procmgr_ability`/`tt_set_identity` error logs, so those errors are lost (`tt_super.c:110-131`). Log first, or redirect after.
+  - **A-m2:** `tt_ledger_open()` leaks `ledger->fd` on `ledger.count` errors, and `ttctl verify` ignores `ledger.count` (`ledger.c:114-126`, `ttctl.c:64-82`).
+- **Part B:** an early (preliminary) security review by `tt-core-httpd-rev-agy` will land as `telltale/reviews/T-CORE-2-B-r0-prelim.md`. Fix its findings before the formal Part B handoff.
