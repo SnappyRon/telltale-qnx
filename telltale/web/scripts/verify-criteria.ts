@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +48,38 @@ async function assert403(
   });
   if (res.status !== 403) {
     throw new Error(`W9 FAIL (${label}): expected HTTP 403, got ${res.status}`);
+  }
+}
+
+async function assertRawHttp403(
+  baseUrl: string,
+  label: string,
+  headers: Record<string, string>,
+  body: string,
+) {
+  const target = new URL(`${baseUrl}/api/control`);
+  const status = await new Promise<number>((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: target.hostname,
+        port: Number(target.port),
+        path: target.pathname,
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Length': String(Buffer.byteLength(body)),
+        },
+      },
+      (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode ?? 0));
+      },
+    );
+    req.on('error', reject);
+    req.end(body);
+  });
+  if (status !== 403) {
+    throw new Error(`W9 FAIL (${label}): expected HTTP 403, got ${status}`);
   }
 }
 
@@ -345,7 +378,39 @@ async function main() {
       },
       '{"action":"unfollow_off"}',
     );
-    console.log('[W9] POST /api/control 403 rejections verified (form-encoded, headerless, foreign/null Origin).');
+    await assertRawHttp403(
+      baseUrl,
+      'spoofed Host without Origin',
+      {
+        Host: 'attacker.example',
+        'Content-Type': 'application/json',
+        'X-Telltale-Driver': '1',
+      },
+      '{"action":"unfollow_off"}',
+    );
+    await assertRawHttp403(
+      baseUrl,
+      'spoofed Host with matching spoofed Origin',
+      {
+        Host: 'attacker.example',
+        Origin: 'http://attacker.example',
+        'Content-Type': 'application/json',
+        'X-Telltale-Driver': '1',
+      },
+      '{"action":"unfollow_off"}',
+    );
+    await assertRawHttp403(
+      baseUrl,
+      'missing X-Telltale-Driver without Origin',
+      {
+        Host: new URL(baseUrl).host,
+        'Content-Type': 'application/json',
+      },
+      '{"action":"unfollow_off"}',
+    );
+    console.log(
+      '[W9] POST /api/control 403 rejections verified (form-encoded, headerless, foreign/null Origin, spoofed Host).',
+    );
 
     // W9b: Verify in-car 2-second hold confirmation for unfollow_off + required headers on UI POST
     const resumeBtn = page.locator('[data-testid="hold-resume-sharing-btn"]');
