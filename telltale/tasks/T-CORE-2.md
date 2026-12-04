@@ -94,3 +94,14 @@
     2. BLE/OBD in-memory history resets on restart: add an honesty note to `DEVICES.md`, or persist it.
     3. Tests grep a stale `super.log`: fix them. **Status:** 1 done (`61fc5f8`); 2 done (DEVICES.md notes); 3 open; the results re-run is open (account 4 exhausted).
   - **Part E (primary):** `deploy.sh` must include `tt_httpd`.
+- **B-r0-prelim** (`tt/review` `4af8c22`, `tt-core-httpd-rev-kilo`). Owner `tt-core-impl-agy`; fix these before the formal Part B handoff:
+  - **B-1 BLOCKER** (= G0-04): cross-site control requests are accepted.
+  - **B-2 MAJOR:** `unfollow_off` has no in-car confirmation.
+  - Minors:
+    - B-3: JSON escaping;
+    - B-4: SSE idle deadline;
+    - B-5: control actions stall the event loop;
+    - B-6: `"action"` must not be required to be the first key;
+    - B-7: `INADDR_ANY` rationale note;
+    - B-8: A-m1.
+  - The parsing, traversal and limit attacks held up well.
