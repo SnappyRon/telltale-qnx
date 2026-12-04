@@ -116,3 +116,10 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - CD fixes: `a25f5ec` (the `telltale_obd` channel in `obd_gw`, uid-checked) and `61fc5f8` (fail-closed block persistence);
   - plus the DEVICES.md notes, committed by the Captain.
   - **All Agy accounts are now exhausted until account 1's Gemini window refreshes (~07:30).** Kilo reviewers keep running.
+- **Dec 5, ~05:45 AEDT.** At the Operator's request, the two private-home panes were logged out and signed in with **accounts 5 and 6**.
+  - Both verified distinct, 100% weekly quota, auto mode.
+  - Account 1 (core agents, w7) was confirmed untouched by `/usage`.
+  - Account map:
+    - 5: `tt-web-backup-impl-agy` (w9:p4, `~/.agy-homes/reviewer`, web worktree), doing T-WEB-2;
+    - 6: `tt-core-backup-impl-agy` (w9:p6, `~/.agy-homes/backup-impl`), finishing T-CORE-3 and the CD minors.
+  - `tt-web-impl-agy` (account 1) will not touch T-WEB-2 files when it resumes.
