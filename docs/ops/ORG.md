@@ -157,3 +157,4 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - `tt-core-impl-agy` (account 1) owns the `tt_httpd` side, Part E and the integration proof on `tt/core`.
   - `tt-uiux-rev-agy` (account 1, the repurposed `tt-core-rev-agy`) is reviewing design round 2.
   - **Note:** a macOS "Keychain Not Found → Reset To Defaults" dialog appears if Claude Code runs with a private HOME and no token. Always press Cancel.
+  - **Confirmed by the Operator (07:45):** `tt-core-impl-claude` runs on a **separate** Claude subscription account (Claude account B), with its own 5-hour and weekly limits, independent of the Captain's account.
