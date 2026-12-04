@@ -58,3 +58,15 @@
   - A toggle between them on the same moment, for the video cut "what the driver sees → what QNX is doing".
 - **Dec 5. C1 applies to the UI:** loosening privacy is a *pending* request confirmed on the in-car QNX console (uid 205), not a browser hold.
 - **Round 2** was sent to `tt-uiux-design-claude`: 5 Driver states, 5 X-ray states, a laptop check, and the design system v0.2.
+- **Dec 5, ~08:35. CAPTAIN DESIGN APPROVAL: APPROVED WITH CONDITIONS** (Lampline v0.3, 19 boards on the canvas).
+  - **Inputs:**
+    - UIUX-r1 (Gemini, 7.2/10, CHANGES REQUIRED);
+    - designer round 3 (all F-01..F-16 addressed);
+    - UIUX-r2 (Kilo vision reviewer, 7.9/10, conditional APPROVE; notes for 13 boards in `UIUX-r2-notes.md`, the 6 remaining in `UIUX-r2.md`);
+    - the Captain's own inspection of the renders.
+  - **Conditions, carried into the BUILD (D.4) instead of another design round:**
+    - (M1) lamp and tracker status consistent across boards for the same state; the UI derives it from `ble.status` only;
+    - (M2) remove the hollow middle band in the Driver tiles: tighten the tile height, or put the last-record time there;
+    - (M3) self-host the five woff2 font files (OFL); no runtime Google Fonts request (offline QNX).
+  - **Rejected:** UIUX-r2 S2 (uid/pid on the Driver board) contradicts the Driver-view rule (no engineering identifiers).
+  - **Build order:** after G1 integration (Deputy C9). The build must pass U1–U8 again on the real QNX source.
