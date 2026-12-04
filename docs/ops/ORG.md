@@ -169,3 +169,9 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - Captain decision: `reset_demo` must not unblock the OBD dongle (routed to the primary).
   - Specialist's next task: "SOS under attack" latency study (idle vs loaded, target B).
   - Target B's console pane had closed; the specialist relaunched B headless (one instance verified).
+- **Dec 5, ~08:10 AEDT. Account 1 exhausted again** (Gemini 5-hour 0%, weekly 23%).
+  - Before receiving the rescope, `tt-core-impl-agy` had implemented a **duplicate C1** on `tt/core` (`bdac185`), alongside G1 items 1 (`6544f96`) and 3 (`4972396`) and a merge of `tt/web` (`37bb02c`).
+  - Its uncommitted WIP is preserved on branches `tt-core-wip-0805` and `tt-core-wip-stash`; `tt/core` is restored to `37bb02c`.
+  - **Decision:** the specialist's C1 is canonical. **G1 integration** (merge `tt/core` into `tt/httpd`, align `tt_httpd` to the C1 interface, run all suites plus the contract/verify run against real QNX on target B) is assigned to `tt-qnx-principal-claude`. Its SOS load study is paused.
+  - The UI/UX r2 review was interrupted by the quota stop (no file yet).
+  - **Lesson:** a rescope message queued behind a long-running Agy turn arrives too late. For future rescopes, interrupt (Esc) first, or assign only non-overlapping files.
