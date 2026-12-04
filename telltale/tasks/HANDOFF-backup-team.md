@@ -60,3 +60,8 @@
 - The reviewer never edits implementation code and never reviews code it wrote.
 - An implementer never approves its own work.
 - Verdicts go in `telltale/reviews/T-CORE-2-<part>-r<n>.md` with APPROVE or CHANGES REQUESTED, a criteria table with the reviewer's own evidence, the §6 compliance table, and numbered findings (file:line, severity).
+
+## Update (Dec 5, ~05:25): QNX target C for reviewers
+- **Target C** (`source tools/qemu/target-c.env`; ssh 2224, http 9092, 512 MB, console in Herdr w9:p7) is reserved for **reviewers**. Lock: `mkdir ~/qnx-targets/qemu-aarch64le-c/LOCK` plus an owner file.
+- **Target B** is now reserved for **backup implementers**. Target A stays with the primary.
+- A reviewer that is already mid-run on B finishes there and releases the lock.

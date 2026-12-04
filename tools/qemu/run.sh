@@ -22,7 +22,7 @@ fi
 
 # Ports bind to 127.0.0.1 only, so the VM is not reachable from your network.
 exec qemu-system-aarch64 \
-  -machine virt -cpu cortex-a57 -smp 2 -accel tcg -m 1G \
+  -machine virt -cpu cortex-a57 -smp 2 -accel tcg -m "${QNX_MEM:-1G}" \
   -drive file=output/disk-qemu.vmdk,if=none,id=drv0 \
   -device virtio-blk-device,drive=drv0 \
   -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${QNX_SSH_PORT}-:22,hostfwd=tcp:127.0.0.1:${QNX_TELEMETRY_PORT}-:${QNX_GUEST_HTTP_PORT}" \
