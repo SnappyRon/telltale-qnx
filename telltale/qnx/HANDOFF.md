@@ -131,3 +131,76 @@ All criteria verified on QNX 8.0 (`QEMU_virt aarch64le`); full unedited transcri
 - **Long-running file retention:** Receipt leases cut `ledger.log` growth ~30×, and startup verification is ~18 µs/receipt on QEMU, but neither `ledger.log` nor `events.jsonl` rotates yet. Sealed ledger segments + `events.jsonl` rotation with `tt_httpd` are noted in `telltale/qnx/QUESTIONS.md` (Q3).
 - **Disclosure event `seq` semantics:** Multiple `disclosure` events covered by the same 30 s receipt lease cite the same receipt `seq` (`QUESTIONS.md` Q1–Q2); Web/AI consumers should not treat `disclosure.seq` as a unique per-event key.
 - **Process-manager security policy vs `procmgr_ability()`:** As noted in the QNX 8.0 `procmgr_ability()` docs, a compiled system security policy (`secpol`) is stronger than runtime `procmgr_ability()` in production vehicles; runtime `procmgr_ability()` + UID isolation is used here so Telltale deploys onto the stock `mkqnximage` guest without rebuilding the OS image.
+
+---
+
+## C1 / C2 / F03: pending loosening with in-car confirm (Dec 5, `tt-qnx-principal-claude`)
+
+Implements G1 condition 2 (Captain decisions C1, C2 and D6; D0-F02 and F03) on the `locd` side. Results are in `test/C1_RESULTS.md`, from target B; the full suite plus the T-CORE-3, M1 and M2 regressions passes.
+
+### Behaviour
+
+- **Loosening is held, never applied on request.** This covers `unfollow off`, and `unfollow discreet` from unfollow. It applies to any writer, including root.
+  - `locd.c:request_loosening()` signs `driver|mode-request|<mode>` and keeps the request in memory for `TT_PENDING_MS` (15 s).
+  - It arms a one-shot `CLOCK_MONOTONIC` timer whose `SIGEV_PULSE` goes to `locd`'s own dispatch channel (`on_pending_timer()`), so nothing polls.
+- **Commit.** Only kernel-verified uid **205** (`TT_HMI`, the in-car console) can open `/dev/location-confirm` to read or write, and only `confirm <seq>` is accepted.
+  - The uid is checked at open (`open_device()`) and again on every read and write (`read_device()`, `write_confirm()`), including `ocb->uid`, so a passed-on fd cannot confirm.
+  - `confirm_pending()` signs `in-car|mode-confirm|<mode>:<seq>`, then `change_mode()` signs `driver|mode|<mode>` **before** writing the state file.
+- **Refusal.** Any other uid gets EACCES, a stderr line, and a `refusal` event (`"reason":"not-in-car"`). It also gets one signed `uid-<n>|confirm-refused|<mode>:<seq>` per request, which bounds ledger growth.
+- **End of a hold.** Each way a hold ends is signed and emitted as a D6 event:
+  - expiry → `guardian|mode-expired`;
+  - `cancel` written to `/dev/location-ctl` by uid 200 or root → `driver|mode-cancel`;
+  - a newer loosening (supersede) or any tightening → `driver|mode-cancel`.
+- **Tightening is immediate.** Re-asserting the current mode while a request is held only cancels the request; it does not restart the unfollow proof window.
+- **Restart (fail closed).** The hold lives in memory only. A guardian that starts and finds an open request in the ledger signs it `guardian|mode-expired` and emits `expired` (`run()`).
+  - `reconcile_mode()` makes the **signed ledger** decide how loose `locd` may start. A state file looser than the last signed mode is pulled back; this closes the F03 "unsigned loosening" for any writer.
+- **Proof (F03 part 2).** A signed loosening closes the unfollow window, in memory (`record_mode_receipt()`) and on rescan (`ledger.c:apply_proof_line()`). The counters are frozen at their final values.
+  - Refusal-window counts are mirrored to `TT_REFUSAL_FILE` and signed by the next guardian after SIGKILL. This closes R-11 for `locd`.
+
+### C2: reset_demo (the stricter option, and why)
+
+- `tt_super.c` `TT_SUP_RESET_DEMO` (marked `/* C2 */`) no longer writes `TT_MODE_FILE` and no longer restarts `locd`. It writes `reset demo` to `/dev/location-ctl`.
+- `locd.c:reset_demo()` then:
+  1. signs `driver|demo-reset|sharing`;
+  2. clears the demo counters and the SOS release (a tightening);
+  3. sends "back to sharing" through the same held path, so it needs the uid-205 confirm.
+- **Why this option:** a console-only reset would also require uid 205 for the mode change. This option is equally strict for privacy, because no network request can loosen the mode in either design. It is stricter on the audit trail, because the reset itself is signed. And it needs only a minimal `tt_super.c` edit.
+- **Open item for the Captain:** the same reset also calls `set_obd_blocked(false)`, which unblocks a flagged OBD dongle without any confirm. Not changed here: `obd_gw` is not mine. See STUDY-NOTES risk 4.
+
+### Interface for `tt_httpd` (owner: primary implementer). Additive; line 1 is unchanged
+
+| Need (D6 / F02) | How to get it from `locd` |
+|---|---|
+| `unfollow_off` → `{"ok":true,"pending":true}` | The write returns success. Then read `/dev/location-ctl`: a line `pending mode=<sharing\|discreet> since_ts_ms=<ms> seq=<n> remaining_ms=<ms>` is present **only** while a loosening is held. It is the last line; line 1's `sscanf` is unaffected. |
+| `/api/state.pending` | The same line → `{"mode","since_ts_ms","seq"}`. `remaining_ms` is extra, for a countdown. |
+| SSE `mode_request` | `locd` appends `{"type":"mode_request","mode":…,"status":"held\|committed\|expired\|cancelled","seq":<request seq>,"ts_ms":…}` to `events.jsonl` via `tt_event()`. |
+| `cancel_request` | Write `cancel\n` to `/dev/location-ctl`. ENOENT means nothing is held. |
+| `reset_demo` | Unchanged (`TT_SUP_RESET_DEMO`). The response should say a confirm is pending. |
+| Confirm | **Never through HTTP.** On the QNX console: `/data/telltale/ttctl confirm` (as root it drops to uid 205), or `ttctl confirm <seq>`. |
+
+- D0-F02(c) calls the expiry event `mode-request-expired`. I implemented D6 (`mode_request` with `status:"expired"`), which the Captain accepted later. The contract schemas should use D6.
+
+### New ttctl commands
+
+- `ttctl confirm [SEQ]`: the in-car button.
+- `ttctl cancel`: driver or root.
+- `ttctl reset`: sends `TT_SUP_RESET_DEMO`; uid 200 only, so run `ttctl as 200 ttctl reset`.
+
+### Real-time note (C5)
+
+- `reset_demo` now does one blocking `/dev/location-ctl` write from `tt_super`'s FIFO-30 thread: two signed receipts, with `fsync`.
+- Through message-driven priority inheritance, `locd` serves that write at 30. This is bounded, but it is network-triggered work above the guardian's base of 25, and it moves with C5 (T-CORE-4).
+
+### Official QNX 8.0 documentation (each page fetched)
+
+| Where | API | Doc |
+|---|---|---|
+| `locd.c:run()`, `arm_pending_timer()`, `on_pending_timer()` | `timer_create(CLOCK_MONOTONIC, SIGEV_PULSE)`, `timer_settime()`, `SIGEV_PULSE_INIT` | [timer_create()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/t/timer_create.html). "The event doesn't need to be registered". `PROCMGR_AID_CONNECTION` is needed only for a pulse to another user's process. We create the timer before `procmgr_ability()` anyway. |
+| `locd.c:run()` | `pulse_attach(MSG_FLAG_ALLOC_PULSE)`, `message_connect(MSG_FLAG_SIDE_CHANNEL)` | [pulse_attach()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/pulse_attach.html), [message_connect()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/message_connect.html) |
+| `locd.c:open_device()`, `read_device()`, `write_confirm()`; `ipc.c:tt_client_uid()` | `ConnectClientInfo()` (`cred.euid` looked up by scoid) | [ConnectClientInfo()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/connectclientinfo.html), [iofunc_client_info_ext()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/i/iofunc_client_info_ext.html) |
+| `locd.c:attach_devices()` (`/dev/location-confirm`) | `resmgr_attach()`, `iofunc_open()` | [resmgr_attach()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/r/resmgr_attach.html), [iofunc_open()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/i/iofunc_open.html) |
+| `locd.c:get_command()`, `write_confirm()` | `iofunc_write_verify()`, `resmgr_msgget()`, `_IO_WRITE_GET_NBYTES` | [iofunc_write_verify()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/i/iofunc_write_verify.html), [Handling the _IO_WRITE message](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.resmgr/topic/read_write_HANDLING_WRITE_MSG.html) |
+| `locd.c:read_reply()`, `read_confirm()` | `MsgReply()` + `_RESMGR_NOREPLY` | [Performing the reply in the server](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.resmgr/topic/read_write_RETURNandREPLY.html), [MsgReply()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgreply.html) |
+| Priority of the expiry pulse and the `tt_super` write | Message-driven priority inheritance | [Priority inheritance and messages](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Priority_inheritance_messages.html) |
+
+- **Correction for an older comment:** `locd.c:crash_loop()` says it pins to CPU 0 "per QNX 8.0 SMP ClockCycles() guidance". [ClockCycles()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/clockcycles.html) says the counter is synchronized across CPUs, so you "don't have to call ThreadCtl(_NTO_TCTL_RUNMASK, …)". The pin is harmless, but that reason is wrong. Left for the owner of that line to reword.
