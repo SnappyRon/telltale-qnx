@@ -35,7 +35,7 @@ stop_remote='
     exit 1
   }
   stop_group tt_super
-  stop_group "locd|gnss_sim|crashd|tt_client|obd_gw|obd_sim|ble_sim" # T-CORE-2 Part C/D
+  stop_group "locd|gnss_sim|crashd|tt_client|tt_httpd|obd_gw|obd_sim|ble_sim"
 '
 if [[ ${1:-} == --stop ]]; then
   "$ssh_helper" "$stop_remote"
@@ -43,7 +43,7 @@ if [[ ${1:-} == --stop ]]; then
   exit
 fi
 
-files=(locd gnss_sim crashd tt_client tt_super ttctl obd_gw obd_sim ble_sim) # T-CORE-2 Part C/D
+files=(locd gnss_sim crashd tt_client tt_super ttctl tt_httpd obd_gw obd_sim ble_sim tt_m2_probe)
 staged=()
 for file in "${files[@]}"; do
   if [[ ! -x "$here/build/$file" ]]; then
@@ -53,6 +53,19 @@ for file in "${files[@]}"; do
   staged+=("$here/build/$file")
 done
 
+tests=(run_m1.sh run_m2_devices.sh run_core3.sh run_m2.sh)
+test_paths=()
+for t in "${tests[@]}"; do
+  test_paths+=("$here/test/$t")
+done
+
+if [[ -f "$here/../web/package.json" ]] && command -v npm >/dev/null 2>&1; then
+  if [[ ! -d "$here/../web/node_modules" ]]; then
+    (cd "$here/../web" && npm ci)
+  fi
+  (cd "$here/../web" && npm run build)
+fi
+
 archive=
 if [[ -d "$here/../web/dist" ]]; then
   archive=$(mktemp /tmp/telltale-web.XXXXXX)
@@ -60,26 +73,35 @@ if [[ -d "$here/../web/dist" ]]; then
   COPYFILE_DISABLE=1 tar -C "$here/../web/dist" -cf "$archive" .
   staged+=("$archive")
 fi
+
+tz_raw=$(date +%z)
+tz_sign="${tz_raw:0:1}"
+tz_hh=$((10#${tz_raw:1:2}))
+tz_mm=$((10#${tz_raw:3:2}))
+tz_min=$((tz_hh * 60 + tz_mm))
+[[ "$tz_sign" == "-" ]] && tz_min=$((-tz_min))
+
 remote_stage=$("$ssh_helper" "$stop_remote
   mkdir -p $dest && chmod 0755 $dest && mktemp -d $dest/.incoming.XXXXXX")
-"$ssh_helper" --put "${staged[@]}" "$here/test/run_m1.sh" "$here/test/run_m2_devices.sh" "$remote_stage/" # T-CORE-2 Part C/D
+"$ssh_helper" --put "${staged[@]}" "${test_paths[@]}" "$remote_stage/"
 web_install=:
 if [[ -n "$archive" ]]; then
   web_install="mkdir web && tar -xf $(basename "$archive") -C web && rm $(basename "$archive") &&
+    chmod -R a+rX web &&
     if [ -d $dest/web ]; then mv $dest/web ./old-web; fi &&
     mv web $dest/web && rm -rf ./old-web"
 fi
 "$ssh_helper" "set -e; cd $remote_stage
-  chmod 0755 ${files[*]} run_m1.sh run_m2_devices.sh # T-CORE-2 Part C/D
+  chmod 0755 ${files[*]} ${tests[*]}
   $web_install
-  mv -f ${files[*]} run_m1.sh run_m2_devices.sh $dest/ # T-CORE-2 Part C/D
+  mv -f ${files[*]} ${tests[*]} $dest/
   cd $dest
   rmdir $remote_stage
   umask 077
-  nohup $dest/tt_super </dev/null >>super.log 2>&1 &"
-for ((i=0; i<60; i++)); do
-  if "$ssh_helper" 'cat /dev/location-ctl' 2>/dev/null; then
-    echo "Telltale running in QNX."
+  TT_UTC_OFFSET_MIN=$tz_min nohup $dest/tt_super </dev/null >>super.log 2>&1 &"
+for ((i=0; i<80; i++)); do
+  if "$ssh_helper" 'cat /dev/location-ctl && /system/bin/curl -fsS http://127.0.0.1:9090/api/state >/dev/null' 2>/dev/null; then
+    echo "Telltale running in QNX (locd + tt_httpd :9090 ready)."
     exit
   fi
   sleep 0.1

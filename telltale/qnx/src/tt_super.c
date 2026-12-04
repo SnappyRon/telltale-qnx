@@ -160,15 +160,6 @@ static void exec_child(const struct child *child, int notify_fd)
         _exit(EXIT_FAILURE);
     }
 
-    if (child->uid != 0) {
-        /* Untrusted / non-root children never inherit root's super.log descriptor. */
-        int null_fd = open("/dev/null", O_WRONLY);
-        if (null_fd == -1 || dup2(null_fd, STDOUT_FILENO) == -1 ||
-            dup2(null_fd, STDERR_FILENO) == -1 ||
-            (null_fd > STDERR_FILENO && close(null_fd) == -1)) {
-            _exit(EXIT_FAILURE);
-        }
-    }
     if (child->uid == TT_CRASHD) {
         const unsigned grant = PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AOP_INHERIT_YES;
         int status = procmgr_ability(0, grant | PROCMGR_AID_PATHSPACE,
@@ -186,9 +177,30 @@ static void exec_child(const struct child *child, int notify_fd)
             _exit(EXIT_FAILURE);
         }
     }
+
+    /* A-m1: keep stderr open for ability/setuid error reporting, save a CLOEXEC
+     * backup for execv failure, and redirect child fd 1/2 to /dev/null after setuid. */
+    int null_fd = -1;
+    int err_log_fd = -1;
+    if (child->uid != 0) {
+        null_fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+        err_log_fd = fcntl(STDERR_FILENO, F_DUPFD_CLOEXEC, 3);
+        if (null_fd == -1 || err_log_fd == -1) {
+            perror("prepare child stdio isolation");
+            _exit(EXIT_FAILURE);
+        }
+    }
     if (tt_set_identity(child->uid) == -1) {
         perror("set child identity");
         _exit(EXIT_FAILURE);
+    }
+    if (null_fd != -1) {
+        if (dup2(null_fd, STDOUT_FILENO) == -1 || dup2(null_fd, STDERR_FILENO) == -1) {
+            dprintf(err_log_fd, "tt_super: redirect child stdio: %s\n", strerror(errno));
+            _exit(EXIT_FAILURE);
+        }
+        if (null_fd > STDERR_FILENO && close(null_fd) == -1)
+            _exit(EXIT_FAILURE);
     }
 
     char path[128], descriptor[32];
@@ -205,7 +217,10 @@ static void exec_child(const struct child *child, int notify_fd)
         path, (char *)(notify_fd >= 0 ? descriptor : child->role), (char *)option, NULL
     };
     execv(path, args);
-    perror(path);
+    if (err_log_fd != -1)
+        dprintf(err_log_fd, "tt_super: execv %s: %s\n", path, strerror(errno));
+    else
+        perror(path);
     _exit(EXIT_FAILURE);
 }
 
