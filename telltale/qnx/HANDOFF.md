@@ -1,0 +1,133 @@
+# Core M1 Handoff (`telltale/qnx/`)
+
+**Implementers:** `tt-core-impl-codex` (initial M1 implementation) → `tt-core-impl-agy` (A7 audit, dispatch priority investigation, receipt-lease ledger policy, acceptance verification, documentation)
+**Branch:** `tt/core` · **Target:** QNX Neutrino 8.0 (`aarch64le` in QEMU TCG; all timings below are **QEMU emulated, A/B only**)
+
+---
+
+## 1. Build, Deploy, and Test
+
+All commands run from the repository root (`QNX-hackathon-worktrees/core`). Never compile natively on macOS; always build inside the licensed `qsc-linux` container (`tools/qnx-docker.sh`).
+
+### Clean build (`-std=gnu17 -O2 -Wall -Wextra -Werror`)
+```sh
+tools/qnx-docker.sh 'make -C telltale/qnx clean && make -C telltale/qnx'
+```
+Produces six aarch64le binaries in `telltale/qnx/build/` (git-ignored): `locd`, `tt_super`, `gnss_sim`, `crashd`, `tt_client`, `ttctl`. Zero warnings.
+
+### Deploy to running QEMU target (`/data/telltale`)
+```sh
+telltale/qnx/deploy.sh          # stop -> stage -> atomic mv -> start tt_super
+telltale/qnx/deploy.sh --stop   # stop Telltale processes cleanly
+```
+
+### Run full M1 acceptance suite on QNX 8.0
+```sh
+tools/qemu/ssh.sh 'sh /data/telltale/run_m1.sh'
+```
+Unedited output from a clean build + deploy is captured in `telltale/qnx/test/M1_RESULTS.md`.
+
+---
+
+## 2. QNX 8.0 API Decisions and Official Documentation Citations
+
+Every QNX API was checked against SDP 8.0 headers (`~/qnx800/target/qnx/usr/include`) and the official QNX SDP 8.0 documentation (https://www.qnx.com/developers/docs/8.0/com.qnx.doc.qnxsdp.nav/topic/bookset.html). This table also serves COMPLIANCE C6 (README file → function → QNX API mapping):
+
+| File & Function | QNX 8.0 API | Design Decision & Official QNX 8.0 Doc Reference |
+|---|---|---|
+| `src/locd.c` `attach_devices()`, `open_device()`, `read_device()`, `write_control()` | `dispatch_create()`, `resmgr_attach()`, `iofunc_func_init()`, `iofunc_attr_init()`, `iofunc_open()`, `iofunc_ocb_attach()`, `iofunc_read_verify()`, `iofunc_write_verify()`, `resmgr_msgget()`, `MsgReply()` | Exposes `/dev/location` (`0444`), `/dev/location-ctl` (`0666`), and `/dev/location-ledger` (`0444`) on a single dispatch loop; custom `struct location_ocb` stores client `uid`, revocation `generation`, and snapshot `ledger_end`. Uses `_RESMGR_NOREPLY` after `MsgReply()` so offset updates happen only when the client receives the payload. Docs: [resmgr_attach()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/r/resmgr_attach.html), [iofunc_ocb_attach()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/i/iofunc_ocb_attach.html), [resmgr_msgget()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/r/resmgr_msgget.html). |
+| `src/ipc.c` `tt_client_uid()` (used by `locd.c` and `crashd.c`) | `ConnectClientInfo(scoid, &info, 0)` | Kernel-verified effective UID (`info.cred.euid`) on every `open`, `read`, `write`, GNSS fix `MsgSend`, and crash pulse (`pulse->scoid`). Client-supplied role strings (`nav`, `cloud`, etc.) only select formatting in `tt_client` and are ignored by `locd`. Passing `ngroups = 0` avoids supplementary-group buffer sizing since Telltale authorizes strictly on `euid`. Doc: [ConnectClientInfo()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/connectclientinfo.html). |
+| `src/locd.c` `run()`, `receive_fix()` & `src/gnss_sim.c` `main()` | `message_attach()`, `name_attach()`, `name_open()`, `name_close()`, `MsgSend()`, `MsgReply()`, `MsgError()`, `TimerTimeout()` | `gnss_sim` (uid 250, `SCHED_FIFO` 20) sends `struct tt_fix` (`TT_MSG_FIX`) over native QNX message passing to `telltale_gnss` with a 200 ms `CLOCK_MONOTONIC` send/reply kernel timeout (`_NTO_TIMEOUT_SEND \| _NTO_TIMEOUT_REPLY`) so a guardian restart never wedges the simulator. Docs: [message_attach()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/message_attach.html), [name_attach()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/n/name_attach.html), [TimerTimeout()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/t/timertimeout.html). |
+| `src/ipc.c` `tt_fixed_channel()`, `tt_disconnect()`; `src/locd.c` `crash_loop()`, `release_sos()`; `src/crashd.c` `send_crash()` | `ChannelCreate(_NTO_CHF_FIXED_PRIORITY \| _NTO_CHF_DISCONNECT \| _NTO_CHF_UNBLOCK)`, `dispatch_create_channel()`, `MsgSendPulsePtr()`, `MsgReceive()`, `ConnectDetach()` | Dedicated `SCHED_FIFO` 40 crash thread on a fixed-priority channel (`telltale_locd`) so crash pulses at priority 40 preempt the dispatch thread (base 25) and `tt_super` (30), and lower-priority senders cannot drag the crash thread down. Disconnect pulses (`_PULSE_CODE_DISCONNECT`) call `ConnectDetach(pulse->scoid)` to prevent kernel scoid leaks. Docs: [ChannelCreate()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/channelcreate.html), [dispatch_create_channel()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/d/dispatch_create_channel.html), [MsgSendPulsePtr()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgsendpulseptr.html), [MsgReceive()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgreceive.html), [ConnectDetach()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/connectdetach.html). |
+| `src/locd.c` `release_sos()` & `src/crashd.c` `send_crash()` | `ClockCycles()`, `SYSPAGE_ENTRY(qtime)->cycles_per_sec` | `crashd` embeds the 64-bit hardware counter (`ClockCycles()`) inside the pulse pointer payload (`sival_ptr`); `locd` latches the atomic SOS deadline, reads `ClockCycles()` again, and converts the cycle delta to `latency_us` via `cycles_per_sec`. Doc: [ClockCycles()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/clockcycles.html). |
+| `src/locd.c` `run()`, `src/tt_super.c` `exec_child()`, `src/crashd.c` `main()` | `procmgr_ability()` (`PROCMGR_ADN_ROOT`, `PROCMGR_ADN_NONROOT`, `PROCMGR_AID_PATHSPACE`, `PROCMGR_AID_CONNECTION`, `PROCMGR_AOP_DENY`, `PROCMGR_AOP_LOCK`, `PROCMGR_AID_EOL`) | Principle of least privilege: `locd` attaches `/dev/location*` and starts its `SCHED_FIFO` 40 thread, then denies and locks all unlocked root-domain abilities in one `PROCMGR_AID_EOL` call. `tt_super` grants `crashd` (uid 260) only `PATHSPACE` + `CONNECTION` across `execv`, and `crashd` immediately denies and locks `PATHSPACE` after `name_attach()`. Doc: [procmgr_ability()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/procmgr_ability.html). |
+
+---
+
+## 3. Investigation: Why `pidin` Shows `locd` Thread 1 at `10f`/`15f`/`35f` While Startup Logs `dispatch_base=25 FIFO`
+
+**Finding:** Working as designed — this is QNX Neutrino's **message-driven priority inheritance** on `locd`'s resource-manager channel, contrasted with `_NTO_CHF_FIXED_PRIORITY` on `locd`'s crash-pulse channel.
+
+1. `tt_super` spawns `locd` at `SCHED_FIFO` priority **25** (`TT_LOC_PRIO`, matching `ARCHITECTURE.md` §3). Before serving clients, `locd` verifies `pthread_getschedparam(pthread_self()) == (SCHED_FIFO, 25)` and logs `dispatch_base=25 FIFO` (`src/locd.c:661-673`).
+2. `dispatch_create()` creates `locd`'s resource-manager channel **without** `_NTO_CHF_FIXED_PRIORITY`. Per QNX SDP 8.0 (`ChannelCreate()` and [System Architecture: IPC](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc.html)):
+   > *"By default, when a message is received from a channel, the thread priority of the receiver is set to match that of the thread that sent the message. This basic priority inheritance prevents priority inversion."*
+3. Therefore, `locd` tid 1 dynamically adopts the priority of the last client it serviced (`SCHED_FIFO` policy stays `f`, numerical priority tracks the sender):
+   - After an `OTHER 10` client (`nav`/`cloud`/`insurer`) reads `/dev/location` or `/dev/location-ctl`, `pidin` shows tid 1 at **`10f`** — so an ordinary app's read cannot preempt `gnss_sim` (`20f`).
+   - After `gnss_sim` (`20f`) delivers a fix, tid 1 runs at **`20f`**.
+   - After `sos` (`35f`) reads `/dev/location`, tid 1 is boosted to **`35f`** — so an active emergency read preempts background traffic and avoids priority inversion.
+4. Meanwhile, `locd` tid 2 (`crash_loop`) receives on `tt_fixed_channel(TT_PULSE_NAME)`, which passes `_NTO_CHF_FIXED_PRIORITY` (`src/ipc.c:39`), keeping tid 2 permanently pinned at **`40f`** (`TT_CRASH_PRIO`).
+
+**On-target verification (`test/run_m1.sh` A7):** `on -p 15f /data/telltale/ttctl as 210 /data/telltale/tt_client nav --once` causes `pidin -p <locd> -F '%b %p'` to immediately report tid 1 at **`15f`** (no other Telltale process runs at 15) and tid 2 at **`40f`**. Documented in `src/locd.c:654-660`.
+
+---
+
+## 4. Ledger Growth Policy: Signed Receipt Leases (`src/locd.c`)
+
+**Problem:** Writing and `fsync()`ing a receipt on every 1 Hz read produced ~1 receipt/s per leaving client (~460–1,500 lines in minutes), costing a disk flush per second while repeating identical `(client, precision)` pairs.
+
+**Policy implemented (`cover_disclosure()` in `src/locd.c:50-65, 297-325`):**
+- A receipt is a **signed 30-second lease** (`RECEIPT_LEASE_MS = 30000`, tracked on `CLOCK_MONOTONIC`).
+- **Fail-closed ordering:** Before the *first* disclosure of a flow leaves `locd`, `tt_receipt()` appends and `fsync()`s the HMAC-chained record (`seq|ts_ms|client|precision|data|mac`). If `tt_receipt()` fails, non-SOS reads fail with `EIO` (`SOS` still releases location and logs to stderr).
+- Subsequent reads by the **same client** at the **same precision** reuse that receipt's `seq` until any of:
+  1. 30 s (`CLOCK_MONOTONIC`) elapses;
+  2. `generation` increments (any tightening of mode, e.g. `sharing → discreet` or `→ unfollow`);
+  3. `precision` changes (e.g. `unfollow → discreet` or `discreet → sharing`);
+  4. `sos_deadline` changes (a new crash pulse arrives); or
+  5. `locd` restarts (leases live only in memory, so a restarted guardian always writes a fresh receipt before its first disclosure).
+- **Contract preserved:**
+  - Ledger line format (`seq|ts_ms|client|precision|data|mac`), hash chain, and `ttctl verify` are completely unchanged.
+  - Every `disclosure` event in `events.jsonl` still fires on every read and carries the `seq` of the durable receipt covering it.
+  - Exact per-read `served` and `refused` counters remain in `/dev/location-ctl`.
+- **Measured result (`test/M1_RESULTS.md`):**
+  - 5 consecutive `insurer` reads add **1** receipt (`seq=1572`), cited by all 5 disclosure events.
+  - Switching `unfollow → discreet` and reading `cloud` twice writes **1** fresh `cloud|city` receipt (`seq=1573`) before disclosure.
+  - Across the entire **52 s** M1 acceptance run (mode transitions, retries, crash release, `slay -s KILL locd`), the ledger grew by **9 receipts total** (~2 receipts/min/active leaving flow in steady state).
+  - Startup verification of 1,126 persisted receipts took **0.02 s** on QEMU (`~18 µs/receipt`, emulated).
+
+---
+
+## 5. A7 Code Audit Summary
+
+Audited all 10 source files (`locd.c`, `ledger.c`, `tt_super.c`, `clients.c`, `crashd.c`, `gnss_sim.c`, `ttctl.c`, `common.c`, `ipc.c`, `events.c`) and 3 headers:
+
+1. **Every QNX and POSIX call checked:**
+   - Verified `ChannelCreate`, `ConnectClientInfo`, `ConnectDetach`, `MsgSend`, `MsgSendPulsePtr`, `MsgReceive`, `MsgReply`, `MsgError`, `TimerTimeout`, `dispatch_create`, `dispatch_create_channel`, `dispatch_context_alloc`, `dispatch_block`, `dispatch_handler`, `resmgr_attach`, `resmgr_msgget`, `iofunc_open`, `iofunc_ocb_attach`, `iofunc_read_verify`, `iofunc_write_verify`, `message_attach`, `name_attach`, `name_open`, `name_close`, `procmgr_ability`, `pthread_attr_*`, `pthread_create`, `pthread_getschedparam`, `sched_setscheduler`, `sigemptyset`/`sigaddset`/`sigprocmask`/`sigtimedwait`, `open`/`pread`/`read`/`write`/`fsync`/`close`/`fstat`/`lstat`/`fchown`/`fchmod`/`rename`/`unlink`/`mkdir`/`fcntl`/`pipe`/`fork`/`execv`/`waitpid`/`kill`/`setgroups`/`setgid`/`setuid`/`setrlimit`.
+   - **Fixes landed during audit:**
+     - `src/locd.c`: retry `pread()` on `EINTR` in `read_ledger()`; initialize `events_fd = -1`; emit `{"type":"mode","mode":"unfollow"}` event if persisting a tighter mode fails and forces fail-closed `TT_UNFOLLOW`.
+     - `src/tt_super.c`: `defer()` now restarts a healthy child (`failures == 1`, i.e., ran ≥ 5 s) **immediately** (`restart_ms = now`) instead of imposing an unconditional 100 ms delay before the first restart, reducing emulated `slay -s KILL locd` downtime from **139 ms → 30 ms** while preserving exponential backoff (`100 ms .. 3.2 s`) on repeated crashes.
+     - `src/clients.c`: retry `read()` on `EINTR` in `read_fix()`; suppress expected `EBADF` from `close()` when the server connection disappeared because `locd` was killed (verified zero fd leaks via `pidin -p <pid> fds`).
+     - `src/common.c`: guard `tt_sleep_ms()` against negative durations (`EINVAL`).
+2. **No unbounded buffers:**
+   - All stack buffers have fixed compile-time bounds and checked lengths (`RECORD_MAX = 256` in `ledger.c`, `line[512]` in `events.c`, `command[32]` in `write_control` rejecting `want >= sizeof command` and embedded NULs, `buffer[4096]` chunked `pread` in `read_ledger` and `tt_verify`, `msg_max_size = 2048` on `resmgr_attr_t` and `message_attr_t`). Dynamic allocation is limited to one `calloc(1, sizeof(struct location_ocb))` per open fd, freed via `ocb_free`.
+3. **Signed time maths:**
+   - `tt_ms()` returns `int64_t` (`-1` on failure, checked at every call site). Monotonic deadlines (`sos_deadline`, `expires_ms`, `restart_ms`, `detected_ms`) use `int64_t` on `CLOCK_MONOTONIC`. `ClockCycles()` delta checks `end >= start && end - start <= INT64_MAX` before casting (`src/locd.c:453`).
+4. **No secrets, PII, binaries, or unattributed third-party code:**
+   - `/data/telltale/key` is generated at first boot on target from `/dev/urandom` (`0600`, root-owned) and never exists in the repo.
+   - `qnx_core/src/sha256.c` is repo-original FIPS 180-4 / RFC 2104 C code under the root MIT `LICENSE`; zero external C dependencies.
+   - Synthetic central-Sydney loop waypoints in `src/gnss_sim.c`; no real user addresses or PII.
+
+---
+
+## 6. Acceptance Criteria Status (A1–A8)
+
+All criteria verified on QNX 8.0 (`QEMU_virt aarch64le`); full unedited transcript in `telltale/qnx/test/M1_RESULTS.md`:
+
+| ID | Criterion | Verdict | Evidence (`test/M1_RESULTS.md`) |
+|---|---|---|---|
+| **A1** | Per-uid precision (`nav` 210 exact+speed, `cloud` 220 exact/city/refused, `insurer` 230 speed, `sos` 240 refused before crash, unknown 300 refused) | **PASS** | Lines 8–18 (`PASS A1`); uid 220 passing `nav` role string in discreet mode still receives `city -33.9,151.2` (kernel `euid` wins). |
+| **A2** | Unfollow revokes already-open `cloud` handle (stays revoked even after re-enabling `sharing`); non-compliant `cloud` gets `0/50` | **PASS** | Lines 19–25 (`held step 1` & `held step 2` both `errno=13`; `0/50 granted, 50/50 explicitly refused`; `nav` unaffected). |
+| **A3** | Only uid 200 (driver) or root can change mode or read `/dev/location-ledger` | **PASS** | Lines 26–32 (uids 220 and 300 denied on both `mode` and `cat /dev/location-ledger`; root and uid 200 succeed). |
+| **A4** | Authenticated crash pulse releases SOS; `crash` event logs `latency_us` (emulated) | **PASS** | Lines 33–40 (uid 300 denied crash trigger; uid 200 triggers `crashd` → `locd` pulse; uid 240 receives exact fix while uid 220 stays refused; `{"type":"crash","latency_us":925,...}` QEMU emulated, A/B only). |
+| **A5** | `slay -s KILL locd` → `tt_super` restarts `locd` fail-closed (`unfollow` restored before serving, `cloud` refused across window, SOS still released, `guardian_restart` event logged) | **PASS** | Lines 41–52 (`pid 53153809 -> 54603806`, `downtime_ms: 30` emulated, `mode_restored: "unfollow"`, `sos_released=1`, uid 240 exact fix works). |
+| **A6** | Persisted ledger survives restart byte-for-byte, `ttctl verify` passes, 1-byte tamper caught at exact entry, growth bounded by receipt leases | **PASS** | Lines 53–67 (1,571 pre-restart entries match byte-for-byte; 1-byte edit at byte 51 fails with `"bad_entry":0`; 5 insurer reads = 1 receipt; 9 receipts over 52 s run). |
+| **A7** | Zero warnings (`-Wall -Wextra -Werror`), every QNX/POSIX call checked, runtime UIDs/priorities verified, no secrets/binaries in git | **PASS** | Clean build above (exit 0, 0 warnings); lines 68–82 (`tt_super` `0/30f`, `gnss_sim` `250/20f`, `crashd` `260/40f`, `tt_client` `210,220,230/10o` & `240/35f`, `locd` tid 1 `15f` inherited / base `25f`, tid 2 `40f`; `/data/telltale/key` `0600`). |
+| **A8** | Unedited `run_m1.sh` output in `test/M1_RESULTS.md` + `HANDOFF.md` | **PASS** | `telltale/qnx/test/M1_RESULTS.md` and this file. |
+
+---
+
+## 7. Known Gaps & Out-of-Scope Items (Deferred to M2)
+
+- **Out of M1 scope (per `T-CORE-1.md`):** `tt_httpd` (`:9090` HTTP + SSE bridge), `obd_gw` + `obd_sim` (`/dev/obd`), `ble_sim` (`/dev/ble`). Note for M2: per `docs/compliance/official-resources.md`, check `https://oss.qnx.com/` / `github.com/qnx-ports` (MIT/BSD/Apache only) before writing `tt_httpd` from scratch.
+- **Long-running file retention:** Receipt leases cut `ledger.log` growth ~30×, and startup verification is ~18 µs/receipt on QEMU, but neither `ledger.log` nor `events.jsonl` rotates yet. Sealed ledger segments + `events.jsonl` rotation with `tt_httpd` are noted in `telltale/qnx/QUESTIONS.md` (Q3).
+- **Disclosure event `seq` semantics:** Multiple `disclosure` events covered by the same 30 s receipt lease cite the same receipt `seq` (`QUESTIONS.md` Q1–Q2); Web/AI consumers should not treat `disclosure.seq` as a unique per-event key.
+- **Process-manager security policy vs `procmgr_ability()`:** As noted in the QNX 8.0 `procmgr_ability()` docs, a compiled system security policy (`secpol`) is stronger than runtime `procmgr_ability()` in production vehicles; runtime `procmgr_ability()` + UID isolation is used here so Telltale deploys onto the stock `mkqnximage` guest without rebuilding the OS image.
