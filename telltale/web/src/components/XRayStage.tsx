@@ -49,10 +49,10 @@ const ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     subtitle: 'In-cabin turn-by-turn',
     uidLabel: 'UID 210',
     leavesCarLabel: 'STAYS IN CAR',
-    fullPath: 'M 412 228 C 345 228, 305 118, 224 118',
+    fullPath: 'M 412 228 C 350 228, 308 118, 240 118',
     gatePath: 'M 412 228 C 388 228, 370 205, 352 192',
     gatePoint: { x: 352, y: 192 },
-    cardBox: { x: 20, y: 60, w: 204, h: 116 },
+    cardBox: { x: 14, y: 58, w: 226, h: 118 },
     align: 'left',
   },
   {
@@ -61,22 +61,22 @@ const ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     subtitle: 'SCHED_FIFO 35 · Emergency',
     uidLabel: 'UID 240',
     leavesCarLabel: 'CRASH PULSE ONLY',
-    fullPath: 'M 412 292 C 345 292, 305 398, 224 398',
+    fullPath: 'M 412 292 C 350 292, 308 398, 240 398',
     gatePath: 'M 412 292 C 388 292, 370 315, 352 328',
     gatePoint: { x: 352, y: 328 },
-    cardBox: { x: 20, y: 340, w: 204, h: 116 },
+    cardBox: { x: 14, y: 338, w: 226, h: 118 },
     align: 'left',
   },
   {
     id: 'cloud',
     title: 'Owner App / Cloud',
-    subtitle: 'Carmaker telematics uplink',
+    subtitle: "A carmaker's cloud uplink",
     uidLabel: 'UID 220',
     leavesCarLabel: 'LEAVES CAR',
-    fullPath: 'M 498 228 C 568 228, 608 118, 696 118',
+    fullPath: 'M 498 228 C 562 228, 604 118, 680 118',
     gatePath: 'M 498 228 C 524 228, 542 206, 560 192',
     gatePoint: { x: 560, y: 192 },
-    cardBox: { x: 696, y: 60, w: 204, h: 116 },
+    cardBox: { x: 680, y: 58, w: 226, h: 118 },
     align: 'right',
   },
   {
@@ -85,10 +85,10 @@ const ENDPOINTS: ReadonlyArray<EndpointSpec> = [
     subtitle: 'Usage-based policy feed',
     uidLabel: 'UID 230',
     leavesCarLabel: 'LEAVES CAR',
-    fullPath: 'M 498 292 C 568 292, 608 398, 696 398',
+    fullPath: 'M 498 292 C 562 292, 604 398, 680 398',
     gatePath: 'M 498 292 C 524 292, 542 314, 560 328',
     gatePoint: { x: 560, y: 328 },
-    cardBox: { x: 696, y: 340, w: 204, h: 116 },
+    cardBox: { x: 680, y: 338, w: 226, h: 118 },
     align: 'right',
   },
 ];
@@ -159,17 +159,16 @@ export function XRayStage({
   obdStatus,
   nowMs,
 }: XRayStageProps) {
-  const flowMap = new Map<ClientId, ClientFlow>();
-  for (const f of flows) {
-    flowMap.set(f.client, f);
-  }
+  const specById = new Map<ClientId, EndpointSpec>(
+    ENDPOINTS.map((ep) => [ep.id, ep]),
+  );
 
   return (
     <section class="panel xray-panel" aria-label="Vehicle Location Data-Flow X-Ray">
       <header class="panel-header">
         <div class="panel-title-group">
           <span class="panel-eyebrow">LIVE DATA-FLOW X-RAY</span>
-          <h2 class="panel-title">QNX Location Guardian (`/dev/location`)</h2>
+          <h2 class="panel-title">QNX Location Guardian (/dev/location)</h2>
         </div>
         <div class="xray-legend" aria-label="Flow precision legend">
           <span class="legend-item">
@@ -257,63 +256,63 @@ export function XRayStage({
               opacity={mode === 'unfollow' ? '0.65' : '0.45'}
             />
             <rect
-              x="492"
-              y="16"
-              width="138"
-              height="20"
+              x="484"
+              y="14"
+              width="154"
+              height="22"
               rx="4"
               fill="#0D131C"
               stroke="#243244"
             />
             <text
               x="561"
-              y="29.5"
+              y="29"
               text-anchor="middle"
-              fill="#94A3B8"
-              font-size="9.5"
+              fill="#CBD5E1"
+              font-size="12"
               font-weight="600"
-              letter-spacing="0.08em"
             >
               EXTERNAL UPLINK GATE
             </text>
 
             <rect
-              x="292"
-              y="16"
-              width="120"
-              height="20"
+              x="284"
+              y="14"
+              width="136"
+              height="22"
               rx="4"
               fill="#0D131C"
               stroke="#243244"
             />
             <text
               x="352"
-              y="29.5"
+              y="29"
               text-anchor="middle"
-              fill="#94A3B8"
-              font-size="9.5"
+              fill="#CBD5E1"
+              font-size="12"
               font-weight="600"
-              letter-spacing="0.08em"
             >
               IN-CABIN / SAFETY
             </text>
           </g>
 
-          {/* Flow conduits & pulse animations */}
-          {ENDPOINTS.map((ep) => {
-            const flow: ClientFlow = flowMap.get(ep.id) ?? {
-              client: ep.id,
-              precision: 'none',
-              served: 0,
-              refused: 0,
-              leaves_car: ep.id !== 'navigation',
-            };
+          {/* Flow conduits & pulse animations driven directly by state.flows */}
+          {flows.map((flow) => {
+            const ep = specById.get(flow.client);
+            if (!ep) return null;
             const act = activity[ep.id];
             const spec = strokeSpecForFlow(ep.id, flow.precision, sosReleased);
             const isActiveFlow = flow.precision !== 'none';
             const recentDisclosure = nowMs - act.lastDisclosureAt < 900;
-            const recentRefusal = nowMs - act.lastRefusalAt < 950;
+            // Dormant SOS checks are expected background state; reserve red gate flash for active blocks.
+            const recentRefusal =
+              nowMs - act.lastRefusalAt < 1150 && act.lastRefusalReason !== 'dormant';
             const pulseColor = ep.id === 'sos' && sosReleased ? '#FB7185' : '#7DD3FC';
+            const leavesText = flow.leaves_car
+              ? ep.id === 'sos'
+                ? 'CRASH PULSE ONLY'
+                : 'LEAVES CAR'
+              : 'STAYS IN CAR';
 
             return (
               <g key={ep.id} data-client-flow={ep.id}>
@@ -362,36 +361,56 @@ export function XRayStage({
                       d={ep.gatePath}
                       fill="none"
                       stroke="#EF4444"
-                      stroke-width="3.6"
+                      stroke-width="4"
                       stroke-linecap="round"
                     />
                     <circle
                       cx={ep.gatePoint.x}
                       cy={ep.gatePoint.y}
-                      r="9"
+                      r="11"
                       fill="#EF4444"
-                      fill-opacity="0.28"
-                      stroke="#F87171"
-                      stroke-width="2"
+                      fill-opacity="0.36"
+                      stroke="#FCA5A5"
+                      stroke-width="2.2"
                     />
                     <line
-                      x1={ep.gatePoint.x - 4}
-                      y1={ep.gatePoint.y - 4}
-                      x2={ep.gatePoint.x + 4}
-                      y2={ep.gatePoint.y + 4}
-                      stroke="#FCA5A5"
-                      stroke-width="2"
+                      x1={ep.gatePoint.x - 4.5}
+                      y1={ep.gatePoint.y - 4.5}
+                      x2={ep.gatePoint.x + 4.5}
+                      y2={ep.gatePoint.y + 4.5}
+                      stroke="#FFFFFF"
+                      stroke-width="2.2"
                       stroke-linecap="round"
                     />
                     <line
-                      x1={ep.gatePoint.x + 4}
-                      y1={ep.gatePoint.y - 4}
-                      x2={ep.gatePoint.x - 4}
-                      y2={ep.gatePoint.y + 4}
-                      stroke="#FCA5A5"
-                      stroke-width="2"
+                      x1={ep.gatePoint.x + 4.5}
+                      y1={ep.gatePoint.y - 4.5}
+                      x2={ep.gatePoint.x - 4.5}
+                      y2={ep.gatePoint.y + 4.5}
+                      stroke="#FFFFFF"
+                      stroke-width="2.2"
                       stroke-linecap="round"
                     />
+                    <rect
+                      x={ep.gatePoint.x - 58}
+                      y={ep.gatePoint.y - 34}
+                      width="116"
+                      height="19"
+                      rx="4"
+                      fill="#450A0A"
+                      stroke="#EF4444"
+                      stroke-width="1"
+                    />
+                    <text
+                      x={ep.gatePoint.x}
+                      y={ep.gatePoint.y - 21}
+                      text-anchor="middle"
+                      fill="#FEE2E2"
+                      font-size="12"
+                      font-weight="700"
+                    >
+                      EACCES · BLOCKED
+                    </text>
                   </g>
                 )}
 
@@ -417,28 +436,27 @@ export function XRayStage({
                   {/* Top metadata row: Leaves/Stays pill + UID */}
                   <rect
                     x="12"
-                    y="11"
-                    width={ep.id === 'sos' ? 104 : 84}
-                    height="17"
+                    y="9"
+                    width={ep.id === 'sos' ? 126 : 104}
+                    height="19"
                     rx="4"
                     fill={ep.id === 'navigation' ? '#0F293A' : '#161F2C'}
                   />
                   <text
                     x="18"
-                    y="22.5"
-                    fill={ep.id === 'navigation' ? '#38BDF8' : '#94A3B8'}
-                    font-size="8.8"
+                    y="23"
+                    fill={ep.id === 'navigation' ? '#7DD3FC' : '#CBD5E1'}
+                    font-size="12"
                     font-weight="700"
-                    letter-spacing="0.06em"
                   >
-                    {ep.leavesCarLabel}
+                    {leavesText}
                   </text>
                   <text
                     x={ep.cardBox.w - 12}
-                    y="22.5"
+                    y="23"
                     text-anchor="end"
-                    fill="#64748B"
-                    font-size="9.5"
+                    fill="#94A3B8"
+                    font-size="12"
                     font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
                   >
                     {ep.uidLabel}
@@ -449,21 +467,21 @@ export function XRayStage({
                     x="12"
                     y="45"
                     fill="#F1F5F9"
-                    font-size="14"
-                    font-weight="600"
+                    font-size="16"
+                    font-weight="650"
                   >
                     {ep.title}
                   </text>
-                  <text x="12" y="61" fill="#94A3B8" font-size="10.5">
+                  <text x="12" y="62" fill="#CBD5E1" font-size="12">
                     {ep.subtitle}
                   </text>
 
                   {/* Precision status pill */}
                   <rect
                     x="12"
-                    y="72"
-                    width="96"
-                    height="19"
+                    y="71"
+                    width="116"
+                    height="21"
                     rx="4"
                     fill={
                       ep.id === 'sos' && sosReleased
@@ -482,19 +500,18 @@ export function XRayStage({
                     stroke-width="0.9"
                   />
                   <text
-                    x="60"
-                    y="84.5"
+                    x="70"
+                    y="85.5"
                     text-anchor="middle"
                     fill={
                       ep.id === 'sos' && sosReleased
-                        ? '#FDA4AF'
+                        ? '#FECACA'
                         : isActiveFlow
-                          ? '#7DD3FC'
-                          : '#94A3B8'
+                          ? '#BAE6FD'
+                          : '#CBD5E1'
                     }
-                    font-size="9.5"
+                    font-size="12"
                     font-weight="700"
-                    letter-spacing="0.05em"
                   >
                     {spec.label}
                   </text>
@@ -502,19 +519,19 @@ export function XRayStage({
                   {/* Live API Served / Refused counters */}
                   <text
                     x="12"
-                    y="105"
-                    fill="#94A3B8"
-                    font-size="10.5"
+                    y="107"
+                    fill="#CBD5E1"
+                    font-size="12"
                     font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
                   >
-                    Served: <tspan fill="#E2E8F0" font-weight="600">{flow.served}</tspan>
+                    Served: <tspan fill="#F8FAFC" font-weight="700">{flow.served}</tspan>
                   </text>
                   <text
                     x={ep.cardBox.w - 12}
-                    y="105"
+                    y="107"
                     text-anchor="end"
-                    fill={recentRefusal || flow.refused > 0 ? '#FCA5A5' : '#64748B'}
-                    font-size="10.5"
+                    fill={recentRefusal || flow.refused > 0 ? '#FECACA' : '#94A3B8'}
+                    font-size="12"
                     font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
                   >
                     Refused: <tspan font-weight="700">{flow.refused}</tspan>
@@ -617,7 +634,7 @@ export function XRayStage({
             <circle
               cx="0"
               cy="4"
-              r="23"
+              r="26"
               fill="#0A1522"
               stroke={sosReleased ? '#F43F5E' : '#38BDF8'}
               stroke-width="1.8"
@@ -627,22 +644,21 @@ export function XRayStage({
               x="0"
               y="1"
               text-anchor="middle"
-              fill="#E2E8F0"
-              font-size="9.5"
+              fill="#F1F5F9"
+              font-size="12"
               font-weight="700"
-              letter-spacing="0.05em"
             >
               locd
             </text>
             <text
               x="0"
-              y="12"
+              y="14"
               text-anchor="middle"
-              fill="#38BDF8"
-              font-size="7.8"
+              fill="#7DD3FC"
+              font-size="12"
               font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
             >
-              UID GATE
+              UID
             </text>
 
             {/* OBD-II footwell port marker (driver side lower dash) */}
@@ -651,15 +667,12 @@ export function XRayStage({
                 <circle
                   cx="0"
                   cy="0"
-                  r="5.5"
-                  fill={
-                    obdStatus === 'flagged'
-                      ? '#EF4444'
-                      : obdStatus === 'blocked'
-                        ? '#38BDF8'
-                        : '#475569'
-                  }
+                  r="5"
+                  fill={obdStatus === 'known' ? '#475569' : '#38BDF8'}
                 />
+                {obdStatus === 'flagged' && (
+                  <circle cx="0" cy="0" r="9" fill="none" stroke="#38BDF8" stroke-width="1.2" />
+                )}
                 <title>{`OBD-II diagnostic port: ${obdStatus}`}</title>
               </g>
             )}
@@ -667,51 +680,50 @@ export function XRayStage({
             {/* Rear cargo BLE sighting marker when flagged */}
             {bleFlagged && (
               <g transform="translate(22, 76)">
-                <circle cx="0" cy="0" r="5.5" fill="#EF4444" />
-                <circle cx="0" cy="0" r="10" fill="none" stroke="#F87171" stroke-width="1.2" />
+                <circle cx="0" cy="0" r="5" fill="#38BDF8" />
+                <circle cx="0" cy="0" r="9.5" fill="none" stroke="#7DD3FC" stroke-width="1.2" />
                 <title>Flagged unknown BLE tag travelling across trips</title>
               </g>
             )}
           </g>
 
           {/* Live GNSS Vehicle Telemetry Pill below car */}
-          <g transform="translate(325, 412)">
+          <g transform="translate(310, 408)">
             <rect
-              width="260"
-              height="62"
+              width="290"
+              height="68"
               rx="9"
               fill="#0D131C"
               stroke="#223042"
               stroke-width="1.2"
             />
             <text
-              x="130"
-              y="20"
+              x="145"
+              y="21"
               text-anchor="middle"
-              fill="#94A3B8"
-              font-size="9.5"
+              fill="#CBD5E1"
+              font-size="12"
               font-weight="600"
-              letter-spacing="0.07em"
             >
               GNSS RECEIVER (SIMULATED · 1 HZ)
             </text>
             <text
-              x="130"
-              y="39"
+              x="145"
+              y="42"
               text-anchor="middle"
               fill="#F8FAFC"
-              font-size="12.5"
-              font-weight="600"
+              font-size="16"
+              font-weight="650"
               font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
             >
               {`${position.lat.toFixed(5)}°, ${position.lon.toFixed(5)}°`}
             </text>
             <text
-              x="130"
-              y="54"
+              x="145"
+              y="59"
               text-anchor="middle"
-              fill="#38BDF8"
-              font-size="10.5"
+              fill="#7DD3FC"
+              font-size="12.5"
               font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
             >
               {`${position.kmh} km/h · Trip #${position.trip}${

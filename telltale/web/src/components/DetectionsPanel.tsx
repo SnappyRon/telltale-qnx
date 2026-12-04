@@ -92,19 +92,19 @@ export function DetectionsPanel({
             unknownBle.map((item) => (
               <div key={item.tag} class="detection-item-block">
                 <div class="detection-headline">
-                  {`Tag "${item.tag}" · ${item.trips_seen} ${
+                  {`Bluetooth tracker tag "${item.tag}" · ${item.trips_seen} ${
                     item.trips_seen === 1 ? 'trip' : 'trips'
                   } over ${item.days} ${item.days === 1 ? 'day' : 'days'}`}
                 </div>
                 <div class="detection-meta">
                   {item.status === 'flagged'
-                    ? 'Unrecognised BLE payload travelling across repeated trips'
+                    ? 'Unrecognised Bluetooth tracker tag travelling across repeated trips'
                     : 'Below multi-trip threshold — observing across ignition cycles'}
                 </div>
               </div>
             ))
           ) : (
-            <div class="detection-meta">No unrecognised Bluetooth tags observed</div>
+            <div class="detection-meta">No unrecognised Bluetooth tracker tags observed</div>
           )}
 
           {knownBle.length > 0 && (
@@ -120,7 +120,7 @@ export function DetectionsPanel({
           data-detection="obd"
         >
           <div class="detection-card-top">
-            <span class="detection-kind">OBD-II Diagnostic Port (`/dev/obd`)</span>
+            <span class="detection-kind">OBD-II Diagnostic Port (/dev/obd)</span>
             <span
               class={`mini-badge ${
                 flaggedObdCount > 0

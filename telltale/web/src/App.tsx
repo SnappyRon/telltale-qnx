@@ -132,6 +132,12 @@ export function App() {
     try {
       const res = await fetchLedger();
       setLedger(res.entries);
+      // Keep intact entry count live as new signed disclosures append to the ledger.
+      setVerifyState((prev) =>
+        prev && prev.ok
+          ? { ok: true, entries: res.entries.length, bad_entry: null }
+          : prev,
+      );
 
       // Seed cloud phone observation from latest recorded cloud receipt if not yet observed live.
       const lastCloud = [...res.entries].reverse().find((e) => e.client === 'cloud');
@@ -361,9 +367,11 @@ export function App() {
           setRestartInfo({ modeRestored: ev.mode_restored, atMs: eventLocalNow });
           setState((prev) => {
             if (!prev) return prev;
+            const nextMode =
+              typeof ev.mode_restored === 'string' ? ev.mode_restored : prev.mode;
             return {
               ...prev,
-              mode: ev.mode_restored,
+              mode: nextMode,
               guardian: {
                 pid: ev.pid,
                 restarts: prev.guardian.restarts + 1,
@@ -528,7 +536,7 @@ export function App() {
     return (
       <div class="loading-shell">
         <div class="loading-card">
-          <div class="loading-title">Connecting to Telltale QNX Bridge (`/api/state`)…</div>
+          <div class="loading-title">Connecting to Telltale QNX Bridge (/api/state)…</div>
           {apiError && <div class="loading-error">{apiError}</div>}
         </div>
       </div>
@@ -668,14 +676,14 @@ export function App() {
         </div>
       </main>
 
-      {/* Honest-Scope & Prior-Art Footer (ARCHITECTURE §6 & T-WEB-1) */}
+      {/* Honest-Scope & Prior-Art Footer (ARCHITECTURE §6 & T-WEB-1; brand-free per COMPLIANCE C8) */}
       <footer class="honest-footer">
         <span class="footer-primary">
           BLE, OBD and GNSS are simulated · QEMU timings are emulated (A/B only) · Applies to
           architectures where QNX owns GNSS
         </span>
         <span class="footer-credits">
-          Prior art: OEM privacy modes · Ford US10531341B1 · FCA US12696094 · IETF DULT / AirGuard
+          Prior art: automaker privacy modes · US10531341B1 · US12696094 · IETF DULT
         </span>
       </footer>
     </div>

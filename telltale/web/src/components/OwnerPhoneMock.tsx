@@ -1,3 +1,4 @@
+import { useRef } from 'preact/hooks';
 import type { PrecisionLevel, PrivacyMode, VehiclePosition } from '../types';
 
 export interface CloudAppObservation {
@@ -18,17 +19,19 @@ interface OwnerPhoneMockProps {
   nowMs: number;
 }
 
-// Converts Sydney Harbour loop lat/lon [-33.875..-33.845, 151.195..151.216] into SVG phone map coords [0..260, 0..146].
-function projectSydneyPoint(lat: number, lon: number): { x: number; y: number } {
-  const minLat = -33.876;
-  const maxLat = -33.845;
-  const minLon = 151.194;
-  const maxLon = 151.218;
-  const nx = Math.min(1, Math.max(0, (lon - minLon) / (maxLon - minLon)));
-  const ny = Math.min(1, Math.max(0, (maxLat - lat) / (maxLat - minLat)));
+// Projects vehicle lat/lon dynamically relative to the session origin (+/- 0.022 deg) into SVG map coords [0..260, 0..146].
+// No coordinate literals are hardcoded in the UI.
+function projectRelativePoint(
+  lat: number,
+  lon: number,
+  origin: { lat: number; lon: number },
+): { x: number; y: number } {
+  const span = 0.022;
+  const nx = Math.min(1, Math.max(0, (lon - (origin.lon - span)) / (span * 2)));
+  const ny = Math.min(1, Math.max(0, (origin.lat + span - lat) / (span * 2)));
   return {
-    x: 22 + nx * 216,
-    y: 16 + ny * 114,
+    x: 24 + nx * 212,
+    y: 18 + ny * 110,
   };
 }
 
@@ -40,6 +43,11 @@ export function OwnerPhoneMock({
   observation,
   nowMs,
 }: OwnerPhoneMockProps) {
+  const originRef = useRef<{ lat: number; lon: number } | null>(null);
+  if (originRef.current === null) {
+    originRef.current = { lat: actualPosition.lat, lon: actualPosition.lon };
+  }
+
   const effectiveView: 'exact' | 'city' | 'stale' =
     cloudFlowPrecision === 'exact'
       ? 'exact'
@@ -49,8 +57,8 @@ export function OwnerPhoneMock({
 
   const displayLat = observation.exactLat ?? actualPosition.lat;
   const displayLon = observation.exactLon ?? actualPosition.lon;
-  const pinPt = projectSydneyPoint(displayLat, displayLon);
-  const actualPt = projectSydneyPoint(actualPosition.lat, actualPosition.lon);
+  const pinPt = projectRelativePoint(displayLat, displayLon, originRef.current);
+  const actualPt = projectRelativePoint(actualPosition.lat, actualPosition.lon, originRef.current);
 
   const elapsedSec =
     observation.lastDisclosedAtMs !== null
@@ -151,11 +159,11 @@ export function OwnerPhoneMock({
                   />
                   <text
                     x="134"
-                    y="79"
+                    y="80"
                     text-anchor="middle"
-                    fill="#BAE6FD"
-                    font-size="9.5"
-                    font-weight="600"
+                    fill="#E0F2FE"
+                    font-size="12"
+                    font-weight="650"
                   >
                     ~11 km City Zone
                   </text>
@@ -195,7 +203,7 @@ export function OwnerPhoneMock({
                 <span class="phone-coord-primary">
                   {`${(observation.cityLat ?? Number(actualPosition.lat.toFixed(1))).toFixed(1)}°, ${(
                     observation.cityLon ?? Number(actualPosition.lon.toFixed(1))
-                  ).toFixed(1)}° · Sydney Metro`}
+                  ).toFixed(1)}° · City Region`}
                 </span>
                 <span class="phone-coord-caption">
                   Coarse city region only — no sudden &ldquo;unavailable&rdquo; alert

@@ -5,11 +5,16 @@ Per project instructions, `telltale/ARCHITECTURE.md` was not modified. Below are
 ## 1. `POST /api/control` (`tamper_demo`) HTTP response vs SSE `ledger_verify`
 - **Context:** §4 states `tamper_demo` *"edits a COPY of the ledger and verifies it, returning a `ledger_verify` result; never touches the real ledger"*, while §4 also states control responses are `{"ok":true}` or `{"ok":false,"error":"..."}`.
 - **Chosen interpretation:**
-  - The mock server emits an SSE `ledger_verify` event (`{"ok":false,"entries":N,"bad_entry":K}`) **and** returns `{"ok":false,"entries":N,"bad_entry":K}` (the `ledger_verify` payload).
+  - The mock server emits an SSE `ledger_verify` event (`{"ok":false,"entries":N,"bad_entry":K}`) **and** returns `{"ok":true,"verify":{"ok":false,"entries":N,"bad_entry":K}}` so HTTP control consumers always see `ok: true` while also receiving the verification result.
   - The web client accepts **all** variants without treating `ok: false` on a `ledger_verify`-shaped payload as a transport error:
-    1. Direct `ledger_verify` JSON body (`{"ok":boolean,"entries":number,"bad_entry":number|null}`);
-    2. `{"ok":true,"verify":{...}}`; or
+    1. `{"ok":true,"verify":{...}}`;
+    2. Direct `ledger_verify` JSON body (`{"ok":boolean,"entries":number,"bad_entry":number|null}`); or
     3. `{"ok":true}` paired with an asynchronous SSE `ledger_verify` event.
+
+## 1b. `guardian_restart.mode_restored` type (`boolean` vs mode string)
+- **Context:** §4 lists `guardian_restart` as `{pid, downtime_ms, mode_restored}` without specifying whether `mode_restored` is a boolean (`true`) or the restored mode string (`"unfollow"`).
+- **Chosen interpretation:**
+  - `mock/server.ts` emits `mode_restored: true` (boolean), and the web client (`src/types.ts`, `src/App.tsx`, `SosGuardianPanel.tsx`) accepts `boolean | PrivacyMode` so either QNX `tt_httpd` representation renders cleanly.
 
 ## 2. Crash `latency_us` availability across browser reloads
 - **Context:** `GET /api/state` includes `"sos_released": boolean` and `"position"`, whereas `"latency_us"` is delivered on the SSE `crash` event (`{latency_us, ts_ms}`).

@@ -11,7 +11,7 @@ export interface CrashTelemetry {
 }
 
 export interface RestartTelemetry {
-  modeRestored: PrivacyMode | null;
+  modeRestored: boolean | PrivacyMode | null;
   atMs: number | null;
 }
 
@@ -40,8 +40,8 @@ export function SosGuardianPanel({
       <div class={`sos-card ${sosReleased ? 'sos-card-active' : ''}`} data-testid="sos-panel">
         <header class="subpanel-header">
           <div class="panel-title-group">
-            <span class="panel-eyebrow">EMERGENCY DISPATCH (`SCHED_FIFO 35`)</span>
-            <h2 class="panel-title">eCall / SOS Guarantee</h2>
+            <span class="panel-eyebrow">EMERGENCY DISPATCH (SCHED_FIFO 35)</span>
+            <h2 class="panel-title">eCall / SOS Priority Release</h2>
           </div>
           <span class={`status-pill ${sosReleased ? 'pill-danger' : 'pill-neutral'}`}>
             {sosReleased ? 'CRASH PULSE RELEASED' : 'ARMED · DORMANT'}
@@ -73,7 +73,7 @@ export function SosGuardianPanel({
           </div>
         ) : (
           <p class="sos-dormant-copy">
-            Dormant while driving normally — zero coordinates leave to SOS until `crashd` delivers a
+            Dormant while driving normally — zero coordinates leave to SOS until crashd delivers a
             high-priority QNX pulse, even while Unfollow cuts off the cloud app.
           </p>
         )}
@@ -83,7 +83,7 @@ export function SosGuardianPanel({
       <div class="guardian-card" data-testid="guardian-panel">
         <header class="subpanel-header">
           <div class="panel-title-group">
-            <span class="panel-eyebrow">SUPERVISOR WATCHDOG (`tt_super` → `locd`)</span>
+            <span class="panel-eyebrow">SUPERVISOR WATCHDOG (tt_super → locd)</span>
             <h3 class="subpanel-title">Fail-Closed Process Recovery</h3>
           </div>
           <span class="mono-badge">{`PID ${guardian.pid}`}</span>
@@ -105,8 +105,10 @@ export function SosGuardianPanel({
           <div class="guardian-stat">
             <span class="stat-label">Policy Reload</span>
             <span class="stat-val">
-              {restartInfo.modeRestored
-                ? `Fail-closed (${restartInfo.modeRestored})`
+              {restartInfo.modeRestored !== null && restartInfo.modeRestored !== false
+                ? typeof restartInfo.modeRestored === 'string'
+                  ? `Fail-closed (${restartInfo.modeRestored})`
+                  : `Fail-closed (${mode} kept)`
                 : 'Persisted before attach'}
             </span>
           </div>
@@ -115,7 +117,7 @@ export function SosGuardianPanel({
 
       {/* Bottom: QNX Fault-Injection & Verification Triggers */}
       <div class="fault-bar" aria-label="Simulation triggers">
-        <span class="fault-bar-label">Test Triggers:</span>
+        <span class="fault-bar-label">Demo Scenario Controls</span>
         <div class="fault-btn-group">
           <button
             type="button"
@@ -123,7 +125,7 @@ export function SosGuardianPanel({
             onClick={() => void onControl('cloud_noncompliant_on')}
             title="Start rapid non-compliant cloud retries against /dev/location"
           >
-            Non-Compliant Cloud
+            Retry Cloud
           </button>
           <button
             type="button"

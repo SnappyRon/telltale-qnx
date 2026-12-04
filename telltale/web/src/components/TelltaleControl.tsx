@@ -157,7 +157,7 @@ export function TelltaleControl({ mode, onControl }: TelltaleControlProps) {
                     : 'Hold 2s to Activate Unfollow'}
               </span>
               <span class="hold-btn-sub">
-                Revokes open cloud handles at `/dev/location` · Keeps SOS &amp; in-car nav
+                Revokes open cloud handles at /dev/location · Keeps SOS &amp; in-car nav
               </span>
             </div>
           </button>
@@ -174,7 +174,7 @@ export function TelltaleControl({ mode, onControl }: TelltaleControlProps) {
                 <div class="active-unfollow-sub">
                   {mode === 'discreet'
                     ? 'Owner app sees ~11 km city area · Navigation stays exact · SOS armed'
-                    : 'Zero coordinates leave to carmaker cloud · Navigation stays exact · SOS armed'}
+                    : "Zero coordinates leave to a carmaker's cloud · Navigation stays exact · SOS armed"}
                 </div>
               </div>
             </div>

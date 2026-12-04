@@ -131,7 +131,7 @@ export interface CrashEvent {
 export interface GuardianRestartEvent {
   pid: number;
   downtime_ms: number;
-  mode_restored: PrivacyMode;
+  mode_restored: boolean | PrivacyMode;
 }
 
 export interface ObdEvent {

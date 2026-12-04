@@ -48,7 +48,7 @@ export function ReceiptsLedger({
     <section class="panel ledger-panel" aria-label="Signed Disclosure Receipt Ledger">
       <header class="panel-header compact-header">
         <div class="panel-title-group">
-          <span class="panel-eyebrow">CRYPTOGRAPHIC AUDIT PROOF (`/dev/location-ledger`)</span>
+          <span class="panel-eyebrow">CRYPTOGRAPHIC AUDIT PROOF (/dev/location-ledger)</span>
           <h2 class="panel-title">HMAC-SHA256 Disclosure Receipts</h2>
         </div>
 

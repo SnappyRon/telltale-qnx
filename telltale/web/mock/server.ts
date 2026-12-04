@@ -76,16 +76,18 @@ function computeEntryMac(
 
 function verifyLedgerChain(entries: ReadonlyArray<LedgerEntry>): LedgerVerifyResult {
   let prevHex = GENESIS_PREV_MAC;
+  let prevSeq = -1;
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
-    if (e.seq !== i) {
-      return { ok: false, entries: entries.length, bad_entry: i };
+    if (e.seq <= prevSeq) {
+      return { ok: false, entries: entries.length, bad_entry: e.seq };
     }
     const expected = computeEntryMac(e.seq, e.ts_ms, e.client, e.precision, e.data, prevHex);
     if (expected !== e.mac) {
       return { ok: false, entries: entries.length, bad_entry: e.seq };
     }
     prevHex = e.mac;
+    prevSeq = e.seq;
   }
   return { ok: true, entries: entries.length, bad_entry: null };
 }
@@ -120,7 +122,8 @@ function generateSyntheticHistory(nowMs: number, includeStalkingCluster: boolean
   }
 
   if (includeStalkingCluster) {
-    // 47 covert overnight checks while parked at one residential street across the past 4 nights (00:20–03:10 local).
+    // 47 synthetic overnight checks while parked on the Sydney CBD loop across the past 4 nights (00:20–03:10 local).
+    // Uses synthetic Sydney CBD loop coordinates only (no real home or residential addresses).
     const countsPerNight = [11, 12, 12, 12]; // 11 + 12 + 12 + 12 = 47
     for (let n = 0; n < countsPerNight.length; n++) {
       const nightStart = midnightMs - n * dayMs + 20 * 60_000; // 00:20 local
@@ -133,8 +136,8 @@ function generateSyntheticHistory(nowMs: number, includeStalkingCluster: boolean
         records.push({
           ts_ms: adjustedNightStart + k * 12 * 60_000,
           client: 'cloud',
-          lat: -33.884210,
-          lon: 151.211420,
+          lat: -33.865104,
+          lon: 151.210650,
           parked: true,
         });
       }
@@ -227,13 +230,17 @@ export function createMockServer(options?: {
     }
   }
 
-  function appendLedger(client: ClientId, precision: PrecisionLevel, data: string, tsMs: number): LedgerEntry {
-    const seq = ledger.length;
+  function appendLedger(
+    seq: number,
+    client: ClientId,
+    precision: PrecisionLevel,
+    data: string,
+    tsMs: number,
+  ): LedgerEntry {
     const mac = computeEntryMac(seq, tsMs, client, precision, data, lastLedgerMac);
     const entry: LedgerEntry = { seq, ts_ms: tsMs, client, precision, data, mac };
     ledger.push(entry);
     lastLedgerMac = mac;
-    // Keep ledger bounded for long-running sessions while preserving full chain from seq 0
     return entry;
   }
 
@@ -244,21 +251,19 @@ export function createMockServer(options?: {
     const startTs = Date.now() - 4_000;
     const wp0 = SYDNEY_ROUTE[0];
     const wp1 = SYDNEY_ROUTE[1];
-    appendLedger('cloud', 'exact', `${wp0.lat.toFixed(6)},${wp0.lon.toFixed(6)}`, startTs);
-    appendLedger('insurer', 'speed', `${wp0.kmh}km/h`, startTs + 500);
-    appendLedger('cloud', 'exact', `${wp1.lat.toFixed(6)},${wp1.lon.toFixed(6)}`, startTs + 1500);
-    appendLedger('insurer', 'speed', `${wp1.kmh}km/h`, startTs + 2000);
-    disclosureSeq = ledger.length;
+    appendLedger(disclosureSeq++, 'cloud', 'exact', `${wp0.lat.toFixed(6)},${wp0.lon.toFixed(6)}`, startTs);
+    appendLedger(disclosureSeq++, 'insurer', 'speed', `${wp0.kmh}km/h`, startTs + 500);
+    appendLedger(disclosureSeq++, 'cloud', 'exact', `${wp1.lat.toFixed(6)},${wp1.lon.toFixed(6)}`, startTs + 1500);
+    appendLedger(disclosureSeq++, 'insurer', 'speed', `${wp1.kmh}km/h`, startTs + 2000);
   }
 
   function recordClientDisclosure(client: ClientId, precision: PrecisionLevel, data: string) {
     const tsMs = Date.now();
     flows[client].served += 1;
-    let seq = disclosureSeq++;
-    // Mirror locd.c: external disclosures (leaves_car === true) are recorded in the signed ledger.
+    // Monotonic sequence shared across SSE disclosure stream and signed external ledger entries.
+    const seq = disclosureSeq++;
     if (flows[client].leaves_car && ledger.length < 256) {
-      const entry = appendLedger(client, precision, data, tsMs);
-      seq = entry.seq;
+      appendLedger(seq, client, precision, data, tsMs);
     }
     emitSSE('disclosure', { seq, client, precision, ts_ms: tsMs });
   }
@@ -370,7 +375,7 @@ export function createMockServer(options?: {
     emitSSE('guardian_restart', {
       pid: guardianPid,
       downtime_ms: lastRestartMs,
-      mode_restored: mode,
+      mode_restored: true,
     });
     // Verify fail-closed immediately: if in unfollow, cloud attempt is refused right after restart.
     if (mode === 'unfollow') {
@@ -386,7 +391,7 @@ export function createMockServer(options?: {
     // Ensure at least 3 entries exist so tampering an interior entry demonstrates hash-chain breakage clearly.
     if (ledger.length < 3) {
       const pos = currentPosition();
-      appendLedger('insurer', 'speed', `${pos.kmh}km/h`, Date.now());
+      appendLedger(disclosureSeq++, 'insurer', 'speed', `${pos.kmh}km/h`, Date.now());
     }
     const copy: LedgerEntry[] = ledger.map((e) => ({ ...e }));
     const targetIdx = Math.min(2, copy.length - 1);
@@ -407,9 +412,9 @@ export function createMockServer(options?: {
     scenarioTimers = [];
   }
 
-  function scheduleStoryboardScenario() {
+  function scheduleStoryboardScenario(force = false) {
     clearScenarioTimers();
-    if (!autoplayEnabled) return;
+    if (!autoplayEnabled && !force) return;
 
     const at = (ms: number, fn: () => void) => {
       scenarioTimers.push(setTimeout(fn, Math.round(ms * paceScale)));
@@ -491,7 +496,7 @@ export function createMockServer(options?: {
     emitSSE('mode', { mode });
     emitSSE('ledger_verify', verifyLedgerChain(ledger));
     if (restartScenario) {
-      scheduleStoryboardScenario();
+      scheduleStoryboardScenario(true);
     }
   }
 
@@ -633,8 +638,8 @@ export function createMockServer(options?: {
       }
       case 'tamper_demo': {
         const verifyResult = runTamperDemo();
-        // Per ARCHITECTURE §4 line 94, tamper_demo returns a ledger_verify result while leaving real ledger intact.
-        sendJson(res, 200, verifyResult);
+        // Return ok:true per POST /api/control contract alongside the ledger_verify result (also emitted on SSE).
+        sendJson(res, 200, { ok: true, verify: verifyResult });
         return;
       }
       case 'reset_demo':
