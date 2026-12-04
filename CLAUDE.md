@@ -16,7 +16,7 @@ The owner is an experienced app developer (TypeScript, Flutter, Swift/macOS, Pyt
   - packets signed with HMAC-SHA256; tampered packets are rejected
   - a TCP server streams telemetry to the Mac and accepts fault-injection commands
 - Dashboard — **web UI (TypeScript), served by the QNX hub over HTTP + SSE** (decided Dec 3, 2026; replaces the earlier SwiftUI plan so judges on any OS can run it). The `mac_cockpit/` folder name is stale.
-- **Project direction is NOT approved yet** (see `docs/strategy/captain-plan.md`). No new workstreams, agent launches or Figma work until the Operator approves.
+- **Project direction APPROVED (Dec 4, 2026): Telltale** (car anti-stalking privacy on QNX). Contract: `telltale/ARCHITECTURE.md`; org: `docs/ops/ORG.md`. Earlier `qnx_core/` is reference code.
 - `ai_copilot/` — Mac-side Python service that explains faults in plain English (local Ollama or an API key from env vars; never commit keys).
 - `docs/` — architecture diagram, tutorial draft, demo script.
 

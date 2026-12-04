@@ -18,7 +18,7 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
 | Department | Implementer | Reviewer (different model) | Backups (designated, launched on demand) |
 |---|---|---|---|
 | **Core (QNX C)** | `tt-core-impl-codex` (GPT-6.2) | `tt-core-rev-agy` (Gemini 4) | impl: `qwen`; review: Claude subagent for the security pass |
-| **Web (dashboard)** | `tt-web-impl-agy` (Gemini 4) | `tt-web-rev-opencode` (DeepSeek) | impl: `codex` (after Core M1); review: `kilo` |
+| **Web (dashboard)** | `tt-web-impl-agy` (Gemini 4 Carbon) | `tt-web-rev-kilo` (GLM-5.3) | impl: `codex` (after Core M1); review: `qwen`; `opencode` once fixed |
 | **AI detective** | Starts after the Operator chooses the model (Claude API or local) | — | — |
 | **Watchdog** | `tt-watchdog-kilo` (GLM): reads `herdr agent list` and panes, writes `docs/ops/WATCHDOG.md` | Captain checks it | — |
 
@@ -27,3 +27,11 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
 - Reviewers never edit the implementer's code; they write `telltale/reviews/*.md`.
 - **QEMU is a single shared target.** Only one deploy or test may run at a time, and only Core touches it. Web uses the mock server.
 - Merges to `main` happen only after a reviewer APPROVE plus the Captain's check.
+
+## Launch log (Dec 4, 2026, ~21:30 AEDT)
+- **Herdr workspaces:**
+  - w6: Captain (w6:p1) + `tt-watchdog-kilo` (w6:p2)
+  - w7 "TT Core": `tt-core-impl-codex` (w7:p1), `tt-core-rev-agy` (w7:p2, plan mode = read-only)
+  - w8 "TT Web": `tt-web-impl-agy` (w8:p1, auto mode), `tt-web-rev-kilo` (w8:p2)
+- **OpenCode failed to start.** `~/.local/state` is owned by root (EACCES), and with an alternative state dir it collides with another workspace's OpenCode service on port 49374. Replaced by Kilo for Web review. Fix for later (Operator): `sudo chown -R $USER ~/.local/state`.
+- **Unrestricted-permission launches** (sandbox bypass) were refused by Claude Code's safety classifier. Agents run in their default approval modes, so approval prompts must be answered by the Operator, or by the Captain where allowed.
