@@ -427,9 +427,8 @@ export function XrayView({
                         <div class="ll-obd-held" role="status" data-testid="xray-obd-unblock-pending">
                           <span class="ll-chip ll-chip--cyan">⧗ HELD IN LOCD</span>
                           <span class="ll-muted-sm">
-                            unblock uid {obdUnblockPending.uid}
-                            {obdUnblockPending.seq !== null ? ` · receipt #${obdUnblockPending.seq}` : ''} ·
-                            commits only on the uid 205 confirm in the car; expires after 15 s
+                            unblock{obdUnblockPending.seq !== null ? ` · receipt #${obdUnblockPending.seq}` : ''} ·
+                            needs the uid 205 confirm in the car · 15 s
                           </span>
                         </div>
                       )}

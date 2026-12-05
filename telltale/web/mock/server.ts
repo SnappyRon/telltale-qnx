@@ -405,7 +405,7 @@ export function createMockServer(options?: {
       if (prev && prev.text === r.text) return;
       const ins = labelInsight({ id: `R${i + 1}`, source: 'rules', text: r.text, cited: r.cited, ts_ms: now }, snap);
       rulesInsights[i] = ins;
-      emitSSE('insight', { id: ins.id, source: ins.source, facts: ins.facts, synthetic: ins.synthetic, text: ins.text.slice(0, 240), ts_ms: ins.ts_ms });
+      emitSSE('insight', { id: ins.id, source: ins.source, facts: ins.facts, synthetic: ins.synthetic, evidence: ins.evidence, text: ins.text.slice(0, 240), ts_ms: ins.ts_ms });
     });
   }
 
@@ -444,7 +444,7 @@ export function createMockServer(options?: {
     const ins = labelInsight({ id: `I${++insightCounter}`, source: 'ai', text: r.text, cited: r.cited, ts_ms: Date.now() }, snap);
     aiInsights.push(ins);
     if (aiInsights.length > AI_MAX) aiInsights.shift();
-    emitSSE('insight', { id: ins.id, source: ins.source, facts: ins.facts, synthetic: ins.synthetic, text: ins.text.slice(0, 240), ts_ms: ins.ts_ms });
+    emitSSE('insight', { id: ins.id, source: ins.source, facts: ins.facts, synthetic: ins.synthetic, evidence: ins.evidence, text: ins.text.slice(0, 240), ts_ms: ins.ts_ms });
     return { status: 200, body: { accepted: true, insight: insightJson(ins, snap) } };
   }
 

@@ -1,10 +1,10 @@
 # Contract Validation Results
 
-**Run:** 2026-12-05T10:09:44.700Z
+**Run:** 2026-12-05T13:24:03.506Z
 
 ## Summary
 
-- **Passed:** 17
+- **Passed:** 21
 - **Failed:** 0
 
 ## Details
@@ -22,6 +22,22 @@ All validations passed.
 All validations passed.
 
 ### ✅ PASS GET /api/history
+
+All validations passed.
+
+### ✅ PASS GET /api/facts
+
+All validations passed.
+
+### ✅ PASS GET /api/insights
+
+All validations passed.
+
+### ✅ PASS POST /api/insights (accepted)
+
+All validations passed.
+
+### ✅ PASS POST /api/insights (rejected)
 
 All validations passed.
 

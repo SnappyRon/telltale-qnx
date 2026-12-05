@@ -227,6 +227,8 @@ export interface InsightEvent {
   text: string;
   ts_ms: number;
   synthetic: boolean;
+  /** Required by contract/insight.schema.json (G3a-03) */
+  evidence: InsightEvidence;
 }
 
 /** G1-C6: an OBD unblock is a loosening, held in locd until the in-car (uid 205) confirm. */
