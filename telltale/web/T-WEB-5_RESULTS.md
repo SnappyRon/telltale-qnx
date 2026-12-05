@@ -127,6 +127,126 @@ The `[telltale-mock] 403` lines from W9 are omitted.
   - Xray-Insights, Xray-AiRejected, Xray-ObdUnblockHeld, Xray-Unfollow, Xray-Unfollow-1440, Xray-Unfollow-1280, Xray-CrashSOS.
 - **Like all mock screenshots** (G0-03), these show the `MOCK DATA` badge and are not for the README or video.
 
-## Live QNX (target B)
+## Live QNX (target B): run under the safe lock + target guard
 
-See the section appended below. It is filled in only from the real run under the lock.
+- **Lock:** waited for `tt-ai-explainer-kilo`, then held `~/qnx-targets/qemu-aarch64le-b/LOCK` as `tt-uiux-design-claude`.
+- **Target guard:** `target-b.env` sourced by its absolute main-repo path, with ports 2223/9091 asserted.
+- **Code:** the QNX binaries were built from this branch (`main` merged) and deployed with `telltale/qnx/deploy.sh`.
+- **Timings are emulated** (QEMU).
+
+### Run 1 (`tools/qnx-docker.sh 'make -C telltale/qnx'`, deploy, contract, verify)
+```text
+### git 7150e94 0 dirty; target B ssh 2223 http 9091; 2026-12-05T13:48:35Z
+qnx build exit=0
+deploy exit=0
+contract-live exit=0
+verify-live exit=1
+```
+
+### `CONTRACT_URL=http://localhost:9091 CONTRACT_ALLOW_POST=1 node scripts/validate-contract.ts` → exit 0
+```text
+=== CONTRACT VALIDATION SUMMARY ===
+  ✓ GET /api/state
+  ✓ GET /api/ledger
+  ✓ GET /api/ledger/verify
+  ✓ GET /api/history
+  ✓ GET /api/facts
+  ✓ GET /api/insights
+  ✓ POST /api/insights (accepted)
+  ✓ POST /api/insights (rejected)
+  ✓ POST /api/control (unfollow_on)
+  ✓ POST /api/control (unfollow_off)
+  ✓ POST /api/control (cancel_request)
+  ✓ POST /api/control (unfollow_discreet)
+  ✓ POST /api/control (cancel_request)
+  ✓ POST /api/control (crash)
+  ✓ POST /api/control (kill_guardian)
+  ✓ POST /api/control (cloud_noncompliant_on)
+  ✓ POST /api/control (obd_block)
+  ✓ POST /api/control (obd_unblock)
+  ✓ POST /api/control (tamper_demo)
+  ✓ POST /api/control (reset_demo)
+  ✓ SSE /api/events
+
+Total: 21 passed, 0 failed
+```
+
+### `VERIFY_URL=http://localhost:9091 node scripts/verify-criteria.ts`, run 1 → exit 1
+Every functional check passed, including W23–W26 and R3-05. Run 1 failed only at **W3/W10**, on two `net::ERR_CONNECTION_RESET` console errors. This is the QEMU user-mode forwarder reset (`qnx/test/M2_RESULTS.md` N2), the same class `AI_R2_RESULTS.md` records. **W3 stays strict**, so the suite was re-run once under the lock. Run 1 output (W9 403 lines omitted):
+```text
+=== Verifying T-WEB-4/T-WEB-5 Acceptance Criteria (W1–W27) [http://localhost:9091] ===
+[W4/W10/W18] dist/ total raw: 230.87 KB, total gzipped: 125.35 KB (limit 500 KB), JS+CSS+HTML gzipped: 34.01 KB (W18 limit: 150 KB)
+[M3/W22] 5 self-hosted OFL woff2 fonts + single-file inlined dist/index.html verified.
+[W7] Zero "measured" claims found in mock/ or src/.
+[W12] Proof card and API "proof" absent in sharing mode.
+[W8] /api/history returned synthetic=false
+[M1/M2] Driver view state, non-hollow tiles, and zero engineering identifiers verified.
+[F-04/W17/W20] Shared 88px TopBar geometry identical across X toggle (Δx=0, Δh=0).
+[W8] Detections panel synthetic label verified: "signed ledger · synthetic week (simulated)"
+[W2/W3] Final Unfollow lamp: "UNFOLLOWOn"
+[W2/W7/W13] SOS guardian latency label: "96 µs (emulated)"
+[D3/W13] SOS e2e latency label: "303 µs (emulated)"
+[W2/W7] Guardian downtime label: "57 ms (emulated)"
+[W2/W3] Ledger verify badge: "⚗ Copy: edit caught at #1758✓ Live chain: 1755 entries intact"
+[F-12/W12] Copy-test caught while live Receipts lamp stayed Verified.
+[W12] Proof card intact verified ✓ (DOM(refused=23, cloud=0) vs API before={"since_seq":1755,"since_ts_ms":1796478550062,"refused":28,"cloud_disclosures":0,"verified":true} after={"since_seq":1755,"since_ts_ms":1796478550062,"refused":28,"cloud_disclosures":0,"verified":true}; page state polls so far=1)
+[W9] POST /api/control 403 rejections verified (form-encoded, headerless, foreign/null Origin, spoofed Host).
+[C1/D6/W12] Live in-car console confirm (ttctl uid 205) -> Sharing + Proof card hidden verified.
+[D6/W17] Driver pending loosening (unfollow_off -> held -> cancel_request -> cleared) verified.
+[D4] Missing "source" in /api/state handled as unknown with no badge.
+[W13] source="qnx" "(emulated)" label + missing e2e_latency_us handled gracefully.
+[W23] Driver insight I1 (ai) "Explained by AI · checked by your car" + synthetic demo week; evidence #101-#192; 0 engineering identifiers.
+[W25] 4/4 accepted insights shown in the X-ray, each with fact ids, receipt range and chain head.
+[W24] Rejected live: "Your car was checked 52 times overnight, on four nights." struck through with 3 referee reasons (number '52' is not from a fact (use a placeholder) | word 'times' is not in the allowed vocabulary | word 'four' is not in the allowed vocabulary).
+[R3-05] "<b>x</b>" insight text shown literally in X-ray and Driver; 0 elements injected; no innerHTML in src/.
+[W26] OBD unblock held: {ok,pending}; device stays blocked; X-ray "held in locd" + Driver "Unblock requested · confirm on the car console".
+[W4/W18] Runtime requests strictly same-origin /api/* + self-hosted fonts (98 requests, 0 external)
+Error: W3/W10 FAIL: Console errors recorded:
+Failed to load resource: net::ERR_CONNECTION_RESET
+Failed to load resource: net::ERR_CONNECTION_RESET
+    at main (file:///Users/ronalbert/Personal%20Projects/QNX-hackathon-worktrees/web/telltale/web/scripts/verify-criteria.ts:921:13)
+```
+
+### Re-run under the lock → exit 0
+```text
+=== Verifying T-WEB-4/T-WEB-5 Acceptance Criteria (W1–W27) [http://localhost:9091] ===
+[W4/W10/W18] dist/ total raw: 230.87 KB, total gzipped: 125.35 KB (limit 500 KB), JS+CSS+HTML gzipped: 34.01 KB (W18 limit: 150 KB)
+[M3/W22] 5 self-hosted OFL woff2 fonts + single-file inlined dist/index.html verified.
+[W7] Zero "measured" claims found in mock/ or src/.
+[W12] Proof card and API "proof" absent in sharing mode.
+[W8] /api/history returned synthetic=false
+[M1/M2] Driver view state, non-hollow tiles, and zero engineering identifiers verified.
+[F-04/W17/W20] Shared 88px TopBar geometry identical across X toggle (Δx=0, Δh=0).
+[W8] Detections panel synthetic label verified: "signed ledger · synthetic week (simulated)"
+[W2/W3] Final Unfollow lamp: "UNFOLLOWOn"
+[W2/W7/W13] SOS guardian latency label: "110 µs (emulated)"
+[D3/W13] SOS e2e latency label: "417 µs (emulated)"
+[W2/W7] Guardian downtime label: "67 ms (emulated)"
+[W2/W3] Ledger verify badge: "⚗ Copy: edit caught at #1784✓ Live chain: 1779 entries intact"
+[F-12/W12] Copy-test caught while live Receipts lamp stayed Verified.
+[W12] Proof card intact verified ✓ (DOM(refused=23, cloud=0) vs API before={"since_seq":1781,"since_ts_ms":1796478582185,"refused":28,"cloud_disclosures":0,"verified":true} after={"since_seq":1781,"since_ts_ms":1796478582185,"refused":28,"cloud_disclosures":0,"verified":true}; page state polls so far=1)
+[W9] POST /api/control 403 rejections verified (form-encoded, headerless, foreign/null Origin, spoofed Host).
+[C1/D6/W12] Live in-car console confirm (ttctl uid 205) -> Sharing + Proof card hidden verified.
+[D6/W17] Driver pending loosening (unfollow_off -> held -> cancel_request -> cleared) verified.
+[D4] Missing "source" in /api/state handled as unknown with no badge.
+[W13] source="qnx" "(emulated)" label + missing e2e_latency_us handled gracefully.
+[W23] Driver insight I1 (ai) "Explained by AI · checked by your car" + synthetic demo week; evidence #101-#192; 0 engineering identifiers.
+[W25] 4/4 accepted insights shown in the X-ray, each with fact ids, receipt range and chain head.
+[W24] Rejected live: "Your car was checked 52 times overnight, on four nights." struck through with 3 referee reasons (number '52' is not from a fact (use a placeholder) | word 'times' is not in the allowed vocabulary | word 'four' is not in the allowed vocabulary).
+[R3-05] "<b>x</b>" insight text shown literally in X-ray and Driver; 0 elements injected; no innerHTML in src/.
+[W26] OBD unblock held: {ok,pending}; device stays blocked; X-ray "held in locd" + Driver "Unblock requested · confirm on the car console".
+[W4/W18] Runtime requests strictly same-origin /api/* + self-hosted fonts (87 requests, 0 external)
+[W3/W10] 0 console errors and 0 page errors across full scenario + controls.
+[W6/W10/W11/W21] Honest-scope footer, brand-free UI compliance, and THIRD_PARTY_NOTICES.md verified.
+[W5/W19] All 31 screenshots verified.
+[W27] Bundle (W18 < 150 KB gz, single file), no external requests (W4) and 0 console errors (W3) re-checked with the D7 UI; contract: npm run contract.
+=== ALL ACCEPTANCE CRITERIA (W1–W27) PASSED ===
+```
+
+## Open issues
+
+1. **Core: the SSE `insight` event lacks `evidence`.** `detect.c` `emit_insight` sends `id, source, facts, synthetic, text, ts_ms`, but `contract/insight.schema.json` requires `evidence` (D7 amendment). The live contract passed only because no `insight` event fell inside its SSE window. The mock sends `evidence`.
+2. **Laptop X-ray still overflows vertically** (1440: 988–1085 px; 1280: 1056–1153 px). This is pre-existing on `main` (1127 / 1163), and T-WEB-5 reduced it. The X-ray at 1920 and the Driver view fit.
+3. **The 1920 X-ray legend was traded for the referee band** (the legend was already hidden at laptop sizes). The ledger strip shows 5 tickets with the ticket header on one line.
+4. **Allow-list wording.** On screen it says "fixed vocabulary check" (the approved line). It is now true on `main` (`vocab.h`, ADR-0021), and the mock reads the same `vocab.h`.
+5. **OBD unblock commit path.** The mock has no console, so a held unblock expires after 15 s there. On QNX, `ttctl confirm` (uid 205) commits it. W26 checks the held state, not the commit.
