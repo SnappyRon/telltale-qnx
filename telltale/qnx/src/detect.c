@@ -714,6 +714,16 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
             ++p;
             continue;
         }
+        /* R3-01: punctuation/symbol allow-list. Only space, tab, and . , ; : ' ( ) -
+         * are allowed outside placeholders and citations. Reject everything else
+         * (< > ~ + * = / \ $ & ^ | @ _ ` and bare # [ ]). */
+        if (!isalpha(ch) && !isdigit(ch) && ch != ' ' && ch != '\t' &&
+            ch != '.' && ch != ',' && ch != ';' && ch != ':' &&
+            ch != '\'' && ch != '(' && ch != ')' && ch != '-') {
+            REASON("symbol '%.30s' is not allowed (punctuation allow-list)", p);
+            ++p;
+            continue;
+        }
         if (isalpha(ch)) {
             char w[48], lw[48];
             size_t wl = next_token(p, w, sizeof w);
@@ -727,7 +737,7 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
                 bool capitalised = upper == 1 && isupper((unsigned char)w[0]);
                 if (after_value && word_in(lw, unit_words, sizeof unit_words / sizeof unit_words[0]))
                     REASON("unit '%.30s' after a rendered value (placeholders include their unit)", lw);
-                else if (wl == 1 && !(lw[0] == 'a' && (upper == 0 || sentence_start)))
+                else if (wl == 1 && !(lw[0] == 'a' && (upper == 0 || sentence_start || after_value)))
                     REASON("single letter '%.30s' is not allowed", w);
                 else if (upper >= 2 && upper == wl) {
                     if (!word_in(w, acronyms, sizeof acronyms / sizeof acronyms[0]))
@@ -741,14 +751,19 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
             memcpy(out + o, p, wl);
             o += wl;
             p += wl;
-            after_value = false;
+            /* R3-01: keep after_value true across "a", "an", "per" so
+             * "72 signed receipts a night" / "72 signed receipts per night" are rejected. */
+            if (!(wl <= 3 && (strcmp(lw, "a") == 0 || strcmp(lw, "an") == 0 || strcmp(lw, "per") == 0)))
+                after_value = false;
             sentence_start = false;
             continue;
         }
         if (*p == '.' || *p == '!' || *p == '?')
             sentence_start = true;
-        /* R2-05: punctuation between a value and a unit does not hide it. */
-        if (*p != ' ' && *p != '\t' && *p != ',' && *p != ';' && *p != ':')
+        /* R2-05 / R3-01: punctuation between a value and a unit does not hide it.
+         * Only allowed punctuation (space, tab, . , ; : ' ( ) -) preserves after_value. */
+        if (*p != ' ' && *p != '\t' && *p != '.' && *p != ',' && *p != ';' && *p != ':' &&
+            *p != '\'' && *p != '(' && *p != ')')
             after_value = false;
         out[o++] = *p++;
     }
