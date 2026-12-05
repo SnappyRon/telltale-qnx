@@ -236,3 +236,9 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
 - **Dec 6, ~00:15: C5-lite merged to main** (`79683ef`, tt/c5 `f224a21` = audited `e0efb4d` + a docs-only table fix). Principal Auditor PASS WITH ACTIONS (`docs/audits/AUDIT-C5.md`): re-measured on target C, restart with a crash request in flight 1149.5 → 58.5 ms; web thread 10o, supervisor 30f.
   - Open actions, owner `tt-ai-explainer-kilo` after R2b, before the feature freeze: **C5-01** (non-signal-safe work between fork and execv → prepare strings first or posix_spawn), **C5-02** (lock around web-thread event writes vs rotation), **C5-03** (check the mutex/sigmask return codes). C5-04 is a wording fix in C5_RESULTS (the SOS row is not C5 evidence).
   - Kilo C5-r1 quality: #3 rejected by the Auditor, line numbers off. Kilo approvals on QNX code remain first-pass only.
+- **Dec 6, ~00:56, incident:** every Kilo agent process (Watchdog, compliance, explainer, visual and code reviewers) and QNX targets A and C were killed at the same moment. The cause is unknown; memory was 68% free afterwards. Target B and the Agy (Gemini) agents survived.
+  - **Recovery (Captain, ~01:05):** A and C rebooted in new Herdr panes (w9:p9 = A, w9:pA = C).
+  - Explainer and Watchdog resumed from their Kilo sessions.
+  - Compliance and the visual reviewer restarted fresh on Nemotron, with their briefs re-sent.
+  - Lost work: none committed was lost. The explainer's uncommitted R3 edits were still in its worktree.
+  - **Prevention:** the Watchdog now flags dead agent panes, down targets and stale locks. A Captain background check alerts on any down target or dead active agent.
