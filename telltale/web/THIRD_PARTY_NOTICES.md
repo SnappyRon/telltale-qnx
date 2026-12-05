@@ -6,13 +6,16 @@ All npm dependencies (runtime and development/build) use permissive OSI-approved
 
 ---
 
-## 1. Runtime Dependencies (bundled into `dist/`)
+## 1. Runtime Dependencies & Self-Hosted Fonts (bundled into `dist/`)
 
 Only one runtime library (`preact`, ~4 KB gzipped) is bundled into the static dashboard assets served by `tt_httpd`:
 
-| Package | Version | License | Upstream Repository |
+| Package / Asset | Version | License | Upstream Repository |
 |---|---|---|---|
 | `preact` | `10.29.8` | MIT | https://github.com/preactjs/preact |
+| `Barlow` (`barlow-400/600/700.woff2`) | Latin subset | SIL OFL 1.1 | https://github.com/jpt/barlow |
+| `Barlow Condensed` (`barlow-condensed-600.woff2`) | Latin subset | SIL OFL 1.1 | https://github.com/jpt/barlow |
+| `JetBrains Mono` (`jetbrains-mono-400.woff2`, weights 400–700) | Latin subset | SIL OFL 1.1 | https://github.com/JetBrains/JetBrainsMono |
 
 ### Preact License Notice
 

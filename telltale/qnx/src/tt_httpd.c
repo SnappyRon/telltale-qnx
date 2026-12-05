@@ -2243,8 +2243,10 @@ static void dispatch_http(struct http_conn *c, int64_t now_ms)
         return;
     }
 
-    /* G1-01: every request (GET, SSE, static files too) must name an allowed
-     * Host; a rebinding page under a foreign name gets nothing. */
+    /* G1-01 (AUDIT-G1-M2; G1-C4): the Host check guards EVERY request (GET,
+     * SSE, static files). T-AI-1 keeps the stricter FIXED allowlist (loopback
+     * names on our port plus the forwarded names in http_hosts), which also
+     * refuses every name main's loopback check refused. */
     if (!hdrs.has_host || hdrs.dup_host || !host_allowed(hdrs.host)) {
         (void)enqueue_job(0, JOB_LOG_REFUSAL, "bad-host", NULL);
         respond_error(c, 403, NULL, "Untrusted or missing Host header", now_ms);

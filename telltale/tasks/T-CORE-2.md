@@ -70,3 +70,72 @@
 - [ ] B8: `M2_RESULTS.md` holds real output; the HANDOFF lists every QNX API used, with file:function and an official doc link (feeds README rule C6).
 
 **Out of scope:** AI detective (`telltale/ai/`), UI redesign.
+
+## Follow-ups added by the Captain (Dec 5)
+- **Part A APPROVED** by `tt-core-indep-rev-agy` (`telltale/reviews/T-CORE-2-A-r1.md` on `tt/review`, `8ddca2b`).
+  - F2 result: crash pulse → SOS release went from ~600–900 µs to **30–49 µs** warm (emulated, A/B only). Record both numbers, labelled, in `M2_RESULTS.md`.
+- Fix in Part E (owner: `tt-core-impl-agy`):
+  - **A-m1:** `exec_child()` redirects stderr before the `procmgr_ability`/`tt_set_identity` error logs, so those errors are lost (`tt_super.c:110-131`). Log first, or redirect after.
+  - **A-m2 (moved to T-CORE-3, owner `tt-core-backup-impl-agy`):** `tt_ledger_open()` leaks `ledger->fd` on `ledger.count` errors, and `ttctl verify` ignores `ledger.count` (`ledger.c:114-126`, `ttctl.c:64-82`).
+- **Part B:** an early (preliminary) security review by `tt-core-httpd-rev-agy` will land as `telltale/reviews/T-CORE-2-B-r0-prelim.md`. Fix its findings before the formal Part B handoff.
+- **G0-04 (Principal Auditor, MAJOR; G1 entry condition)**, owner `tt-core-impl-agy`, in Part B before the formal handoff:
+  - `POST /api/control` requires `Content-Type: application/json`, the header `X-Telltale-Driver: 1`, and a same-origin `Origin`/`Host` check; anything else gets 403 and a log line.
+  - `unfollow_off` (re-enabling sharing) needs in-car confirmation.
+  - Document why `INADDR_ANY` is needed (QEMU port forward).
+  - The Web department adds the header in the dashboard client.
+  - See `docs/audits/G0-actions.md`.
+- **CD-r1 (`telltale/reviews/T-CORE-2-CD-r1.md` on `tt/review`, `1f85a22`): CHANGES REQUESTED.**
+  - **CD-MAJOR, owner `tt-core-impl-agy` (`tt_super.c`, Part B):** `set_obd_blocked()` sends to the name `telltale_obd`, which nothing attaches. The failure is swallowed and `/api/control obd_block` still returns ok.
+    - **UPDATE:** the channel side is already fixed by the backup builder: `obd_gw` now attaches `telltale_obd` and checks the sender's kernel uid (`tt/httpd` `a25f5ec`). **Do NOT switch `tt_super` to `/dev/obd` writes**; keep the existing IPC.
+    - Primary still owes: propagate any IPC failure as `{"ok":false,"error":...}` (no swallowed errors).
+    - Add an end-to-end test: `obd_block` via the API, then the dongle is really refused.
+  - **CD minors, owner `tt-core-backup-impl-agy`:**
+    1. `obd_gw` restart fails open. Persist the block state to the currently unused `TT_OBD_BLOCK_FILE` and reload it before `resmgr_attach` (fail-closed, like `locd`).
+    2. BLE/OBD in-memory history resets on restart: add an honesty note to `DEVICES.md`, or persist it.
+    3. Tests grep a stale `super.log`: fix them. **Status:** 1 done (`61fc5f8`); 2 done (DEVICES.md notes); 3 open; the results re-run is open (account 4 exhausted).
+  - **Part E (primary):** `deploy.sh` must include `tt_httpd`.
+- **B-r0-prelim** (`tt/review` `4af8c22`, `tt-core-httpd-rev-kilo`). Owner `tt-core-impl-agy`; fix these before the formal Part B handoff:
+  - **B-1 BLOCKER** (= G0-04): cross-site control requests are accepted.
+  - **B-2 MAJOR:** `unfollow_off` has no in-car confirmation.
+  - Minors:
+    - B-3: JSON escaping;
+    - B-4: SSE idle deadline;
+    - B-5: control actions stall the event loop;
+    - B-6: `"action"` must not be required to be the first key;
+    - B-7: `INADDR_ANY` rationale note;
+    - B-8: A-m1.
+  - The parsing, traversal and limit attacks held up well.
+- **CD-r2** (`tt/review` `93ce7da`, `tt-core-httpd-rev-kilo`): all CD-r1 findings were verified FIXED on target. **New F6 MAJOR**, owner `tt-core-impl-agy` (`tt_httpd.c:601`, `:622`):
+  - `handle_get_state()` parses `key=value` lines, but `/dev/obd` and `/dev/ble` emit one **JSON object per line** (the agreed interface, `DEVICES.md`).
+  - So `/api/state.obd`/`.ble` are always empty.
+  - Fix: embed each validated JSON line directly (bounded length; reject a line that is not a single `{...}` object, or contains control characters).
+  - Add an API-level test: `obd`/`ble` arrays are populated.
+- **T-CORE-3 APPROVED** (`tt/review` `ccb9f37`). Minors:
+  - F1 (`deploy.sh` doesn't ship `run_core3.sh`): primary, Part E.
+  - F2 (HANDOFF doc citations for `MsgReply`/`_RESMGR_NOREPLY`/unblock) and F3 (e2e anchor wording: the stamp is at pulse receipt in `locd`): backup implementer.
+- **Deputy D0 (`docs/architecture/CAPTAIN-DECISIONS-D0.md`): binding G1 entry conditions** for the primary. These replace the earlier routing where they conflict:
+  - (1) `tt_httpd` emits OBD/BLE JSON (F6), the G0-04 checks, the `source`/`proof` fields, and `deploy.sh` ships `tt_httpd`;
+  - (2) C1/C2/F03: any loosening is held *pending* in `locd` until confirmed from the QNX console by in-car uid 205; `reset_demo` goes through `locd` with a signed receipt;
+  - (3) **C4 reverses the earlier note:** `tt_httpd` writes `block 271`/`unblock 271` straight to `/dev/obd`, the `telltale_obd` channel is retired, and errors are propagated;
+  - (4) B-5: no event-loop block over 100 ms on control actions;
+  - (5) contract schema skeleton.
+  - **T-CORE-3-r1 F3 is WITHDRAWN** (the e2e stamp is in `crashd`; the current wording is correct).
+- **G1 integration review r1** (`tt/review` `96a3302`): **CHANGES REQUESTED**. All G1 conditions 1–5 are met; B-1..B-8 and F6 are all resolved. Owner: `tt-qnx-principal-claude`, after the SOS study.
+  - **N1 (MAJOR):** a POST without `Origin` is accepted (`tt_httpd.c:1490`).
+    - **Captain ruling:** REQUIRE a matching `Origin` on every `POST /api/control` (browsers always send it on POST, so the dashboard is unaffected).
+    - The mock must match (Web, T-WEB-4).
+    - Update the test harnesses to send `Origin`.
+  - **N2 (MAJOR):** 13 of 22 parallel SSE clients connected and 0 of 13 received a live event (measured through QEMU port forwarding on target C).
+    - First separate the causes: re-run the SSE burst **from inside QNX** (the loopback C probe in `tt/review:telltale/reviews/harness/`, e.g. `tt_sse22.c`), with no QEMU NAT in the path.
+    - If `tt_httpd` itself fails: fix the capacity and event fan-out.
+    - If only the forwarded path fails: document it as a QEMU user-mode networking limit (see M2_RESULTS root cause 1), and keep the cap.
+- **AUDIT-G1-M2: PASS WITH ACTIONS** (no blockers). Owner `tt-qnx-principal-claude`. **Captain:** M2 merges to main after G1-01 + G1-03; G1-02/G1-04 are tracked.
+  - **G1-01 (MAJOR, security). Captain-verified, and it also affects POST:** the Origin check compares against the request's own Host, so DNS rebinding (Host = Origin = evil.example) passes; GET requests have no check at all.
+    - Fix: a fixed **Host allowlist on EVERY request** (`localhost:<port>`, `127.0.0.1:<port>`, plus an optional configured name); Origin on POST must be in the same allowlist (mirrors the mock's bound allowlist, `4b81a11`).
+    - 403 + log otherwise.
+    - Add tests.
+  - **G1-03 (MAJOR, evidence):** re-run `run_sos_load`, `run_c1` and `run_m2` on the **committed merge commit**, on target C or B (guard rule), paste the output, and add the QEMU caveat to the headline claim wording.
+    - The suites that "exit with FAIL" must be green, or explained.
+  - **G1-04 (MAJOR):** BLE events are lost after `events.jsonl` rotation (`ble_sim` uid 280 can't reopen the 0640 root:200 file). Fix: rotate in place (truncate) or fix perms/ownership; verify on target.
+  - **G1-02 (MAJOR, real-time):** network-triggered work runs at FIFO 30 above locd (`ledger_verify`, `TT_SUP_CRASH` blocking up to 6.5 s). **C5-lite:** a second channel for web actions at the sender's priority, plus an "HTTP flood" row in the SOS study. After T-AI-1.
+  - Minors (8): see `docs/audits/AUDIT-G1-M2.md`.
