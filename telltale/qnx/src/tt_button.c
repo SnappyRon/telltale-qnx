@@ -105,28 +105,137 @@ static void say(const char *fmt, ...)
     fflush(stdout);
 }
 
-/* Drops input typed before the prompt. A non-tty stdin (a test pipe) has no
- * input queue to flush; that is the only error tolerated. */
+/* T-CORE-5 on the real QEMU console (devc-serpl011 started with -e, edit
+ * mode): a "y" typed while no prompt was open was NOT dropped by tcflush and
+ * reached the next prompt seconds later, confirming a request nobody saw
+ * (BUTTON_RESULTS.md, console finding). So on a terminal tt_button runs the
+ * line in raw mode (ICANON and ECHO off, ISIG kept for Ctrl-C), where io-char
+ * only stores received bytes in the raw input queue until a read asks for
+ * them; tcflush(TCIFLUSH) discards that queue ("data that's received, but not
+ * yet read"), and readcond() reads it with a QNX deadman timeout. Keys are
+ * echoed by tt_button itself, so a discarded key never appears on screen.
+ * Docs: lib_ref readcond.html, tcflush.html, tcsetattr.html; sys_arch
+ * char_INPUTMODES.html, char_io-char_communication.html. */
+static struct termios saved_tio;
+static bool tty_raw;
+
+static void restore_tty(void)
+{
+    if (tty_raw && tcsetattr(STDIN_FILENO, TCSADRAIN, &saved_tio) == -1)
+        perror("tt_button: restore terminal");
+    tty_raw = false;
+}
+
+static int setup_tty(void)
+{
+    if (!isatty(STDIN_FILENO))
+        return 0; /* a test pipe: line reads below, no terminal to configure */
+    if (tcgetattr(STDIN_FILENO, &saved_tio) == -1)
+        return -1;
+    struct termios t = saved_tio;
+    t.c_lflag &= ~(tcflag_t)(ICANON | ECHO | ECHOE | ECHOK | ECHONL);
+    t.c_lflag |= ISIG; /* Ctrl-C still stops it */
+    t.c_cc[VMIN] = 1;
+    t.c_cc[VTIME] = 0;
+    if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &t) == -1)
+        return -1;
+    tty_raw = true;
+    if (atexit(restore_tty) != 0) {
+        restore_tty();
+        errno = ENOMEM;
+        return -1;
+    }
+    return 0;
+}
+
+/* Drops every byte received before (and while) the prompt was printed. */
 static int flush_typed_ahead(void)
 {
-    if (tcflush(STDIN_FILENO, TCIFLUSH) == -1 && errno != ENOTTY)
+    if (!tty_raw)
+        return 0; /* a pipe has no queue of keystrokes typed before a prompt */
+    if (tcflush(STDIN_FILENO, TCIFLUSH) == -1)
         return -1;
-    return 0;
+    char junk[64];
+    int n;
+    /* (min 0, time 0, timeout 0) returns at once with whatever is queued. */
+    while ((n = readcond(STDIN_FILENO, junk, (int)sizeof junk, 0, 0, 0)) > 0)
+        ;
+    return n == -1 && errno != EINTR ? -1 : 0;
 }
 
 enum answer { ANSWER_YES, ANSWER_NO, ANSWER_TIMEOUT, ANSWER_EOF, ANSWER_STOP, ANSWER_ERROR };
 
-/* Waits on stdin only (no locd polling) for at most timeout_ms. */
-static enum answer wait_answer(long long timeout_ms)
+static enum answer judge(const char *line)
+{
+    return strcmp(line, "y") == 0 || strcmp(line, "Y") == 0 || strcmp(line, "yes") == 0
+               ? ANSWER_YES
+               : ANSWER_NO;
+}
+
+static long long ms_since(const struct timespec *start)
+{
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) == -1)
+        return -1;
+    return (now.tv_sec - start->tv_sec) * 1000LL + (now.tv_nsec - start->tv_nsec) / 1000000;
+}
+
+/* Raw terminal: one key at a time with readcond's deadman timeout. */
+static enum answer wait_answer_tty(long long timeout_ms)
 {
     struct timespec start;
     if (clock_gettime(CLOCK_MONOTONIC, &start) == -1)
         return ANSWER_ERROR;
+    char line[16];
+    size_t len = 0;
     for (;;) {
-        struct timespec now;
-        if (clock_gettime(CLOCK_MONOTONIC, &now) == -1)
+        long long spent = ms_since(&start);
+        if (spent < 0)
             return ANSWER_ERROR;
-        long long spent = (now.tv_sec - start.tv_sec) * 1000LL + (now.tv_nsec - start.tv_nsec) / 1000000;
+        long long left = timeout_ms - spent;
+        if (left <= 0)
+            return ANSWER_TIMEOUT;
+        long long tenths = (left + 99) / 100;
+        char c;
+        int n = readcond(STDIN_FILENO, &c, 1, 1, 0, tenths > 32767 ? 32767 : (int)tenths);
+        if (stop_requested)
+            return ANSWER_STOP;
+        if (n == -1) {
+            if (errno == EINTR)
+                continue;
+            return ANSWER_ERROR;
+        }
+        if (n == 0)
+            continue; /* deadman expired: the deadline check above decides */
+        if (c == '\r' || c == '\n') {
+            say("\n");
+            line[len] = '\0';
+            return judge(line);
+        }
+        if (c == 0x04 && len == 0) /* Ctrl-D on an empty answer */
+            return ANSWER_EOF;
+        if ((c == 0x7f || c == 0x08) && len > 0) {
+            --len;
+            say("\b \b");
+        } else if (c >= 0x20 && c < 0x7f && len < sizeof line - 1) {
+            line[len++] = c;
+            say("%c", c);
+        }
+    }
+}
+
+/* Waits on stdin only (no locd polling) for at most timeout_ms. */
+static enum answer wait_answer(long long timeout_ms)
+{
+    if (tty_raw)
+        return wait_answer_tty(timeout_ms);
+    struct timespec start;
+    if (clock_gettime(CLOCK_MONOTONIC, &start) == -1)
+        return ANSWER_ERROR;
+    for (;;) {
+        long long spent = ms_since(&start);
+        if (spent < 0)
+            return ANSWER_ERROR;
         long long left = timeout_ms - spent;
         if (left <= 0)
             return ANSWER_TIMEOUT;
@@ -151,13 +260,8 @@ static enum answer wait_answer(long long timeout_ms)
         if (n == 0)
             return ANSWER_EOF;
         line[n] = '\0';
-        size_t len = strcspn(line, "\r\n");
-        line[len] = '\0';
-        /* Leftovers of an over-long line stay queued and are flushed by the
-         * next prompt's tcflush, so they can never answer a later request. */
-        return strcmp(line, "y") == 0 || strcmp(line, "Y") == 0 || strcmp(line, "yes") == 0
-                   ? ANSWER_YES
-                   : ANSWER_NO;
+        line[strcspn(line, "\r\n")] = '\0';
+        return judge(line);
     }
 }
 
@@ -225,6 +329,10 @@ int main(int argc, char **argv)
     if (read_pending(&probe) == -1 && errno == EACCES)
         refused_exit();
 
+    if (setup_tty() == -1) {
+        perror("tt_button: configure the console");
+        return 1;
+    }
     say("tt_button: in-car confirm button (uid %d, %s). Ctrl-C to stop.\n"
         "Waiting for a request to turn tracking back on...\n",
         (int)getuid(), TT_CONFIRM);
@@ -261,16 +369,23 @@ int main(int argc, char **argv)
 
         last_prompted = req.seq;
         long long secs = (req.remaining_ms + 999) / 1000;
-        if (flush_typed_ahead() == -1) {
-            perror("tt_button: tcflush");
-            status = 1;
-            break;
-        }
         if (req.obd)
             say("\nUnblock the port device? Request #%llu  [y/N]  (%lld s) ", req.seq, secs);
         else
             say("\nTurn tracking back on (%s)? Request #%llu  [y/N]  (%lld s) ", mode_label(req.mode),
                 req.seq, secs);
+        /* Flush AFTER the prompt is on screen (TCSADRAIN-style: output first),
+         * so nothing typed before the person could read it can answer it. */
+        if (tcdrain(STDOUT_FILENO) == -1 && errno != ENOTTY) {
+            perror("\ntt_button: tcdrain");
+            status = 1;
+            break;
+        }
+        if (flush_typed_ahead() == -1) {
+            perror("\ntt_button: discard typed-ahead input");
+            status = 1;
+            break;
+        }
 
         enum answer a = wait_answer(req.remaining_ms);
         if (a == ANSWER_STOP)
