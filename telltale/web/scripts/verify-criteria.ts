@@ -14,6 +14,10 @@ const WEB_ROOT = path.resolve(__dirname, '..');
 const DIST_DIR = path.resolve(WEB_ROOT, 'dist');
 
 const FORBIDDEN_PATTERNS: ReadonlyArray<RegExp> = [
+  // D8: never claim these about the in-car confirm.
+  /physical\s+button/i,
+  /only\s+the\s+driver/i,
+  /coercion/i,
   /first\s+ever/i,
   /blocks\s+all\s+(?:obd\s+)?trackers/i,
   /impossible\s+on\s+linux/i,
@@ -593,6 +597,25 @@ async function main() {
     await page.waitForSelector('[data-testid="driver-view"]');
     await page.click('[data-testid="driver-mode-sharing"]');
     await page.waitForSelector('[data-testid="driver-pending-panel"]');
+    // D8: pending wording (sub-line, body, demo note) and the Screen toggle label.
+    const pendText = (await page.textContent('[data-testid="driver-view"]')) ?? '';
+    for (const want of [
+      "Turning tracking back on needs the in-car button, so it can't be done from a phone or the internet.",
+      'Press the in-car confirm button to resume.',
+      'Demo: the QNX console stands in for the in-car button.',
+    ]) {
+      if (!pendText.includes(want)) throw new Error(`D8 FAIL: pending UI lacks "${want}"`);
+    }
+    const toggleLabel = ((await page.textContent('[data-testid="view-toggle-driver"]')) ?? '').trim();
+    if (toggleLabel !== 'Screen') throw new Error(`D8 FAIL: view toggle must read "Screen", got "${toggleLabel}"`);
+    const footNote = ((await page.textContent('[data-testid="screen-footer-note"]')) ?? '').replace(/\s+/g, ' ');
+    if (!footNote.includes("the driver's display or phone (simulated in a browser)")) {
+      throw new Error(`D8 FAIL: footer note missing, got "${footNote}"`);
+    }
+    if ((await page.getAttribute('[data-testid="driver-mode-sharing"]', 'title')) !== 'Needs the in-car button') {
+      throw new Error('D8 FAIL: loosening mode button must carry the "Needs the in-car button" tooltip');
+    }
+    console.log('[D8] Screen toggle + footer note; pending sub-line, body and demo note; in-car tooltip verified.');
     const pendDescribedBy = await page.getAttribute('[data-testid="driver-mode-sharing"]', 'aria-describedby');
     if (pendDescribedBy !== 'pend-h') {
       throw new Error(`D6/W20 FAIL: Expected aria-describedby="pend-h" on requested segment, got ${pendDescribedBy}`);
@@ -904,10 +927,16 @@ async function main() {
       await page.keyboard.press('x');
       await page.waitForSelector('[data-testid="driver-obd-unblock-pending"]', { timeout: 6000 });
       const driverPend = ((await page.textContent('[data-testid="driver-obd-unblock-pending"]')) ?? '').trim();
-      if (!driverPend.includes('Unblock requested · confirm on the car console')) {
-        throw new Error(`W26 FAIL: Driver OBD pending text: "${driverPend}"`);
+      // D8 wording: same rule and words as the mode loosening.
+      for (const want of [
+        'Unblock requested',
+        "needs the in-car button, so it can't be done from a phone or the internet",
+        'Press the in-car confirm button',
+        'Demo: the QNX console stands in for the in-car button.',
+      ]) {
+        if (!driverPend.includes(want)) throw new Error(`W26/D8 FAIL: Driver OBD pending text lacks "${want}": "${driverPend}"`);
       }
-      console.log('[W26] OBD unblock held: {ok,pending}; device stays blocked; X-ray "held in locd" + Driver "Unblock requested · confirm on the car console".');
+      console.log('[W26] OBD unblock held: {ok,pending}; device stays blocked; X-ray "held in locd" + Screen "Unblock requested · … needs the in-car button" (D8).');
 
       if (!externalTarget) {
         resetDemoState?.(false);

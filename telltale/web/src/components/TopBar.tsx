@@ -166,10 +166,11 @@ export function TopBar({
             class={`ll-view-btn ${view === 'driver' ? 'is-active' : ''}`}
             aria-pressed={view === 'driver'}
             data-testid="view-toggle-driver"
+            aria-label="Screen: the driver's display or phone (simulated in a browser)"
             onClick={() => onViewChange('driver')}
           >
             <SteeringIcon size={15} />
-            <span>Driver</span>
+            <span>Screen</span>
           </button>
           <button
             type="button"
