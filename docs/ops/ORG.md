@@ -201,3 +201,10 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - Captain: final check, and a main build with 0 warnings.
   - Open from the gate (tracked): G1-02 (C5-lite), the Auditor's minors, the Deputy's G1-C5 (keep-alive) and G1-C6 (`obd_unblock` confirm).
   - Next: T-WEB-4 merge after the visual review; T-AI-1 completion; G2 integration gate.
+- **Dec 5, ~21:20 AEDT.**
+  - **T-AI-1 APPROVED** (`tt/review` `bfea564`; the referee rejected every attack; keep-alive cut QEMU connection failures from ~18% to ~2%). It stays on `tt/httpd` until gate G3.
+  - **T-WEB-4 APPROVED** (code r1 + visual r2). Merging into main hit conflicts in contract and test files, so the merge was aborted; the web builder is merging main into `tt/web` and re-testing live.
+  - **New:**
+    - `tt-ai-explainer-kilo` (w9:p1, Kilo Nemotron, worktree `ai`, branch `tt/ai`): T-AI-2, the explainer service (mock LLM until the key arrives);
+    - T-WEB-5 (insights UI) queued for the web builder;
+    - the specialist is on G1-02 C5-lite.
