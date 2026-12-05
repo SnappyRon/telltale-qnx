@@ -194,3 +194,10 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - **Principal Auditor G1 gate launched** on `tt/httpd` @ `938706d`; the Deputy follows.
   - Specialist: T-AI-1 (QNX referees the AI).
   - Web: phase 2 (X-ray view).
+- **Dec 5, ~20:30 AEDT. M2 MERGED TO MAIN (`6845fe5`) through the full G1 chain.**
+  - Departmental reviews: T-CORE-2 A/CD, T-CORE-3, C1, G1 r1→r2→r3 APPROVE.
+  - Principal Auditor: PASS WITH ACTIONS.
+  - Deputy: ENDORSE WITH CONDITIONS; M-1 (G1-01), M-2 (evidence on the exact commit `942e95f`, all suites exit 0) and M-3 (no T-AI-1 WIP) all met.
+  - Captain: final check, and a main build with 0 warnings.
+  - Open from the gate (tracked): G1-02 (C5-lite), the Auditor's minors, the Deputy's G1-C5 (keep-alive) and G1-C6 (`obd_unblock` confirm).
+  - Next: T-WEB-4 merge after the visual review; T-AI-1 completion; G2 integration gate.
