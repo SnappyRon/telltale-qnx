@@ -120,3 +120,8 @@
   - different treatment for `obd_unblock`;
   - a countdown or nag on the pending UI.
 - **B-lite (native `tt_hmi`):** not scheduled.
+
+## D9 (Dec 6, ~02:00): native in-car button `tt_button` (Operator APPROVED)
+- Approved the Deputy's B-lite: a native QNX program (uid 205) on the console that asks "Turn tracking back on? [y/N]" and confirms through the same `/dev/location-confirm` path as `ttctl confirm`.
+- It changes nothing about the trust model: the Screen still only requests. Its purpose is to make the demo's in-car step clear and honest.
+- Task card `telltale/tasks/T-CORE-5.md`. Owner: Principal QNX Specialist, after G2. Must land before the feature freeze (Dec 11).
