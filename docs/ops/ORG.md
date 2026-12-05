@@ -246,3 +246,9 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - **Note:** the shared macOS keychain login now holds the specialist's account. If the Captain session restarts, the Operator re-runs `/login` with the main account in the Captain's pane.
   - **Assigned:** Gate G2 evidence, a live end-to-end run of every demo scene on main `765d2a4`, target A (lock + guard), branch `tt/g2`, `G2_RESULTS.md` + screenshots. Report only; no product fixes in this task.
 - **Dec 6, ~01:15:** T-WEB-5 merged to main (`765d2a4`): code r1 APPROVE, visual r2 APPROVE. README QNX API table drafted (`docs/drafts/README-qnx-api-table.md`, untracked; Captain to verify); both prior-art patents verified real.
+- **Dec 6, ~05:15 AEDT. Principal Automotive HMI and QNX Cockpit UX Expert added** (the Operator asked for it).
+  - Agent: `tt-hmi-expert-claude` (Claude Opus subagent, fresh context per review).
+  - Review DQ-1 launched: four independent dashboard reviews (Architect, Auditor, UI/UX, HMI) per `docs/reviews/dashboard-quality/BRIEF.md`.
+  - Then: challenge round → Captain consolidation → `tt/web` implementation → round 2 → Captain approval.
+  - Web only; nothing that breaks the honesty, trademark or performance rules.
+  - Also merged: TB fixes (`4005c3c`), 0 diagnostics. R3 sent back to merge main and re-test on target B.
