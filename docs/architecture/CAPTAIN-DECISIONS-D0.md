@@ -76,3 +76,18 @@
   - every insight and verdict carries `synthetic`, `evidence` (`signed-receipts` | `simulator-counter` | `mixed`) and provenance (`chain_head`, `receipts`, `stale`);
   - the `/api/history` top-level `synthetic` is computed.
 - Pending: the Principal Auditor's re-verification (G3a r2) before the merge.
+
+## G3a decisions (Dec 5, ~22:15): Deputy ENDORSE WITH CONDITIONS + Auditor round 2 PASS WITH ACTIONS
+- **MERGE T-AI-1** (`8cb4ebd`) to main: approved (the merge branch `tt/ai-merge` is being prepared by the specialist).
+- **Before any LLM (mock or real) connects in T-AI-2:**
+  - R2-01, R2-02, R2-03;
+  - **ACCEPT the Deputy's allow-list:** the referee's word check becomes an **allow-list**:
+    - ASCII only;
+    - lowercase words from a compiled vocabulary (~500 words);
+    - placeholders and citations;
+    - single-letter tokens rejected except "a";
+    - unknown words fail closed.
+  - This replaces the deny-list chase and closes the R2-01/R2-04 bypass classes structurally.
+- **Before recording the video:** R2-06 (F1 scoped to the current demo session).
+- **Approved wording for the README, video and Devpost:** "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown." **Never** "QNX verifies the AI's claims".
+- **T-AI-2 design note:** the Mac explainer sets `Origin` to pass the POST gate. That's acceptable because the QNX referee is the real authority; state it in the T-AI-2 README.
