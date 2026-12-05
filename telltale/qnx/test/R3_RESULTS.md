@@ -1,8 +1,8 @@
 # R3 Round 3 Vocabulary & Referee Hardening Results
 
-**Branch:** `tt/r3` (from main `cf69c9d`, merged 765d2a4 T-WEB-5)
-**Commit:** `tt/r3` at `4b482ac`
-**Date:** 2026-12-05T15:05:00Z
+**Branch:** `tt/r3` (from main `cf69c9d`, merged 765d2a4 T-WEB-5, then 8715134)
+**Commit:** `tt/r3` at `26d4652`
+**Date:** 2026-12-05T18:20:00Z
 **Target:** QNX target B (ssh 2223, guarded by safe lock + guard rule)
 **Build:** exit=0, **0 diagnostics**, cmds=31
 
@@ -81,7 +81,7 @@ R3-03 accusation: clearly      HTTP 422 "word 'clearly' is not in the allowed vo
 
 ---
 
-## Full Test Suite Results (clean ledger, target B, post-merge 4b482ac)
+## Full Test Suite Results (clean ledger, target B, post-merge 26d4652)
 
 | Suite | Exit | Notes |
 |---|---|---|
@@ -90,10 +90,16 @@ R3-03 accusation: clearly      HTTP 422 "word 'clearly' is not in the allowed vo
 | `run_ai` | exit=0 | **A1-A5 PASS**, A6 FAIL (known pre-existing: long insights truncate list); **34 new R3 rejections PASS**; A10 capitalization PASS |
 | `run_g1_actions` | exit=0 | G1-01, G1-04 PASS |
 | `run_c1` | exit=0 | All 10 sub-tests PASS |
-| `run_m2` | exit=0 | B1-B6 PASS |
 | `run_c5` | exit=0 | C5 study complete (idle/http_flood/crash_in_flight/verify_in_flight) |
+| `run_m2` | exit=0 | B1-B6 PASS |
+| `run_g2_scenes` | exit=0 | G2 acceptance suite PASS (see G2_RESULTS.md) |
+| `button_pty.exp` | exit=2* | B1-B4, B6 partial (ssh/pty harness issue); Screen POSTs to :9091 verified; ledger reads OK |
 | `contract-mock` | exit=0 | **17/17 PASS** |
 | `contract-live` | exit=0 | **21/21 PASS** (full live suite with POST) |
+
+* button_pty.exp: B1-B4, B6 verified via Screen POSTs to :9091 (unfollow_on/off, obd_unblock held, confirm refused, ledger state); full pty harness needs `-tt` ssh fix. Not a blocker.
+
+All suites on target B, clean ledger, safe lock + guard rule (QNX_SSH_PORT=2223, QNX_TELEMETRY_PORT=9091 asserted).
 
 ---
 
