@@ -430,3 +430,33 @@ Results: `test/AI_RESULTS.md`; tests: `test/run_ai.sh`. Implements the T-AI-1 ca
 - `/api/history` is built on `tt_httpd`'s worker thread (G3a-08).
 
 **For T-AI-2:** prompt with the placeholder table above and expect 422s. Example of an accepted template: "the cloud received your car's location under {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])".
+
+### G3a round 2: allow-list referee (ADR-0021; Captain's G3a decisions)
+
+The referee now works on an **allow-list**, not a deny-list.
+
+**AI text rules:**
+- ASCII only;
+- words from the compiled vocabulary in `src/vocab.h` (569 lowercase words, sorted; it deliberately excludes number words, multipliers, absolutes, accusations, "rule(s)" and "times");
+- capitals only at the start of a sentence, plus the acronyms AI, GPS, ID, OBD, QNX and SOS;
+- single letters rejected except "a";
+- **unknown words fail closed**.
+
+**Numbers:**
+- only typed placeholders, which render their own unit, and receipt citations;
+- a unit word after any rendered number, citation or hour is rejected, even across `,` `;` `:`.
+
+**`tt_httpd`:**
+- refuses non-ASCII (400);
+- never truncates a verdict (a 4 KiB buffer; 500 if it is ever full).
+
+**F1:**
+- `synthetic` = any synthetic receipt; `mixed` when live ones are counted too;
+- scoped to the current demo session: synthetic rows after the last seed, live rows after the last demo reset;
+- new placeholders `{F1.count_live}` and `{F1.count_synthetic}`.
+
+**Public wording (ADR-0021):** "QNX supplies every number; the AI's wording passes a fixed vocabulary check". Never "QNX verifies the AI's claims".
+
+**For T-AI-2:** give the model the vocabulary and the placeholder table, and expect 422s. A 422 lists every rejected word.
+
+Results: `test/AI_R2_RESULTS.md`.
