@@ -9,7 +9,9 @@ All numbers are **EMULATED: QEMU aarch64le TCG, 2 vCPU, A/B comparison only.** T
 
 ## Claim (defensible, from the final run below)
 
-> With the CPU loaded or saturated **below priority 35** (a noncompliant cloud flooding `/dev/location`, a full ledger-verify loop and OBD/BLE readers at 10, plus one or two busy-loop hogs at FIFO 34), **the SOS client had the crash coordinates within 62.1 ms (emulated; max of 40 crashes; median 5.8 ms when both vCPUs are saturated).** The FIFO-40 release itself stayed ≤ 103 µs in every condition.
+> **Measured on QEMU (TCG software emulation, 2 virtual CPUs), not on vehicle hardware. Timings are emulated, for A/B comparison only; real-hardware latencies are not measured here.**
+>
+> With the CPU loaded or saturated **below priority 35** (a noncompliant cloud flooding `/dev/location`, a full ledger-verify loop and OBD/BLE readers at 10, plus one or two busy-loop hogs at FIFO 34), **the SOS client had the crash coordinates within 62.1 ms on the emulator (max of 40 crashes; median 5.8 ms when both vCPUs are saturated). The ~60 ms tail is the emulator's cross-vCPU wake-up (see below).** The FIFO-40 release itself stayed ≤ 103 µs in every condition.
 >
 > A thread **above** the SOS client (two FIFO-37 hogs) delays it until the hog yields (~1.04 s median here). That is the guarantee ending where QNX priorities say it must.
 

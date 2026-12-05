@@ -53,7 +53,7 @@ for file in "${files[@]}"; do
   staged+=("$here/build/$file")
 done
 
-tests=(run_m1.sh run_m2_devices.sh run_core3.sh run_m2.sh run_c1.sh run_ai.sh) # C1: G1 integration; T-AI-1: run_ai.sh
+tests=(run_m1.sh run_m2_devices.sh run_core3.sh run_m2.sh run_c1.sh run_ai.sh run_g1_actions.sh) # C1: G1 integration; T-AI-1: run_ai.sh; G1-01/04
 test_paths=()
 for t in "${tests[@]}"; do
   test_paths+=("$here/test/$t")
@@ -98,6 +98,7 @@ fi
   cd $dest
   rmdir $remote_stage
   umask 077
+  printf 'localhost:%s\n127.0.0.1:%s\n' ${QNX_TELEMETRY_PORT:-9090} ${QNX_TELEMETRY_PORT:-9090} >http_hosts && chmod 0644 http_hosts # G1-01: forwarded Host names
   TT_UTC_OFFSET_MIN=$tz_min nohup $dest/tt_super </dev/null >>super.log 2>&1 &"
 for ((i=0; i<80; i++)); do
   if "$ssh_helper" 'cat /dev/location-ctl && /system/bin/curl -fsS http://127.0.0.1:9090/api/state >/dev/null' 2>/dev/null; then

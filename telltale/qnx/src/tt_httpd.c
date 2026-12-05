@@ -446,6 +446,20 @@ static void poll_events_tail(bool initial, int64_t now_ms)
         return;
     if (tail_fd == -1 || st.st_ino != tail_ino || st.st_dev != tail_dev || st.st_size < tail_off) {
         drain_tail_fd(true, now_ms);
+        if (tail_fd != -1 && st.st_ino == tail_ino && st.st_dev == tail_dev && st.st_size < tail_off) {
+            /* G1-04: tt_super rotated in place (copy to events.1.jsonl, then
+             * truncate). Lines we had not read yet live only in the copy, so
+             * finish them from there, starting at our old offset. */
+            int prev = open(TT_EVENT_PREV_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+            if (prev != -1) {
+                int live = tail_fd;
+                tail_fd = prev;
+                if (lseek(prev, tail_off, SEEK_SET) == tail_off)
+                    drain_tail_fd(true, now_ms);
+                tail_fd = live;
+                (void)close(prev);
+            }
+        }
         if (tail_fd != -1)
             (void)close(tail_fd);
         tail_line_len = 0;
@@ -1572,7 +1586,7 @@ static void trim_ows(char *s)
 }
 
 /* G0-04 / B-1 allowlist: Host must be localhost[:port] or 127.0.0.1[:port];
- * Origin is required and must be http://<same Host> (N1); Content-Type must be
+ * Origin is required and must be http://<an allowlisted host> (N1, G1-01); Content-Type must be
  * application/json; X-Telltale-Driver must be 1. */
 static bool allowed_loopback_host(const char *host)
 {
@@ -1615,9 +1629,53 @@ struct req_headers {
     char last_id[64];
 };
 
+/* G1-01 (AUDIT-G1-M2): a FIXED Host allowlist, applied to every request, and
+ * the same list for Origin on POST. Comparing Origin with the request's own
+ * Host let DNS rebinding through (Host = Origin = evil.example). Defaults are
+ * the in-guest names on our port; deploy.sh adds the QEMU-forwarded names in
+ * TT_HOME/http_hosts (one "host:port" per line), read once at startup. */
+enum { ALLOW_MAX = 8 };
+static char allow_hosts[ALLOW_MAX][64];
+static size_t allow_count;
+
+static void allow_host(const char *h)
+{
+    size_t n = strlen(h);
+    if (n == 0 || n >= sizeof allow_hosts[0] || allow_count == ALLOW_MAX || !allowed_loopback_host(h))
+        return; /* only loopback names with an explicit port can be configured */
+    if (strchr(h, ':') == NULL)
+        return;
+    snprintf(allow_hosts[allow_count++], sizeof allow_hosts[0], "%s", h);
+}
+
+static void load_host_allowlist(void)
+{
+    char d[32];
+    snprintf(d, sizeof d, "localhost:%d", TT_HTTP_PORT);
+    allow_host(d);
+    snprintf(d, sizeof d, "127.0.0.1:%d", TT_HTTP_PORT);
+    allow_host(d);
+    char buf[512];
+    ssize_t n = read_small_file(TT_HOME "/http_hosts", buf, sizeof buf);
+    if (n > 0) {
+        for (char *line = strtok(buf, "\r\n"); line != NULL; line = strtok(NULL, "\r\n"))
+            allow_host(line);
+    }
+    for (size_t i = 0; i < allow_count; ++i)
+        fprintf(stderr, "tt_httpd: allowed Host/Origin %s\n", allow_hosts[i]);
+}
+
+static bool host_allowed(const char *h)
+{
+    for (size_t i = 0; i < allow_count; ++i)
+        if (strcasecmp(h, allow_hosts[i]) == 0)
+            return true;
+    return false;
+}
+
 static const char *check_g0_04(const struct req_headers *h, const char **log_tag)
 {
-    if (!h->has_host || h->dup_host || !allowed_loopback_host(h->host)) {
+    if (!h->has_host || h->dup_host || !host_allowed(h->host)) {
         *log_tag = "bad-host";
         return "Untrusted or missing Host header";
     }
@@ -1639,7 +1697,7 @@ static const char *check_g0_04(const struct req_headers *h, const char **log_tag
         }
         const char *ohost = h->origin + 7;
         if (strchr(ohost, '/') != NULL || strchr(ohost, '@') != NULL ||
-            !allowed_loopback_host(ohost) || strcasecmp(ohost, h->host) != 0) {
+            !host_allowed(ohost)) { /* G1-01: same fixed list, not "equals Host" */
             *log_tag = "foreign-origin";
             return "Foreign Origin rejected";
         }
@@ -2123,6 +2181,14 @@ static void dispatch_http(struct http_conn *c, int64_t now_ms)
         return;
     }
 
+    /* G1-01: every request (GET, SSE, static files too) must name an allowed
+     * Host; a rebinding page under a foreign name gets nothing. */
+    if (!hdrs.has_host || hdrs.dup_host || !host_allowed(hdrs.host)) {
+        (void)enqueue_job(0, JOB_LOG_REFUSAL, "bad-host", NULL);
+        respond_error(c, 403, NULL, "Untrusted or missing Host header", now_ms);
+        return;
+    }
+
     const char *body = c->in_buf + c->header_len;
     if (strcmp(clean_path, "/api/insights") == 0 && is_post) { /* T-AI-1 */
         handle_post_insight(c, &hdrs, body, c->content_len, now_ms);
@@ -2345,6 +2411,7 @@ int main(void)
         fprintf(stderr, "tt_httpd: must run unprivileged as uid %d, never root\n", TT_DRIVER);
         return EXIT_FAILURE;
     }
+    load_host_allowlist(); /* G1-01 */
     const char *tz_env = getenv("TT_UTC_OFFSET_MIN");
     if (tz_env != NULL) {
         char *end = NULL;
