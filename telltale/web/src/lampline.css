@@ -1572,19 +1572,19 @@ body {
 }
 
 .ll-xray-left {
-  padding: 20px 24px 16px 36px;
+  padding: 14px 24px 10px 36px;
   border-right: 1px solid var(--ll-line);
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
   min-width: 0;
 }
 
 .ll-xray-center {
-  padding: 20px 28px 14px;
+  padding: 8px 28px 6px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -1601,8 +1601,8 @@ body {
 .ll-xpanel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-bottom: 14px;
+  gap: 8px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--ll-line);
 }
 
@@ -1898,9 +1898,16 @@ body {
 
 .ll-locd-head {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ll-locd-line {
+  display: flex;
+  align-items: baseline;
   justify-content: space-between;
   gap: 6px;
+  white-space: nowrap;
 }
 
 .ll-locd-name {
@@ -2016,7 +2023,7 @@ body {
   flex-direction: column;
   justify-content: flex-end;
   gap: 8px;
-  padding-top: 72px;
+  padding-top: 52px;
   padding-bottom: 12px;
 }
 
@@ -2402,7 +2409,7 @@ body {
 
 /* Receipts Strip */
 .ll-receipts-strip {
-  padding: 14px 36px 14px;
+  padding: 8px 36px 8px;
   border-top: 1px solid var(--ll-line);
   background: var(--ll-bg);
   display: flex;
@@ -2434,7 +2441,7 @@ body {
   border-radius: 12px;
   border: 1px solid var(--ll-line-2);
   background: var(--ll-surface-1);
-  padding: 12px 14px;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -2526,7 +2533,7 @@ body {
 
 /* X-ray Footer with grouped fault injection */
 .ll-xray-footer {
-  padding: 10px 36px 14px;
+  padding: 6px 36px 8px;
   border-top: 1px solid var(--ll-line);
   display: flex;
   align-items: center;
@@ -3182,4 +3189,72 @@ html, body {
   .ll-insight-card .ll-btn-link {
     min-height: 32px;
   }
+}
+
+.ll-ai-list {
+  gap: 2px;
+}
+
+.ll-ai-row {
+  grid-template-columns: 52px minmax(0, auto) minmax(0, 1fr);
+  min-height: 22px;
+}
+
+.ll-ai-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ll-ticket-id {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+.ll-fact-body {
+  display: flex;
+  flex-direction: column;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ll-fact-src {
+  font-family: var(--ll-font-sans);
+  font-size: 13px;
+  color: var(--ll-text-3);
+}
+
+.ll-ai-band {
+  gap: 6px;
+  padding-top: 6px;
+}
+
+@media (max-width: 1520px) {
+  .ll-insight-inline .ll-insight-text {
+    font-size: 15px;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .ll-insight-syn {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 1320px) {
+  .ll-insight-inline .ll-insight-text {
+    -webkit-line-clamp: 2;
+  }
+}
+
+.ll-insight-ev-mark {
+  width: 15px;
+  text-align: center;
+  color: var(--ll-green);
 }

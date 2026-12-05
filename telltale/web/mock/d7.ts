@@ -2,6 +2,9 @@
 // A faithful TypeScript port of the QNX referee in telltale/qnx/src/detect.c (T-AI-1 + G3a fixes),
 // so the dashboard can be developed against the same accept/reject behaviour as tt_detect.
 // Kept in step with detect.c: placeholder table, reason strings, word lists, labels and provenance.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type {
   BleSightingState,
   Fact,
@@ -12,6 +15,25 @@ import type {
 } from '../src/types.ts';
 
 export const TEXT_MAX = 600;
+
+/**
+ * ADR-0021 allow-list: the mock reads the SAME compiled vocabulary as tt_detect (qnx/src/vocab.h),
+ * so it can never drift from QNX. If the header is missing the mock fails closed (no words allowed).
+ */
+function loadVocab(): ReadonlySet<string> {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const header = path.resolve(here, '..', '..', 'qnx', 'src', 'vocab.h');
+  try {
+    const src = fs.readFileSync(header, 'utf8');
+    const body = src.slice(src.indexOf('vocab[] = {'));
+    return new Set([...body.matchAll(/"([^"]+)"/g)].map((m) => m[1]));
+  } catch {
+    console.warn(`[telltale-mock] ${header} not found: the AI vocabulary is empty (fail closed)`);
+    return new Set();
+  }
+}
+const VOCAB = loadVocab();
+const ACRONYMS = new Set(['AI', 'GPS', 'ID', 'OBD', 'QNX', 'SOS']);
 export const AI_MAX = 16;
 
 export interface FactsSnapshot {
@@ -85,7 +107,8 @@ export function computeFacts(
         window_end_h: 5,
         seq_from: seqFrom,
         seq_to: seqTo,
-        synthetic: countSyn === count,
+        synthetic: countSyn > 0, // R2-03: true if ANY counted receipt is synthetic
+        ...({ mixed: countSyn > 0 && count - countSyn > 0 } as object),
         count_synthetic: countSyn,
         count_live: count - countSyn,
         chain_verified: chainOk,
@@ -131,6 +154,8 @@ export function factsList(snap: FactsSnapshot): Fact[] {
 type PhKind = 'count' | 'seq' | 'uid' | 'hour' | 'str';
 const PLACEHOLDERS: Record<string, { kind: PhKind; one?: string; many?: string }> = {
   'F1.count': { kind: 'count', one: 'signed receipt', many: 'signed receipts' },
+  'F1.count_live': { kind: 'count', one: 'live signed receipt', many: 'live signed receipts' },
+  'F1.count_synthetic': { kind: 'count', one: 'synthetic signed receipt', many: 'synthetic signed receipts' },
   'F1.nights': { kind: 'count', one: 'night', many: 'nights' },
   'F1.seq_from': { kind: 'seq' },
   'F1.seq_to': { kind: 'seq' },
@@ -171,25 +196,11 @@ function factRender(snap: FactsSnapshot, id: string): string | undefined {
   }
 }
 
-// G3a-01: numbers written as words are numbers too.
-const NUMBER_WORDS = new Set([
-  'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
-  'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen',
-  'nineteen', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety',
-  'hundred', 'hundreds', 'thousand', 'thousands', 'million', 'millions', 'billion', 'billions',
-  'dozen', 'dozens', 'score', 'once', 'twice', 'thrice', 'half', 'quarter', 'couple', 'percent',
-  'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth',
-  'eleventh', 'twelfth', 'twentieth',
-]);
-// G3a-02: a unit word right after a rendered value (the value has its own).
+// G3a-02 / R2-05: a unit word right after a rendered value (it has its own).
 const UNIT_WORDS = new Set([
   'time', 'times', 'night', 'nights', 'trip', 'trips', 'day', 'days', 'request', 'requests',
-  'receipt', 'receipts', 'read', 'reads', 'poll', 'polls', 'visit', 'visits', 'uid',
+  'receipt', 'receipts', 'read', 'reads', 'poll', 'polls', 'visit', 'visits', 'uid', 'am', 'pm',
 ]);
-// G3a-06: interpretations the referee cannot verify are not allowed.
-const INTERPRETATION_PREFIXES = [
-  'stalk', 'prove', 'proof', 'guarantee', 'illegal', 'police', 'always', 'never', 'criminal',
-];
 
 export interface RefereeResult {
   reasons: string[];
@@ -197,11 +208,11 @@ export interface RefereeResult {
   cited: string; // e.g. "F1,F3"
 }
 
-/** Port of detect.c referee(). internal = QNX's own rules text (may say "Rule-based summary"). */
+/** Port of detect.c referee() (allow-list, R2). internal = QNX's own rules text (not vocabulary-checked). */
 export function referee(snap: FactsSnapshot, tpl: string, internal: boolean, maxReasons = 6): RefereeResult {
   const reasons: string[] = [];
   const reason = (r: string) => {
-    if (reasons.length < maxReasons) reasons.push(r);
+    if (reasons.length < maxReasons) reasons.push(r.slice(0, 95));
   };
   const citedSet: string[] = [];
   const cite = (fid: string) => {
@@ -210,13 +221,15 @@ export function referee(snap: FactsSnapshot, tpl: string, internal: boolean, max
   let out = '';
 
   if (!snap.chainOk) reason(`signed ledger fails verification at entry ${snap.chainEntries}`);
-  const low = tpl.toLowerCase();
-  if (!internal && (low.includes('rule-based') || low.includes('rule based'))) {
-    reason("interpretation not allowed: only QNX writes 'Rule-based' text");
+  // R2-04: the "Rule-based" label check runs on letters only, lower case.
+  const norm = tpl.replace(/[^A-Za-z]/g, '').toLowerCase();
+  if (!internal && (norm.includes('rulebased') || norm.includes('rulesbased'))) {
+    reason("only QNX writes 'Rule-based' text");
   }
-  if (low.includes('all trackers')) reason("interpretation not allowed: 'all trackers'");
 
   let afterValue = false;
+  let sentenceStart = true;
+  let nonAsciiReported = false;
   let p = 0;
   while (p < tpl.length) {
     if (out.length + 48 >= TEXT_MAX) {
@@ -238,7 +251,8 @@ export function referee(snap: FactsSnapshot, tpl: string, internal: boolean, max
         out += val;
         cite(id.slice(0, 2));
         const kind = PLACEHOLDERS[id].kind;
-        afterValue = kind === 'count' || kind === 'seq' || kind === 'uid';
+        afterValue = kind === 'count' || kind === 'seq' || kind === 'uid' || kind === 'hour';
+        sentenceStart = false;
       }
       p = e + 1;
       continue;
@@ -278,7 +292,8 @@ export function referee(snap: FactsSnapshot, tpl: string, internal: boolean, max
         out += `#${seq}`;
         cite('F1');
       }
-      afterValue = false;
+      afterValue = true; // R2-05: "#105 times" is a wrong slot too
+      sentenceStart = false;
       p = close + 1;
       continue;
     }
@@ -293,23 +308,45 @@ export function referee(snap: FactsSnapshot, tpl: string, internal: boolean, max
       p++;
       continue;
     }
-    if (/[A-Za-z]/.test(ch)) {
-      const m = /^[A-Za-z]{1,31}/.exec(tpl.slice(p))!;
-      const w = m[0].toLowerCase();
-      if (NUMBER_WORDS.has(w)) {
-        reason(`number word '${w}' is not from a fact (use a placeholder)`);
-      } else if (afterValue && UNIT_WORDS.has(w)) {
-        reason(`unit '${w}' after a rendered value (placeholders include their unit)`);
+    const code = ch.charCodeAt(0);
+    // R2-01: ASCII only.
+    if (code >= 0x80 || (code < 0x20 && ch !== ' ' && ch !== '\t')) {
+      if (!nonAsciiReported) {
+        reason(`non-ASCII or control byte 0x${(code & 0xff).toString(16).padStart(2, '0')} is not allowed (ASCII only)`);
       }
-      for (const prefix of INTERPRETATION_PREFIXES) {
-        if (w.startsWith(prefix)) reason(`interpretation not allowed: '${w}'`);
+      nonAsciiReported = true;
+      p++;
+      continue;
+    }
+    if (/[A-Za-z]/.test(ch)) {
+      // Token: letters, with an apostrophe allowed between letters (car's, don't).
+      const m = /^[A-Za-z]+(?:'[A-Za-z]+)*/.exec(tpl.slice(p))!;
+      const w = m[0].slice(0, 47);
+      const lw = w.toLowerCase();
+      const upper = [...w].filter((c) => c >= 'A' && c <= 'Z').length;
+      if (!internal) {
+        const capitalised = upper === 1 && w[0] >= 'A' && w[0] <= 'Z';
+        if (afterValue && UNIT_WORDS.has(lw)) {
+          reason(`unit '${lw.slice(0, 30)}' after a rendered value (placeholders include their unit)`);
+        } else if (w.length === 1 && !(lw === 'a' && (upper === 0 || sentenceStart))) {
+          reason(`single letter '${w}' is not allowed`);
+        } else if (upper >= 2 && upper === w.length) {
+          if (!ACRONYMS.has(w)) reason(`uppercase token '${w.slice(0, 30)}' is not allowed (e.g. Roman numerals)`);
+        } else if (upper > 0 && !(capitalised && sentenceStart)) {
+          reason(`${capitalised ? 'capitalised word' : 'mixed-case token'} '${w.slice(0, 30)}' is not allowed here`);
+        } else if (!VOCAB.has(lw)) {
+          reason(`word '${lw.slice(0, 30)}' is not in the allowed vocabulary`);
+        }
       }
       out += m[0];
       p += m[0].length;
       afterValue = false;
+      sentenceStart = false;
       continue;
     }
-    if (ch !== ' ' && ch !== '\t') afterValue = false;
+    if (ch === '.' || ch === '!' || ch === '?') sentenceStart = true;
+    // R2-05: punctuation between a value and a unit does not hide it.
+    if (ch !== ' ' && ch !== '\t' && ch !== ',' && ch !== ';' && ch !== ':') afterValue = false;
     out += ch;
     p++;
   }
@@ -364,7 +401,11 @@ export function insightJson(ins: StoredInsight, snap: FactsSnapshot): Insight {
 export function rulesTemplates(snap: FactsSnapshot): Array<string | null> {
   return [
     snap.f1
-      ? snap.f1.synthetic
+      ? (snap.f1 as unknown as { mixed?: boolean }).mixed
+        ? "Rule-based summary (synthetic demo week, plus {F1.count_live} from this car): this " +
+          "car's location went to the cloud service under {F1.count} on {F1.nights} between " +
+          '{F1.window_start_h} and {F1.window_end_h} (receipts [#{F1.seq_from}] to [#{F1.seq_to}]).'
+        : snap.f1.synthetic
         ? "Rule-based summary (synthetic demo week): this car's location went to the cloud " +
           'service under {F1.count} on {F1.nights} between {F1.window_start_h} and ' +
           '{F1.window_end_h} (receipts [#{F1.seq_from}] to [#{F1.seq_to}]).'
@@ -388,5 +429,5 @@ export function rulesTemplates(snap: FactsSnapshot): Array<string | null> {
  * discovery it posts this template through the same referee, as the explainer would on QNX.
  */
 export const MOCK_EXPLAINER_TEMPLATE =
-  "Your car's location reached the carmaker cloud while it was parked overnight: {F1.count} " +
-  'across {F1.nights}, between {F1.window_start_h} and {F1.window_end_h}, starting at receipt [#{F1.seq_from}].';
+  "Your car's location reached the cloud while it was parked overnight: {F1.count} across " +
+  '{F1.nights}, between {F1.window_start_h} and {F1.window_end_h}, from receipt [#{F1.seq_from}].';

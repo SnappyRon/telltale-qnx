@@ -559,13 +559,14 @@ export function XrayView({
             {/* GUARDIAN: locd resource manager box */}
             <div class="ll-locd-box">
               <div class="ll-locd-head">
-                <div>
+                <div class="ll-locd-line">
                   <span class="ll-locd-name">locd</span>
-                  <div class="ll-locd-path">
-                    /dev/location <span class="ll-mono-muted">pid {state.guardian.pid}</span>
-                  </div>
+                  <span class="ll-mono-muted">FIFO 25</span>
                 </div>
-                <span class="ll-mono-muted">FIFO 25</span>
+                <div class="ll-locd-line">
+                  <span class="ll-locd-path">/dev/location</span>
+                  <span class="ll-mono-muted">pid {state.guardian.pid}</span>
+                </div>
               </div>
               <div class="ll-locd-callout">UID VIA CONNECTCLIENTINFO</div>
 
@@ -1117,12 +1118,12 @@ export function XrayView({
                   }`}
                 >
                   <div class="ll-ticket-top">
-                    <strong class="ll-mono-strong">#{entry.seq}</strong>
+                    <span class="ll-ticket-id">
+                      <strong class="ll-mono-strong">#{entry.seq}</strong>{' '}
+                      <span class="ll-ticket-client">{entry.client}</span>{' '}
+                      <span class="ll-ticket-prec">{entry.precision.toUpperCase()}</span>
+                    </span>
                     <span class="ll-mono-muted">{formatHms(entry.ts_ms)}</span>
-                  </div>
-                  <div class="ll-ticket-mid">
-                    <span class="ll-ticket-client">{entry.client}</span>{' '}
-                    <span class="ll-ticket-prec">{entry.precision.toUpperCase()}</span>
                   </div>
                   <div class="ll-mono-muted ll-ticket-data">{entry.data}</div>
                   <div class="ll-ticket-foot">

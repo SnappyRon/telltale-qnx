@@ -749,7 +749,9 @@ export function DriverView({
                   )}
                 </>
               ) : null}
-              <span class="ll-chip ll-chip--muted">○ RULE-BASED WORDING</span>
+              {!insightInline(driverInsight) && (
+                <span class="ll-chip ll-chip--muted">○ RULE-BASED WORDING</span>
+              )}
               {state.mode !== 'sharing' && (
                 <button
                   type="button"

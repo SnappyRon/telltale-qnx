@@ -62,16 +62,16 @@ export function DriverInsightCard({ insight, inline = false }: { insight: Insigh
       <p class="ll-insight-text" data-testid="driver-insight-text">
         {driverInsightText(insight)}
       </p>
-      {inline && insight.synthetic && (
-        <span class="ll-insight-syn" data-testid="insight-synthetic-label">
-          synthetic demo week
-        </span>
-      )}
       <div class="ll-insight-foot">
         <span class={`ll-insight-source ${isAi ? 'is-ai' : 'is-rules'}`} data-testid="driver-insight-source">
           {isAi ? <LayersIcon size={15} /> : <CheckCircleIcon size={15} />}
           <span>{isAi ? 'Explained by AI · checked by your car' : 'Rule-based summary'}</span>
         </span>
+        {inline && insight.synthetic && (
+          <span class="ll-insight-syn" data-testid="insight-synthetic-label">
+            synthetic demo week
+          </span>
+        )}
         <button
           type="button"
           class="ll-btn-link"
@@ -94,7 +94,7 @@ export function DriverInsightCard({ insight, inline = false }: { insight: Insigh
             </div>
           ) : null}
           <div class="ll-insight-ev-row">
-            <CheckCircleIcon size={15} />
+            <span aria-hidden="true" class="ll-insight-ev-mark">✓</span>
             <span>{evidenceDriverText(insight)}</span>
           </div>
           <div class="ll-insight-ev-row is-muted">
@@ -119,21 +119,20 @@ export function XrayFactsPanel({ facts, historySynthetic }: { facts: ReadonlyArr
   const synthetic = f1?.synthetic === true || (!f1 && historySynthetic);
   return (
     <section class="ll-xpanel ll-xpanel--compact" data-testid="xray-facts-panel">
-      <div class="ll-eyebrow">FACTS · /API/FACTS · COUNTS ONLY</div>
+      <div class="ll-eyebrow">FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES</div>
       <ul class="ll-fact-list">
         <li class="ll-fact-row" data-testid="fact-F1">
           <span class="ll-fact-id">F1</span>
           <span class="ll-fact-body">
             {f1 ? (
               <>
-                {f1.count} overnight cloud receipts · {f1.nights} nights · #{f1.seq_from}–#{f1.seq_to}
+                {f1.count} receipts · {f1.nights} nights · #{f1.seq_from}–#{f1.seq_to}
               </>
             ) : (
-              'no overnight cloud receipts in the signed ledger'
+              'no overnight cloud receipts'
             )}
             <span class="ll-fact-src" data-testid="synthetic-week-label">
-              {' '}
-              · signed ledger{synthetic ? ' · synthetic week (simulated)' : ''}
+              signed ledger{synthetic ? ' · synthetic week (simulated)' : ''}
             </span>
           </span>
         </li>
@@ -142,7 +141,6 @@ export function XrayFactsPanel({ facts, historySynthetic }: { facts: ReadonlyArr
             <span class="ll-fact-id">F2</span>
             <span class="ll-fact-body">
               {f2.tag} · {f2.trips} trips · {f2.days} days
-              <span class="ll-fact-src"> · simulator counter</span>
             </span>
           </li>
         )}
@@ -150,23 +148,21 @@ export function XrayFactsPanel({ facts, historySynthetic }: { facts: ReadonlyArr
           <li class="ll-fact-row" data-testid="fact-F3">
             <span class="ll-fact-id">F3</span>
             <span class="ll-fact-body">
-              {f3.device} · uid {f3.uid} · {f3.requests} requests · {f3.status}
-              <span class="ll-fact-src"> · simulator counter</span>
+              {f3.requests} req · {f3.status} · {f3.device}
             </span>
           </li>
         )}
       </ul>
+      {(f2 || f3) && <span class="ll-fact-src">F2, F3: simulator counters, not signed receipts</span>}
     </section>
   );
 }
 
+/** Provenance per accepted insight (G3a-07): fact ids, receipt range, chain head, labels. */
 function provenanceText(ins: Insight): string {
-  const parts = [
-    `facts ${ins.facts.replace(/,/g, '+')}`,
-    ins.receipts ? `receipts ${ins.receipts.replace('-', '–')}` : 'counter, no receipts',
-  ];
-  if (typeof ins.chain_head === 'number') parts.push(`chain head ${ins.chain_head}`);
-  if (ins.synthetic) parts.push('synthetic week');
+  const parts = [ins.facts.replace(/,/g, '+'), ins.receipts ? ins.receipts.replace('-', '–') : 'no receipts'];
+  if (typeof ins.chain_head === 'number') parts.push(`head ${ins.chain_head}`);
+  if (ins.synthetic) parts.push('synthetic');
   if (ins.stale) parts.push('stale');
   return parts.join(' · ');
 }
@@ -226,8 +222,7 @@ export function XrayRefereeBand({
       )}
 
       <div class="ll-ai-body">
-        <div class="ll-ai-accepted" data-testid="xray-accepted-insights">
-          <div class="ll-ai-col-title">Shown · GET /api/insights</div>
+        <div class="ll-ai-accepted" data-testid="xray-accepted-insights" aria-label="Shown insights (GET /api/insights)">
           {shown.length === 0 ? (
             <p class="ll-muted-sm">No insights yet: facts appear once the detector has counts.</p>
           ) : (
@@ -250,9 +245,9 @@ export function XrayRefereeBand({
         </div>
 
         <div class="ll-ai-rejected" data-testid="xray-rejected-insight" role="status" aria-live="polite">
-          <div class="ll-ai-col-title is-red">Rejected · never shown</div>
           {lastRejection ? (
             <div key={lastRejection.tsMs} class="ll-ai-reject-card">
+              <span class="ll-ai-col-title is-red">Rejected · never shown</span>
               {lastRejection.text ? (
                 <s class="ll-ai-struck" data-testid="rejected-text">
                   {lastRejection.text}
@@ -279,7 +274,10 @@ export function XrayRefereeBand({
               </span>
             </div>
           ) : (
-            <p class="ll-muted-sm">No rejected answers yet. Use “Try a bad AI answer” below.</p>
+            <p class="ll-muted-sm ll-ai-empty">
+              <span class="ll-ai-col-title">Rejected · never shown</span>
+              No rejected answers yet. Use “Try a bad AI answer” below.
+            </p>
           )}
         </div>
       </div>
