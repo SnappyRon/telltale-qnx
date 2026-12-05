@@ -249,7 +249,7 @@ static void close_ready(void)
     ready_fd = -1;
 }
 
-static pid_t spawn_child(struct child *child, int notify_fd)
+static pid_t spawn_child(struct child *child)
 {
     int pipe_fds[2] = {-1, -1};
     bool guardian = child == &children[0];
@@ -830,7 +830,7 @@ int main(int argc, char **argv)
                 pending = true;
                 continue;
             }
-            child->pid = spawn_child(child, i == 0 ? ready_fd : (child->uid == TT_BLE ? events_fd : -1));
+            child->pid = spawn_child(child);
             if (child->pid == -1) {
                 perror(child->program);
                 defer(child, now);
