@@ -1,7 +1,10 @@
 import type {
   ControlAction,
   ControlResponse,
+  FactsResponse,
   HistoryResponse,
+  InsightPostResponse,
+  InsightsResponse,
   LedgerResponse,
   LedgerVerifyResult,
   TelltaleState,
@@ -74,6 +77,36 @@ export function verifyLedger(): Promise<LedgerVerifyResult> {
 
 export function fetchHistory(hours = 168): Promise<HistoryResponse> {
   return requestJson<HistoryResponse>(`/history?hours=${encodeURIComponent(String(hours))}`);
+}
+
+// D7: facts (counts only) and the insights the QNX referee accepted. Text and every count on screen
+// come from these GETs; SSE fact/insight events only trigger a refetch (G3a-10).
+export function fetchFacts(): Promise<FactsResponse> {
+  return requestJson<FactsResponse>('/facts');
+}
+
+export function fetchInsights(): Promise<InsightsResponse> {
+  return requestJson<InsightsResponse>('/insights');
+}
+
+/**
+ * POST /api/insights: an AI wording template goes to the QNX referee. 200 = accepted, 422 = rejected
+ * with reasons. Same G0-04 headers as /api/control. Never retried after a response (it is a write).
+ */
+export async function postInsight(text: string): Promise<InsightPostResponse> {
+  const res = await fetchWithRetry(`${API_BASE}/insights`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      'X-Telltale-Driver': '1',
+    },
+    body: JSON.stringify({ text }),
+  });
+  if (res.status !== 200 && res.status !== 422) {
+    throw new Error(`HTTP ${res.status} for /insights`);
+  }
+  return (await res.json()) as InsightPostResponse;
 }
 
 export function isLedgerVerifyPayload(

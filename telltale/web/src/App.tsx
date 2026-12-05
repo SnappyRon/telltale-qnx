@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import {
+  fetchFacts,
   fetchHistory,
+  fetchInsights,
   fetchLedger,
   fetchState,
+  postInsight,
   sendControl,
   verifyLedger,
 } from './api';
@@ -14,13 +17,13 @@ import {
   type XrayRestartInfo,
   XrayView,
 } from './components/XrayView';
-import { analyzeHistoryRecords } from './historyAnalysis';
 import { type ConnectionStatus, TelltaleSSEClient } from './sse';
 import type {
   ClientFlow,
   ClientId,
   ControlAction,
-  HistoryRecord,
+  Fact,
+  Insight,
   LedgerEntry,
   LedgerVerifyResult,
   PrecisionLevel,
@@ -29,7 +32,24 @@ import type {
   SSEEventType,
   TelltaleState,
 } from './types';
-import { historyHasSynthetic } from './types';
+import { BAD_AI_ANSWER_TEMPLATE, historyHasSynthetic } from './types';
+
+/** The latest verdict the QNX referee gave against an AI answer (shown live in the X-ray). */
+export interface RefereeRejection {
+  /** The template that was posted (known when this dashboard posted it), else null */
+  text: string | null;
+  reasons: string[];
+  tsMs: number;
+  /** Rejections coalesced into this refusal event (other writers, e.g. the explainer) */
+  count: number;
+}
+
+/** G1-C6: an OBD unblock held in locd until the in-car (uid 205) confirm. */
+export interface ObdUnblockPending {
+  uid: number;
+  sinceMs: number;
+  seq: number | null;
+}
 
 function precisionForClientInMode(
   client: ClientId,
@@ -58,12 +78,16 @@ export function App() {
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [liveVerify, setLiveVerify] = useState<LedgerVerifyResult | null>(null);
   const [tamperVerify, setTamperVerify] = useState<LedgerVerifyResult | null>(null);
-  const [historyRecords, setHistoryRecords] = useState<HistoryRecord[]>([]);
+  const [facts, setFacts] = useState<Fact[]>([]);
+  const [insights, setInsights] = useState<Insight[]>([]);
+  const [lastRejection, setLastRejection] = useState<RefereeRejection | null>(null);
+  const [rejectedTotal, setRejectedTotal] = useState(0);
+  const [obdUnblockPending, setObdUnblockPending] = useState<ObdUnblockPending | null>(null);
   const [historySynthetic, setHistorySynthetic] = useState<boolean>(false);
   const [_sseStatus, setSseStatus] = useState<ConnectionStatus>('connecting');
   const [apiError, setApiError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [busyAction, setBusyAction] = useState<ControlAction | null>(null);
+  const [busyAction, setBusyAction] = useState<ControlAction | 'bad_ai_answer' | null>(null);
 
   const [lastEventTsByClient, setLastEventTsByClient] = useState<Partial<Record<ClientId, number>>>(
     {},
@@ -88,6 +112,28 @@ export function App() {
   const stateRef = useRef<TelltaleState | null>(null);
   stateRef.current = state;
   const ledgerFetchTimerRef = useRef<number | null>(null);
+  const d7FetchTimerRef = useRef<number | null>(null);
+  const lastLocalRejectionMsRef = useRef(0);
+
+  // D7: every count shown comes from GET /api/facts and every insight text from GET /api/insights.
+  const syncD7 = useCallback(async () => {
+    try {
+      const f = await fetchFacts();
+      setFacts(f.facts);
+      const i = await fetchInsights();
+      setInsights(i.insights);
+    } catch {
+      // Older targets without D7 (or a transient hiccup): keep the last known facts and insights.
+    }
+  }, []);
+
+  const scheduleD7Sync = useCallback(() => {
+    if (d7FetchTimerRef.current !== null) return;
+    d7FetchTimerRef.current = window.setTimeout(() => {
+      d7FetchTimerRef.current = null;
+      void syncD7();
+    }, 300);
+  }, [syncD7]);
 
   const syncLedger = useCallback(async () => {
     try {
@@ -113,7 +159,6 @@ export function App() {
       setApiError(null);
       if (includeHistory) {
         const hist = await fetchHistory(168);
-        setHistoryRecords(hist.records);
         setHistorySynthetic(historyHasSynthetic(hist));
       }
     } catch (err) {
@@ -142,8 +187,9 @@ export function App() {
 
         const hist = await fetchHistory(168);
         if (!active) return;
-        setHistoryRecords(hist.records);
         setHistorySynthetic(historyHasSynthetic(hist));
+
+        await syncD7();
       } catch (err) {
         if (!active) return;
         setApiError(err instanceof Error ? err.message : 'Initial API bootstrap failed');
@@ -188,6 +234,16 @@ export function App() {
         case 'refusal': {
           const ev = payload as SSEEventMap['refusal'];
           const ts = typeof ev.ts_ms === 'number' ? ev.ts_ms : eventLocalNow;
+          if (ev.client === 'ai' && ev.reason === 'insight-rejected') {
+            const n = typeof ev.count === 'number' && ev.count > 0 ? ev.count : 1;
+            setRejectedTotal((prev) => prev + n);
+            // A rejection this dashboard did not post (e.g. the Mac explainer): the event carries no
+            // text or reasons (those stay in detect.log), so show the count only.
+            if (eventLocalNow - lastLocalRejectionMsRef.current > 2_000) {
+              setLastRejection({ text: null, reasons: [], tsMs: ts, count: n });
+            }
+            break;
+          }
           if (ev.client === 'cloud') {
             setLastEventTsByClient((prev) => ({ ...prev, cloud: ts }));
             setRecentCloudRefusals((prev) =>
@@ -364,6 +420,32 @@ export function App() {
           break;
         }
 
+        case 'fact':
+        case 'insight': {
+          // G3a-10: event text is truncated and unauthenticated; treat it as a refetch trigger only.
+          scheduleD7Sync();
+          if (type === 'fact' && (payload as SSEEventMap['fact']).id === 'F1') {
+            // F1 moves only when signed receipts are added: refresh the live chain check with it.
+            void verifyLedger()
+              .then((v) => setLiveVerify(v))
+              .catch(() => undefined);
+          }
+          break;
+        }
+
+        case 'obd_request': {
+          const ev = payload as SSEEventMap['obd_request'];
+          if (ev.status === 'held') {
+            setObdUnblockPending({ uid: ev.device_uid, sinceMs: ev.ts_ms, seq: ev.seq });
+          } else {
+            setObdUnblockPending(null);
+          }
+          void syncStateAndHistory(false);
+          scheduleLedgerSync();
+          scheduleD7Sync();
+          break;
+        }
+
         case 'ledger_verify': {
           const ev = payload as SSEEventMap['ledger_verify'];
           // F-12: copy-test tamper_demo emits ledger_verify with ok:false; keep liveVerify intact
@@ -385,6 +467,7 @@ export function App() {
       onReconnectSync: () => {
         void syncStateAndHistory(true);
         void syncLedger();
+        void syncD7();
       },
     });
     sse.connect();
@@ -405,8 +488,11 @@ export function App() {
       if (ledgerFetchTimerRef.current !== null) {
         window.clearTimeout(ledgerFetchTimerRef.current);
       }
+      if (d7FetchTimerRef.current !== null) {
+        window.clearTimeout(d7FetchTimerRef.current);
+      }
     };
-  }, [scheduleLedgerSync, syncLedger, syncStateAndHistory]);
+  }, [scheduleLedgerSync, scheduleD7Sync, syncD7, syncLedger, syncStateAndHistory]);
 
   // Keyboard shortcut 'X' switches between Driver and QNX X-ray views on the same moment.
   useEffect(() => {
@@ -433,11 +519,22 @@ export function App() {
         if (action === 'tamper_demo' && res.verifyResult) {
           setTamperVerify(res.verifyResult);
         }
+        if (action === 'obd_unblock' && res.pending) {
+          // G1-C6: held in locd until the in-car confirm (the obd_request event carries the seq).
+          const dev = stateRef.current?.obd.find((d) => d.status === 'blocked');
+          setObdUnblockPending((prev) => prev ?? { uid: dev?.uid ?? 271, sinceMs: Date.now(), seq: null });
+        }
+        if (action === 'obd_block') {
+          setObdUnblockPending(null);
+        }
         if (action === 'reset_demo') {
           setCrashInfo({ latencyUs: null, e2eLatencyUs: null, tsMs: null });
           setRestartInfo({ modeRestored: null, prevPid: null, downtimeMs: null, atMs: null });
           setTamperVerify(null);
           setRecentCloudRefusals([]);
+          setLastRejection(null);
+          setRejectedTotal(0);
+          setObdUnblockPending(null);
           const st = await fetchState();
           const led = await fetchLedger();
           const ver = await verifyLedger();
@@ -445,20 +542,39 @@ export function App() {
           setState(st);
           setLedger(led.entries);
           setLiveVerify(ver);
-          setHistoryRecords(hist.records);
-          setHistorySynthetic(historyHasSynthetic(hist));
+            setHistorySynthetic(historyHasSynthetic(hist));
+          await syncD7();
           return;
         }
         await syncStateAndHistory(true);
         await syncLedger();
+        await syncD7();
       } catch (err) {
         setApiError(err instanceof Error ? err.message : `Control failed: ${action}`);
       } finally {
         setBusyAction(null);
       }
     },
-    [syncLedger, syncStateAndHistory],
+    [syncD7, syncLedger, syncStateAndHistory],
   );
+
+  // "Try a bad AI answer" (X-ray demo control): post a hallucinated template to the QNX referee.
+  const handleBadAiAnswer = useCallback(async () => {
+    setBusyAction('bad_ai_answer');
+    try {
+      lastLocalRejectionMsRef.current = Date.now();
+      const res = await postInsight(BAD_AI_ANSWER_TEMPLATE);
+      if (!res.accepted) {
+        lastLocalRejectionMsRef.current = Date.now();
+        setLastRejection({ text: BAD_AI_ANSWER_TEMPLATE, reasons: res.reasons, tsMs: Date.now(), count: 1 });
+      }
+      await syncD7();
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Insight request failed');
+    } finally {
+      setBusyAction(null);
+    }
+  }, [syncD7]);
 
   const handleManualVerify = useCallback(async () => {
     try {
@@ -472,10 +588,6 @@ export function App() {
     }
   }, []);
 
-  const historySummary = useMemo(
-    () => analyzeHistoryRecords(historyRecords),
-    [historyRecords],
-  );
 
   if (!state) {
     return (
@@ -508,10 +620,12 @@ export function App() {
               state={state}
               ledger={ledger}
               liveVerify={liveVerify}
-              historySummary={historySummary}
+              facts={facts}
+              insights={insights}
               historySynthetic={historySynthetic}
+              obdUnblockPending={obdUnblockPending}
               lastEventTsByClient={lastEventTsByClient}
-              busyAction={busyAction}
+              busyAction={busyAction as ControlAction | null}
               onControl={handleControl}
             />
             <footer class="ll-footer">
@@ -529,7 +643,12 @@ export function App() {
             ledger={ledger}
             liveVerify={liveVerify}
             tamperVerify={tamperVerify}
-            historySummary={historySummary}
+            facts={facts}
+            insights={insights}
+            lastRejection={lastRejection}
+            rejectedTotal={rejectedTotal}
+            obdUnblockPending={obdUnblockPending}
+            onBadAiAnswer={handleBadAiAnswer}
             historySynthetic={historySynthetic}
             crashInfo={crashInfo}
             restartInfo={restartInfo}
@@ -538,7 +657,7 @@ export function App() {
             lastDisclosureByClient={lastDisclosureByClient}
             recentCloudRefusalTimestamps={recentCloudRefusals}
             nowMs={nowMs}
-            busyAction={busyAction}
+            busyAction={busyAction as ControlAction | null}
             onControl={handleControl}
             onVerify={handleManualVerify}
           />

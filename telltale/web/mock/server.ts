@@ -19,6 +19,20 @@ import type {
   SSEEventType,
   TelltaleState,
 } from '../src/types.ts';
+import {
+  AI_MAX,
+  MOCK_EXPLAINER_TEMPLATE,
+  TEXT_MAX,
+  computeFacts,
+  factSig,
+  factsList,
+  insightJson,
+  labelInsight,
+  referee,
+  rulesTemplates,
+  type FactsSnapshot,
+  type StoredInsight,
+} from './d7.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -152,7 +166,10 @@ function generateSyntheticHistory(nowMs: number, includeStalkingCluster: boolean
 export function createMockServer(options?: {
   autoplay?: boolean;
   paceScale?: number;
+  /** The mock stands in for the T-AI-2 Mac explainer (posts one AI insight after discovery). */
+  aiExplainer?: boolean;
 }) {
+  const aiExplainerEnabled = options?.aiExplainer ?? (process.env.MOCK_AI_EXPLAINER !== '0');
   const autoplayEnabled =
     options?.autoplay ?? (process.env.MOCK_AUTOPLAY !== '0');
   const paceScale =
@@ -205,6 +222,18 @@ export function createMockServer(options?: {
   const eventBuffer: BufferedSSEEvent[] = [];
   const MAX_BUFFER = 250;
   const sseClients = new Set<http.ServerResponse>();
+
+  // D7: AI detective state (facts are computed on demand; insights are accepted by the referee)
+  let aiInsights: StoredInsight[] = [];
+  let rulesInsights: Array<StoredInsight | null> = [null, null, null];
+  let insightCounter = 0;
+  let lastFactSigs: Record<string, string> = {};
+  let lastFactsRefreshMs = 0;
+  let pendingRejections = 0;
+  let rejectionTimer: ReturnType<typeof setTimeout> | null = null;
+  // G1-C6: an OBD unblock is held in locd until the in-car (uid 205) confirm; it expires after 15 s.
+  let obdUnblockPending: { seq: number; uid: number; since: number } | null = null;
+  let obdUnblockTimer: ReturnType<typeof setTimeout> | null = null;
 
   let nonCompliantTimer: ReturnType<typeof setInterval> | null = null;
   let scenarioTimers: Array<ReturnType<typeof setTimeout>> = [];
@@ -330,6 +359,130 @@ export function createMockServer(options?: {
       }
     }
     emitSSE('refusal', { client, reason, ts_ms: tsMs });
+  }
+
+  // ---------- D7: facts -> referee -> insights ----------
+
+  function snapshotFacts(): FactsSnapshot {
+    return computeFacts(ledger, verifyLedgerChain(ledger).ok, bleDevices, obdDevices);
+  }
+
+  /** Recompute facts, regenerate the rules insights, and emit fact / insight events on change. */
+  function refreshD7() {
+    lastFactsRefreshMs = Date.now();
+    const snap = snapshotFacts();
+    const now = Date.now();
+    const sigs: Record<string, string> = {};
+    if (snap.f1) sigs.F1 = factSig(snap, 'F1');
+    if (snap.f2) sigs.F2 = factSig(snap, 'F2');
+    if (snap.f3) sigs.F3 = factSig(snap, 'F3');
+    for (const [id, sig] of Object.entries(sigs)) {
+      if (lastFactSigs[id] === sig) continue;
+      // G3a-10: SSE fact/insight events are refetch triggers; text and counts come from GET.
+      if (id === 'F1' && snap.f1) {
+        emitSSE('fact', { id, count: snap.f1.count, nights: snap.f1.nights, seq_from: snap.f1.seq_from, seq_to: snap.f1.seq_to, ts_ms: now } as SSEEventMap['fact']);
+      } else if (id === 'F2' && snap.f2) {
+        emitSSE('fact', { id, trips: snap.f2.trips, days: snap.f2.days, ts_ms: now } as SSEEventMap['fact']);
+      } else if (id === 'F3' && snap.f3) {
+        emitSSE('fact', { id, requests: snap.f3.requests, ts_ms: now } as SSEEventMap['fact']);
+      }
+    }
+    lastFactSigs = sigs;
+
+    const tpls = rulesTemplates(snap);
+    tpls.forEach((tpl, i) => {
+      if (!tpl) {
+        rulesInsights[i] = null;
+        return;
+      }
+      const r = referee(snap, tpl, true, 4);
+      if (r.reasons.length > 0) {
+        console.warn(`[telltale-mock] rules insight ${i + 1} rejected: ${r.reasons[0]}`);
+        rulesInsights[i] = null;
+        return;
+      }
+      const prev = rulesInsights[i];
+      if (prev && prev.text === r.text) return;
+      const ins = labelInsight({ id: `R${i + 1}`, source: 'rules', text: r.text, cited: r.cited, ts_ms: now }, snap);
+      rulesInsights[i] = ins;
+      emitSSE('insight', { id: ins.id, source: ins.source, facts: ins.facts, synthetic: ins.synthetic, evidence: ins.evidence, text: ins.text.slice(0, 240), ts_ms: ins.ts_ms });
+    });
+  }
+
+  /** G3a-12: rejections are coalesced into at most one refusal event (with a count) per second. */
+  function noteRejection() {
+    pendingRejections += 1;
+    if (rejectionTimer) return;
+    const flush = () => {
+      rejectionTimer = null;
+      if (pendingRejections <= 0) return;
+      const count = pendingRejections;
+      pendingRejections = 0;
+      emitSSE('refusal', { client: 'ai', reason: 'insight-rejected', count, ts_ms: Date.now() });
+    };
+    flush();
+    pendingRejections = 0;
+    rejectionTimer = setTimeout(flush, 1000);
+  }
+
+  /** POST /api/insights core: an AI writer's template through the referee. */
+  function submitInsight(text: string): { status: number; body: unknown } {
+    if (text.length > TEXT_MAX) {
+      noteRejection();
+      return { status: 422, body: { accepted: false, reasons: ['insight too long'] } };
+    }
+    if (!/^[\x20-\x7e\n\t]*$/.test(text)) {
+      noteRejection();
+      return { status: 422, body: { accepted: false, reasons: ['insight must be ASCII text'] } };
+    }
+    const snap = snapshotFacts();
+    const r = referee(snap, text, false, 6);
+    if (r.reasons.length > 0) {
+      noteRejection();
+      return { status: 422, body: { accepted: false, reasons: r.reasons } };
+    }
+    const ins = labelInsight({ id: `I${++insightCounter}`, source: 'ai', text: r.text, cited: r.cited, ts_ms: Date.now() }, snap);
+    aiInsights.push(ins);
+    if (aiInsights.length > AI_MAX) aiInsights.shift();
+    emitSSE('insight', { id: ins.id, source: ins.source, facts: ins.facts, synthetic: ins.synthetic, evidence: ins.evidence, text: ins.text.slice(0, 240), ts_ms: ins.ts_ms });
+    return { status: 200, body: { accepted: true, insight: insightJson(ins, snap) } };
+  }
+
+  function listInsights() {
+    const snap = snapshotFacts();
+    return [...rulesInsights.filter((x): x is StoredInsight => x !== null), ...aiInsights].map((i) =>
+      insightJson(i, snap),
+    );
+  }
+
+  /** C7 / D-AI-01: the demo seeds a labelled synthetic week of signed overnight receipts. */
+  function seedSyntheticWeek() {
+    if (ledger.some((e) => e.client === 'guardian' && e.precision === 'seed-synthetic')) return;
+    const nowMs = Date.now();
+    const dayMs = 86_400_000;
+    const midnight = new Date(nowMs);
+    midnight.setHours(0, 0, 0, 0);
+    const perNight = [11, 12, 12, 12]; // 47 simulated overnight polls over 4 nights
+    appendLedger(disclosureSeq++, 'guardian', 'seed-synthetic', `nights:${perNight.length}`, nowMs);
+    for (let n = perNight.length; n >= 1; n--) {
+      const nightStart = midnight.getTime() - n * dayMs + 20 * 60_000; // 00:20 local, n nights ago
+      for (let k = 0; k < perNight[perNight.length - n]; k++) {
+        const simTs = nightStart + k * 12 * 60_000;
+        // Signed at the REAL time; the simulated time is part of the payload (never chosen by a client).
+        appendLedger(disclosureSeq++, 'cloud', 'exact', `syn@${simTs}:-33.865104,151.210650`, nowMs);
+      }
+    }
+  }
+
+  function clearObdUnblock(status?: 'committed' | 'expired' | 'cancelled') {
+    if (obdUnblockTimer) {
+      clearTimeout(obdUnblockTimer);
+      obdUnblockTimer = null;
+    }
+    if (obdUnblockPending && status) {
+      emitSSE('obd_request', { action: 'unblock', device_uid: obdUnblockPending.uid, status, seq: obdUnblockPending.seq, ts_ms: Date.now() });
+    }
+    obdUnblockPending = null;
   }
 
   function modeStrictness(m: PrivacyMode): number {
@@ -473,6 +626,14 @@ export function createMockServer(options?: {
       pid: dongle.last_pid,
       status: dongle.status,
     });
+
+    seedSyntheticWeek();
+    refreshD7();
+    if (aiExplainerEnabled && !aiInsights.some((i) => i.facts.includes('F1'))) {
+      // Stand-in for the T-AI-2 Mac explainer posting through the same referee.
+      const r = submitInsight(MOCK_EXPLAINER_TEMPLATE);
+      if (r.status !== 200) console.warn('[telltale-mock] explainer insight rejected', JSON.stringify(r.body));
+    }
   }
 
   function triggerCrashRelease() {
@@ -625,6 +786,13 @@ export function createMockServer(options?: {
       { tag: 'unknown-1', trips_seen: 2, days: 1, known: false, status: 'monitoring' },
     ];
     seedInitialLedger();
+    clearObdUnblock();
+    aiInsights = [];
+    rulesInsights = [null, null, null];
+    insightCounter = 0;
+    lastFactSigs = {};
+    pendingRejections = 0;
+    refreshD7();
     emitSSE('mode', { mode });
     emitSSE('ledger_verify', verifyLedgerChain(ledger));
     if (restartScenario) {
@@ -633,6 +801,7 @@ export function createMockServer(options?: {
   }
 
   seedInitialLedger();
+  refreshD7();
   scheduleStoryboardScenario();
 
   // 1 Hz GNSS & client polling tick (mirrors gnss_sim + nav/cloud/insurer/sos 1 Hz polling in ARCHITECTURE §3).
@@ -675,6 +844,7 @@ export function createMockServer(options?: {
         pid: dongle.last_pid,
         status: dongle.status,
       });
+      if (Date.now() - lastFactsRefreshMs >= 5_000) refreshD7();
     }
   }, 1_000);
 
@@ -845,19 +1015,31 @@ export function createMockServer(options?: {
           target = obdDevices.find((d) => d.device === 'unknown-dongle');
         }
         if (target) {
+          // Blocking is a tightening: immediate for the driver (uid 200). It cancels a held unblock.
+          clearObdUnblock(obdUnblockPending ? 'cancelled' : undefined);
           target.status = 'blocked';
           emitSSE('obd', { device: target.device, pid: target.last_pid, status: 'blocked' });
+          refreshD7();
         }
         sendJson(res, 200, { ok: true });
         return;
       }
       case 'obd_unblock': {
+        // G1-C6: unblocking is a loosening. locd signs driver|obd-unblock-request|uid-N and holds it
+        // until the in-car console (uid 205) confirms; the mock has no console, so it expires (15 s).
         const target = obdDevices.find((d) => d.device === 'unknown-dongle');
-        if (target) {
-          target.status = 'flagged';
-          emitSSE('obd', { device: target.device, pid: target.last_pid, status: 'flagged' });
+        if (target && target.status === 'blocked' && !obdUnblockPending) {
+          const tsMs = Date.now();
+          const seq = disclosureSeq++;
+          appendLedger(seq, 'driver', 'obd-unblock-request', `uid-${target.uid}`, tsMs);
+          obdUnblockPending = { seq, uid: target.uid, since: tsMs };
+          emitSSE('obd_request', { action: 'unblock', device_uid: target.uid, status: 'held', seq, ts_ms: tsMs });
+          obdUnblockTimer = setTimeout(() => {
+            obdUnblockTimer = null;
+            clearObdUnblock('expired');
+          }, 15_000);
         }
-        sendJson(res, 200, { ok: true });
+        sendJson(res, 200, { ok: true, pending: true });
         return;
       }
       case 'tamper_demo': {
@@ -966,6 +1148,45 @@ export function createMockServer(options?: {
       return;
     }
 
+    if (req.method === 'GET' && pathname === '/api/facts') {
+      sendJson(res, 200, { facts: factsList(snapshotFacts()) });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/insights') {
+      sendJson(res, 200, { insights: listInsights() });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/insights') {
+      // Same G0-04 gate as /api/control (Origin, Host, JSON, X-Telltale-Driver).
+      const rejectionReason = validateControlRequest(req);
+      if (rejectionReason) {
+        req.resume();
+        sendJson(res, 403, { ok: false, error: `Forbidden: ${rejectionReason}` });
+        return;
+      }
+      let raw = '';
+      req.setEncoding('utf8');
+      req.on('data', (chunk: string) => {
+        if (raw.length < 8192) raw += chunk;
+      });
+      req.on('end', () => {
+        try {
+          const parsed = JSON.parse(raw || '{}') as { text?: unknown };
+          if (typeof parsed.text !== 'string') {
+            sendJson(res, 400, { ok: false, error: 'Missing string field "text"' });
+            return;
+          }
+          const r = submitInsight(parsed.text);
+          sendJson(res, r.status, r.body);
+        } catch {
+          sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
+        }
+      });
+      return;
+    }
+
     if (req.method === 'POST' && pathname === '/api/control') {
       const rejectionReason = validateControlRequest(req);
       if (rejectionReason) {
@@ -1006,6 +1227,8 @@ export function createMockServer(options?: {
 
   function closeAll() {
     clearInterval(tickTimer);
+    clearObdUnblock();
+    if (rejectionTimer) clearTimeout(rejectionTimer);
     clearInterval(heartbeatTimer);
     stopNonCompliantStorm();
     clearScenarioTimers();

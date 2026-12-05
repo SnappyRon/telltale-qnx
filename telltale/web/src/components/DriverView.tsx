@@ -1,8 +1,11 @@
 import { useState } from 'preact/hooks';
-import type { HistoryPatternSummary } from '../historyAnalysis';
+import type { ObdUnblockPending } from '../App';
+import { factById, pickDriverInsight } from '../insights';
 import type {
   ClientId,
   ControlAction,
+  Fact,
+  Insight,
   LedgerEntry,
   LedgerVerifyResult,
   PrivacyMode,
@@ -24,13 +27,16 @@ import {
   RadarIcon,
   SpeedometerIcon,
 } from './Icons';
+import { DriverInsightCard } from './AiInsights';
 
 interface DriverViewProps {
   state: TelltaleState;
   ledger: ReadonlyArray<LedgerEntry>;
   liveVerify: LedgerVerifyResult | null;
-  historySummary: HistoryPatternSummary;
+  facts: ReadonlyArray<Fact>;
+  insights: ReadonlyArray<Insight>;
   historySynthetic: boolean;
+  obdUnblockPending: ObdUnblockPending | null;
   lastEventTsByClient: Partial<Record<ClientId, number>>;
   busyAction: ControlAction | null;
   onControl: (action: ControlAction) => Promise<void>;
@@ -66,6 +72,12 @@ function formatPlainRecord(entry: LedgerEntry): { actor: string; detail: string;
   if (entry.client === 'in-car') {
     return { actor: 'Car console', detail: 'Confirmed mode change', isMode: true };
   }
+  if (entry.client === 'guardian' && entry.precision === 'seed-synthetic') {
+    return { actor: 'Your car', detail: 'Synthetic demo week added (labelled)', isMode: false };
+  }
+  if (entry.client === 'driver' && entry.precision === 'obd-unblock-request') {
+    return { actor: 'You', detail: 'Asked to unblock the port device (awaiting car console)', isMode: false };
+  }
   if (entry.client === 'guardian' && entry.precision === 'refused') {
     const match = entry.data.match(/^cloud:(\d+)$/);
     if (match) {
@@ -85,6 +97,10 @@ function formatPlainRecord(entry: LedgerEntry): { actor: string; detail: string;
     if (entry.precision === 'none') {
       return { actor: 'Carmaker app', detail: 'Nothing sent', isMode: false };
     }
+    if (entry.data.startsWith('syn@')) {
+      // C7: a seeded synthetic poll, signed at the real time and labelled as such.
+      return { actor: 'Carmaker app', detail: 'Exact location · synthetic demo week', isMode: false };
+    }
     return { actor: 'Carmaker app', detail: 'Exact location', isMode: false };
   }
   if (entry.client === 'insurer') {
@@ -102,8 +118,10 @@ export function DriverView({
   state,
   ledger,
   liveVerify,
-  historySummary,
+  facts,
+  insights,
   historySynthetic,
+  obdUnblockPending,
   lastEventTsByClient,
   busyAction,
   onControl,
@@ -148,8 +166,20 @@ export function DriverView({
   const flaggedObd = state.obd.filter((d) => d.status === 'flagged');
   const blockedObd = state.obd.filter((d) => d.status === 'blocked');
   const flaggedDeviceCount = flaggedBle.length + flaggedObd.length;
-  const totalFindings =
-    (historySummary.flagged ? 1 : 0) + flaggedBle.length + flaggedObd.length;
+  // G3a-10: counts come from GET /api/facts (QNX tt_detect), never computed in the browser.
+  const f1 = factById(facts, 'F1');
+  const f2 = factById(facts, 'F2');
+  const f3 = factById(facts, 'F3');
+  const f1Flagged = (f1?.count ?? 0) > 0;
+  const bleTrips = (tag: { tag: string; trips_seen: number; days: number }) =>
+    f2 && f2.tag === tag.tag ? { trips: f2.trips ?? tag.trips_seen, days: f2.days ?? tag.days } : { trips: tag.trips_seen, days: tag.days };
+  const obdRequests = (dev: { device: string; requests: number }) =>
+    f3 && f3.device === dev.device ? (f3.requests ?? dev.requests) : dev.requests;
+  const totalFindings = (f1Flagged ? 1 : 0) + flaggedBle.length + flaggedObd.length;
+  const driverInsight = pickDriverInsight(insights, state);
+  // In the discovery alert the F1 insight replaces the F1 finding row (same fact, explained in words).
+  const insightInline = (insight: Insight | null) =>
+    insight !== null && insight.facts.split(',').includes('F1');
 
   const showFullDiscoveryAlert =
     totalFindings > 0 && (state.mode === 'sharing' || reviewExpanded);
@@ -633,20 +663,30 @@ export function DriverView({
             <h2 class="ll-card-title">Signs your car may be tracked</h2>
 
             <ul class="ll-findings">
-              {historySummary.flagged && (
-                <li class="ll-finding-row">
+              {f1Flagged && f1 && insightInline(driverInsight) && driverInsight && (
+                <li class="ll-finding-row" data-testid="driver-finding-f1">
+                  <span class="ll-finding-icon" aria-hidden="true">
+                    <MoonIcon size={18} />
+                  </span>
+                  <DriverInsightCard insight={driverInsight} inline />
+                </li>
+              )}
+              {f1Flagged && f1 && !insightInline(driverInsight) && (
+                <li class="ll-finding-row" data-testid="driver-finding-f1">
                   <span class="ll-finding-icon" aria-hidden="true">
                     <MoonIcon size={18} />
                   </span>
                   <div>
                     <div class="ll-finding-title">
-                      {historySummary.overnightParkedCount} cloud checks while parked overnight
+                      {f1.count} cloud checks while parked overnight
                     </div>
                     <div class="ll-finding-sub" data-testid="synthetic-week-label">
-                      Over {historySummary.distinctNights} nights ·{' '}
-                      {historySynthetic ? 'synthetic week (simulated)' : 'past 7 days'}
+                      Over {f1.nights} nights ·{' '}
+                      {f1.synthetic || historySynthetic ? 'synthetic week (simulated)' : 'past 7 days'}
                     </div>
-                    <div class="ll-finding-cite">From signed records</div>
+                    <div class="ll-finding-cite">
+                      From signed records #{f1.seq_from} to #{f1.seq_to}
+                    </div>
                   </div>
                 </li>
               )}
@@ -659,8 +699,8 @@ export function DriverView({
                   <div>
                     <div class="ll-finding-title">A Bluetooth tag travels with your car</div>
                     <div class="ll-finding-sub">
-                      {tag.trips_seen} trips over {tag.days} {tag.days === 1 ? 'day' : 'days'} · not
-                      one of your devices
+                      {bleTrips(tag).trips} trips over {bleTrips(tag).days}{' '}
+                      {bleTrips(tag).days === 1 ? 'day' : 'days'} · not one of your devices
                     </div>
                   </div>
                 </li>
@@ -675,7 +715,7 @@ export function DriverView({
                     <div class="ll-finding-title">
                       A device in the diagnostic port asks for location
                     </div>
-                    <div class="ll-finding-sub">{dev.requests} requests so far</div>
+                    <div class="ll-finding-sub">{obdRequests(dev)} requests so far</div>
                   </div>
                 </li>
               ))}
@@ -694,9 +734,24 @@ export function DriverView({
                   <span>Block the port device</span>
                 </button>
               ) : blockedObd.length > 0 ? (
-                <span class="ll-chip ll-chip--green">⊘ PORT DEVICE BLOCKED</span>
+                <>
+                  <span class="ll-chip ll-chip--green">⊘ PORT DEVICE BLOCKED</span>
+                  {!obdUnblockPending && (
+                    <button
+                      type="button"
+                      class="ll-btn ll-btn--outline"
+                      data-testid="driver-unblock-port-btn"
+                      disabled={busyAction !== null}
+                      onClick={() => void onControl('obd_unblock')}
+                    >
+                      Unblock…
+                    </button>
+                  )}
+                </>
               ) : null}
-              <span class="ll-chip ll-chip--muted">○ RULE-BASED WORDING</span>
+              {!insightInline(driverInsight) && (
+                <span class="ll-chip ll-chip--muted">○ RULE-BASED WORDING</span>
+              )}
               {state.mode !== 'sharing' && (
                 <button
                   type="button"
@@ -707,6 +762,19 @@ export function DriverView({
                 </button>
               )}
             </div>
+
+            {obdUnblockPending && (
+              <div class="ll-obd-pending" role="status" data-testid="driver-obd-unblock-pending">
+                <ConsoleIcon size={18} />
+                <div>
+                  <div class="ll-obd-pending-title">Unblock requested · confirm on the car console</div>
+                  <div class="ll-obd-pending-sub">
+                    The port device stays blocked until you confirm in the car. Expires by itself after
+                    15 s if not confirmed.
+                  </div>
+                </div>
+              </div>
+            )}
 
             {confirmBlockOpen && (
               <div class="ll-confirm-box" role="alertdialog" aria-label="Confirm blocking port device">
@@ -753,7 +821,7 @@ export function DriverView({
                   <span class="ll-finding-icon ll-finding-icon--sm" aria-hidden="true">
                     <RadarIcon size={15} />
                   </span>
-                  <span>Bluetooth tag · {tag.trips_seen} trips with your car</span>
+                  <span>Bluetooth tag · {bleTrips(tag).trips} trips with your car</span>
                 </li>
               ))}
               {flaggedObd.map((dev) => (
@@ -761,9 +829,20 @@ export function DriverView({
                   <span class="ll-finding-icon ll-finding-icon--sm" aria-hidden="true">
                     <PortIcon size={15} />
                   </span>
-                  <span>Port device · {dev.requests} location requests</span>
+                  <span>Port device · {obdRequests(dev)} location requests</span>
                 </li>
               ))}
+              {blockedObd.length > 0 && (
+                <li class="ll-compact-item">
+                  <span class="ll-finding-icon ll-finding-icon--sm is-green" aria-hidden="true">
+                    <LockIcon size={15} />
+                  </span>
+                  <span>
+                    Port device blocked
+                    {obdUnblockPending ? ' · unblock waiting for the car console' : ''}
+                  </span>
+                </li>
+              )}
             </ul>
             <button
               type="button"
@@ -787,8 +866,8 @@ export function DriverView({
                   <p class="ll-card-body">
                     Watching {watchingBle.length === 1 ? 'one' : watchingBle.length} unknown
                     Bluetooth {watchingBle.length === 1 ? 'tag' : 'tags'}, seen on{' '}
-                    {watchingBle[0].trips_seen}{' '}
-                    {watchingBle[0].trips_seen === 1 ? 'trip' : 'trips'} so far.
+                    {bleTrips(watchingBle[0]).trips}{' '}
+                    {bleTrips(watchingBle[0]).trips === 1 ? 'trip' : 'trips'} so far.
                   </p>
                   <span class="ll-chip ll-chip--watching" data-testid="driver-watching-chip">
                     ◌ WATCHING
@@ -801,6 +880,11 @@ export function DriverView({
               )}
             </div>
           </section>
+        )}
+
+        {/* T-WEB-5: the insight the QNX referee accepted, in plain words */}
+        {driverInsight && !(showFullDiscoveryAlert && insightInline(driverInsight)) && (
+          <DriverInsightCard insight={driverInsight} />
         )}
 
         {/* PROOF TEASER OR PLACEHOLDER SLOT (when not in Unfollow) */}

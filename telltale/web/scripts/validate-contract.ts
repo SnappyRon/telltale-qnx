@@ -424,9 +424,17 @@ async function main() {
       }
     }
 
-    // T-AI-1 / D7: facts and insights exist only on the live QNX target (the mock has none yet).
-    // GETs always; the insight POSTs add insights, so they follow CONTRACT_ALLOW_POST like control POSTs.
-    if (externalUrl) {
+    // T-AI-1 / D7 (T-WEB-5: the mock implements D7 too). GETs always; the insight POSTs add
+    // insights, so on an external target they follow CONTRACT_ALLOW_POST like control POSTs.
+    if (!externalUrl) {
+      // Mock: make the discovery moment so F1 and the insights exist (test-harness helper action).
+      await fetch(`${baseUrl}/api/control`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', Origin: baseUrl },
+        body: JSON.stringify({ action: 'discover_demo' }),
+      });
+    }
+    {
       for (const [ep, id] of [
         ['/api/facts', 'facts'],
         ['/api/insights', 'insights'],
@@ -439,7 +447,7 @@ async function main() {
         results.push({ endpoint: `GET ${ep}`, passed: errors.length === 0, errors });
       }
       const insightRes = validator.schemas.get('https://telltale.qnx/contract/insight-response.schema.json')!;
-      for (const [label, text, want] of !allowExternalPost ? [] : [
+      for (const [label, text, want] of externalUrl && !allowExternalPost ? [] : [
         ['accepted', 'The cloud received the location under {F1.count} on {F1.nights}.', 200],
         ['rejected', 'The cloud read the location 47 times.', 422],
       ] as const) {
@@ -528,6 +536,16 @@ async function main() {
     // Test SSE /api/events
     console.log(`\nTesting SSE /api/events for ${Math.round(sseDurationMs / 1000)}s...`);
     const ssePromise = fetchSSE(`${baseUrl}/api/events`, sseDurationMs);
+    if (!externalUrl) {
+      // T-WEB-5: exercise the D7 events on the mock (fact, insight, obd_request, ai refusal).
+      await new Promise(r => setTimeout(r, 300));
+      const h = { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', Origin: baseUrl };
+      for (const act of ['reset_demo', 'discover_demo', 'obd_block', 'obd_unblock']) {
+        await fetch(`${baseUrl}/api/control`, { method: 'POST', headers: h, body: JSON.stringify({ action: act }) });
+        await new Promise(r => setTimeout(r, 300));
+      }
+      await fetch(`${baseUrl}/api/insights`, { method: 'POST', headers: h, body: JSON.stringify({ text: 'Your car was checked 52 times overnight, on four nights.' }) });
+    }
     if (externalUrl && allowExternalPost) {
       await new Promise(r => setTimeout(r, 400));
       for (const act of ['unfollow_on', 'unfollow_off', 'cancel_request', 'crash', 'kill_guardian', 'obd_block', 'obd_unblock', 'tamper_demo', 'reset_demo']) {

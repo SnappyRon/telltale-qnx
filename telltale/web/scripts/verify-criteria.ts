@@ -110,7 +110,7 @@ async function main() {
   const externalTarget = Boolean(targetUrl);
   const w22LiveUrl = process.env.W22_LIVE_URL?.replace(/\/+$/, '');
   console.log(
-    `=== Verifying T-WEB-4 Acceptance Criteria (W1–W22) [${
+    `=== Verifying T-WEB-4/T-WEB-5 Acceptance Criteria (W1–W27) [${
       externalTarget ? targetUrl : 'in-process mock'
     }] ===`,
   );
@@ -188,6 +188,10 @@ async function main() {
   const browser = await chromium.launch({ executablePath, headless: true });
 
   const consoleErrors: string[] = [];
+  // W24: the referee's 422 for the deliberate bad AI answer is a contract verdict, not a page error.
+  // Chromium logs every 4xx as a console error; exactly that one (POST /api/insights -> 422) is
+  // counted here instead, and W24 asserts it happened. Every other console error still fails W3.
+  let refereeRejection422s = 0;
   const runtimeRequests: string[] = [];
   const controlRequests: Array<{
     contentType: string;
@@ -204,6 +208,13 @@ async function main() {
 
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
+        if (
+          /status of 422/.test(msg.text()) &&
+          /\/api\/insights$/.test(msg.location().url ?? '')
+        ) {
+          refereeRejection422s += 1;
+          return;
+        }
         consoleErrors.push(msg.text());
       }
     });
@@ -680,6 +691,229 @@ async function main() {
     await qnxProbePage.close();
     console.log('[W13] source="qnx" "(emulated)" label + missing e2e_latency_us handled gracefully.');
 
+    // ===================== T-WEB-5: W23–W27 (D7: QNX referees the AI) + R3-05 =====================
+    {
+      const apiHeaders = {
+        'Content-Type': 'application/json',
+        'X-Telltale-Driver': '1',
+        Origin: expectedOrigin,
+      };
+      type ApiInsight = {
+        id: string;
+        source: 'ai' | 'rules';
+        facts: string;
+        text: string;
+        ts_ms: number;
+        synthetic: boolean;
+        evidence: string;
+        chain_head?: number;
+        receipts?: string;
+      };
+      type ApiFact = { id: string; count?: number; trips?: number; requests?: number; synthetic?: boolean };
+      const getJson = async <T,>(p: string): Promise<T> => (await (await fetch(`${baseUrl}${p}`)).json()) as T;
+
+      // The discovery moment: the mock's harness helper, or on QNX the console seed (uid 0; never HTTP).
+      if (!externalTarget) {
+        resetDemoState?.(false);
+        await fetch(`${baseUrl}/api/control`, {
+          method: 'POST',
+          headers: apiHeaders,
+          body: JSON.stringify({ action: 'discover_demo' }),
+        });
+      } else {
+        const f0 = await getJson<{ facts: ApiFact[] }>('/api/facts');
+        if (!f0.facts.some((f) => f.id === 'F1')) {
+          const sshScript = path.resolve(WEB_ROOT, '..', '..', 'tools', 'qemu', 'ssh.sh');
+          execFileSync(sshScript, ['/data/telltale/ttctl seed-week 4'], { stdio: 'ignore' });
+        }
+      }
+      // Document loads are not runtime requests (same rule as the initial load).
+      staticLoaded = false;
+      await page.goto(`${baseUrl}/`, { waitUntil: 'load' });
+      await page.waitForSelector('[data-testid="driver-view"]');
+      await page.waitForTimeout(300);
+      staticLoaded = true;
+
+      // ---- W23: Driver insight card in plain words with the right source label ----
+      await page.waitForSelector('[data-testid="driver-insight-card"]', { timeout: externalTarget ? 15000 : 8000 });
+      const insights = (await getJson<{ insights: ApiInsight[] }>('/api/insights')).insights;
+      const facts = (await getJson<{ facts: ApiFact[] }>('/api/facts')).facts;
+      const shownSource = await page.getAttribute('[data-testid="driver-insight-card"]', 'data-source');
+      const shownLabel = ((await page.textContent('[data-testid="driver-insight-source"]')) ?? '').trim();
+      const shownText = ((await page.textContent('[data-testid="driver-insight-text"]')) ?? '').trim();
+      const expectedLabel = shownSource === 'ai' ? 'Explained by AI · checked by your car' : 'Rule-based summary';
+      if (shownLabel !== expectedLabel) {
+        throw new Error(`W23 FAIL: Driver insight source label "${shownLabel}" (source ${shownSource}), expected "${expectedLabel}"`);
+      }
+      const match = insights.find((i) => i.source === shownSource && i.text.endsWith(shownText));
+      if (!match) {
+        throw new Error(`W23 FAIL: Driver insight text is not an accepted /api/insights text: "${shownText}"`);
+      }
+      if (match.synthetic) {
+        const syn = ((await page.textContent('[data-testid="insight-synthetic-label"]')) ?? '').trim();
+        if (syn !== 'synthetic demo week') {
+          throw new Error(`W23 FAIL: synthetic insight must show "synthetic demo week", got "${syn}"`);
+        }
+      }
+      await page.click('[data-testid="driver-insight-evidence-btn"]');
+      const evidence = (await page.textContent('[data-testid="driver-insight-evidence"]')) ?? '';
+      const range = /^#(\d+)-#(\d+)$/.exec(match.receipts ?? '');
+      if (range && !evidence.includes(`#${range[1]} to #${range[2]}`)) {
+        throw new Error(`W23 FAIL: "Show evidence" must show the receipt range ${match.receipts}, got "${evidence}"`);
+      }
+      const driverTextAll = (await page.textContent('[data-testid="driver-view"]')) ?? '';
+      for (const pat of DRIVER_FORBIDDEN_ENGINEERING) {
+        if (pat.test(driverTextAll)) {
+          throw new Error(`W23 FAIL: Driver view (with insights) leaked an engineering identifier matching ${pat}`);
+        }
+      }
+      // G3a-10: on-screen counts come from /api/facts (never counted in the browser).
+      const f1 = facts.find((f) => f.id === 'F1');
+      const f2 = facts.find((f) => f.id === 'F2');
+      if (f2?.trips !== undefined && !driverTextAll.includes(`${f2.trips} trips`)) {
+        throw new Error(`W23/G3a-10 FAIL: Driver tracker count must be F2.trips=${f2.trips} from /api/facts`);
+      }
+      console.log(`[W23] Driver insight ${match.id} (${shownSource}) "${expectedLabel}"${match.synthetic ? ' + synthetic demo week' : ''}; evidence ${match.receipts || '(counter)'}; 0 engineering identifiers.`);
+
+      // ---- W23/W25: X-ray shows accepted insights with provenance ----
+      await page.keyboard.press('x');
+      await page.waitForSelector('[data-testid="xray-ai-referee"]');
+      const referee = ((await page.textContent('[data-testid="referee-wording"]')) ?? '').trim();
+      if (referee !== "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.") {
+        throw new Error(`W23 FAIL: X-ray referee wording must be the approved line, got "${referee}"`);
+      }
+      if (/verifies the AI|verified the AI's claims|verifies .*claims/i.test(await page.textContent('body') ?? '')) {
+        throw new Error('W23 FAIL: forbidden wording ("QNX verifies the AI\'s claims") on screen');
+      }
+      const rows = page.locator('[data-testid="xray-insight-row"]');
+      const rowCount = await rows.count();
+      const wantRows = Math.min(insights.length, 4);
+      if (rowCount !== wantRows) {
+        throw new Error(`W25 FAIL: expected ${wantRows} accepted insight rows, got ${rowCount}`);
+      }
+      for (let i = 0; i < rowCount; i++) {
+        const id = await rows.nth(i).getAttribute('data-insight-id');
+        const ins = insights.find((x) => x.id === id);
+        if (!ins) throw new Error(`W25 FAIL: row ${id} is not in /api/insights`);
+        const prov = ((await rows.nth(i).locator('[data-testid="insight-provenance"]').textContent()) ?? '').trim();
+        const factIds = ins.facts.split(',').join('+');
+        if (!prov.includes(factIds)) throw new Error(`W25 FAIL: ${id} provenance "${prov}" lacks fact ids ${factIds}`);
+        if (ins.receipts && !prov.includes(ins.receipts.replace('-', '–'))) {
+          throw new Error(`W25 FAIL: ${id} provenance "${prov}" lacks receipt range ${ins.receipts}`);
+        }
+        if (typeof ins.chain_head === 'number' && !prov.includes(`head ${ins.chain_head}`)) {
+          throw new Error(`W25 FAIL: ${id} provenance "${prov}" lacks chain head ${ins.chain_head}`);
+        }
+      }
+      if (f1 && !((await page.textContent('[data-testid="fact-F1"]')) ?? '').includes(`${f1.count} receipts`)) {
+        throw new Error('W25/G3a-10 FAIL: X-ray F1 count must come from /api/facts');
+      }
+      console.log(`[W25] ${rowCount}/${insights.length} accepted insights shown in the X-ray, each with fact ids, receipt range and chain head.`);
+
+      // ---- W24: a rejected insight appears live with the referee's reasons ----
+      const badRespP = page.waitForResponse(
+        (r) => r.url().endsWith('/api/insights') && r.request().method() === 'POST',
+      );
+      await page.click('[data-testid="xray-bad-ai-btn"]');
+      const badResp = await badRespP;
+      const badBody = (await badResp.json()) as { accepted: boolean; reasons?: string[] };
+      if (badResp.status() !== 422 || badBody.accepted !== false || !badBody.reasons?.length) {
+        throw new Error(`W24 FAIL: bad AI answer must get 422 {accepted:false, reasons}, got ${badResp.status()} ${JSON.stringify(badBody)}`);
+      }
+      if (!badBody.reasons.some((r) => /^number '52' is not from a fact/.test(r))) {
+        throw new Error(`W24 FAIL: expected the referee's number reason, got ${JSON.stringify(badBody.reasons)}`);
+      }
+      await page.waitForSelector('[data-testid="xray-rejected-insight"] s[data-testid="rejected-text"]');
+      const struck = ((await page.textContent('[data-testid="rejected-text"]')) ?? '').trim();
+      if (struck !== 'Your car was checked 52 times overnight, on four nights.') {
+        throw new Error(`W24 FAIL: struck-through rejected text mismatch: "${struck}"`);
+      }
+      const uiReasons = (await page.locator('[data-testid="rejected-reason"]').allTextContents()).map((t) => t.replace(/^✕\s*/, '').trim());
+      if (JSON.stringify(uiReasons) !== JSON.stringify(badBody.reasons)) {
+        throw new Error(`W24 FAIL: UI reasons ${JSON.stringify(uiReasons)} != referee reasons ${JSON.stringify(badBody.reasons)}`);
+      }
+      // Visual r1 F-1: every referee reason (and the struck text) is fully readable at 1920x1080.
+      const clipped = await page.evaluate(() =>
+        [...document.querySelectorAll('[data-testid="rejected-reason"], [data-testid="rejected-text"]')]
+          .filter((e) => e.scrollWidth > e.clientWidth + 1 || getComputedStyle(e).textOverflow === 'ellipsis')
+          .map((e) => e.textContent),
+      );
+      if (clipped.length > 0) {
+        throw new Error(`W24/F-1 FAIL: referee reasons truncated at 1920: ${JSON.stringify(clipped)}`);
+      }
+      const afterInsights = (await getJson<{ insights: ApiInsight[] }>('/api/insights')).insights;
+      if (afterInsights.some((i) => i.text.includes('52'))) {
+        throw new Error('W24 FAIL: the rejected answer must never appear in /api/insights');
+      }
+      if (refereeRejection422s < 1) {
+        throw new Error('W24 FAIL: expected the 422 network verdict for the bad AI answer');
+      }
+      console.log(`[W24] Rejected live: "${struck}" struck through with ${uiReasons.length} referee reasons (${uiReasons.join(' | ')}); none truncated (F-1).`);
+
+      // ---- R3-05: insight and reason strings render as text, never as HTML ----
+      const markup = 'Check <b>x</b> and <a href="#">y</a> stay text.';
+      await page.route('**/api/insights', async (route) => {
+        if (route.request().method() !== 'GET') return route.continue();
+        const up = await route.fetch();
+        const json = (await up.json()) as { insights: ApiInsight[] };
+        json.insights.push({ ...json.insights.find((i) => i.facts.includes('F1'))!, id: 'I999', source: 'ai', text: markup, ts_ms: Date.now() + 60_000 });
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(json) });
+      });
+      staticLoaded = false;
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForSelector('[data-testid="driver-view"]');
+      await page.waitForTimeout(300);
+      staticLoaded = true;
+      await page.waitForFunction(() => document.querySelector('[data-testid="driver-insight-text"]')?.textContent?.includes('<b>x</b>'), { timeout: 8000 });
+      const driverEls = await page.locator('[data-testid="driver-insight-card"] b, [data-testid="driver-insight-card"] a').count();
+      if (driverEls !== 0) throw new Error('R3-05 FAIL: Driver insight rendered markup as HTML');
+      await page.keyboard.press('x');
+      await page.waitForSelector('[data-testid="xray-insight-row"][data-insight-id="I999"]', { timeout: 8000 });
+      const rowText = (await page.locator('[data-testid="xray-insight-row"][data-insight-id="I999"] .ll-ai-text').textContent()) ?? '';
+      const injectedEls = await page.locator('[data-testid="xray-accepted-insights"] b, [data-testid="xray-accepted-insights"] a').count();
+      if (!rowText.includes('<b>x</b>') || injectedEls !== 0) {
+        throw new Error(`R3-05 FAIL: X-ray must show the literal markup (got "${rowText}", ${injectedEls} injected elements)`);
+      }
+      await page.unroute('**/api/insights');
+      const srcFiles = collectFilesRecursive(path.join(WEB_ROOT, 'src'));
+      for (const f of srcFiles) {
+        if (/dangerouslySetInnerHTML|\.innerHTML\s*=/.test(fs.readFileSync(f, 'utf8'))) {
+          throw new Error(`R3-05 FAIL: ${path.relative(WEB_ROOT, f)} uses innerHTML`);
+        }
+      }
+      console.log('[R3-05] "<b>x</b>" insight text shown literally in X-ray and Driver; 0 elements injected; no innerHTML in src/.');
+
+      // ---- W26: OBD unblock is held until the in-car confirm (G1-C6) ----
+      await page.waitForSelector('[data-testid="xray-view"]');
+      const blockBtn = page.locator('[data-testid="xray-block-obd-btn"]');
+      if ((await blockBtn.count()) > 0) {
+        await blockBtn.first().click();
+      }
+      await page.waitForSelector('[data-testid="xray-unblock-obd-btn"]', { timeout: 8000 });
+      const unblockRespP = page.waitForResponse((r) => r.url().endsWith('/api/control') && (r.request().postData() ?? '').includes('obd_unblock'));
+      await page.click('[data-testid="xray-unblock-obd-btn"]');
+      const unblockBody = (await (await unblockRespP).json()) as { ok: boolean; pending?: boolean };
+      if (!unblockBody.ok || unblockBody.pending !== true) {
+        throw new Error(`W26 FAIL: obd_unblock must answer {ok:true,pending:true}, got ${JSON.stringify(unblockBody)}`);
+      }
+      await page.waitForSelector('[data-testid="xray-obd-unblock-pending"]', { timeout: 6000 });
+      const stAfter = await getJson<{ obd: Array<{ uid: number; status: string }> }>('/api/state');
+      if (!stAfter.obd.some((d) => d.uid === 271 && d.status === 'blocked')) {
+        throw new Error('W26 FAIL: the device must stay blocked while the unblock is held');
+      }
+      await page.keyboard.press('x');
+      await page.waitForSelector('[data-testid="driver-obd-unblock-pending"]', { timeout: 6000 });
+      const driverPend = ((await page.textContent('[data-testid="driver-obd-unblock-pending"]')) ?? '').trim();
+      if (!driverPend.includes('Unblock requested · confirm on the car console')) {
+        throw new Error(`W26 FAIL: Driver OBD pending text: "${driverPend}"`);
+      }
+      console.log('[W26] OBD unblock held: {ok,pending}; device stays blocked; X-ray "held in locd" + Driver "Unblock requested · confirm on the car console".');
+
+      if (!externalTarget) {
+        resetDemoState?.(false);
+      }
+    }
+
     // W4b: Verify all runtime requests after static load were strictly /api/* (or fonts)
     const nonApiRuntime = runtimeRequests.filter(
       (p) => !p.startsWith('/api/') && !p.startsWith('/fonts/'),
@@ -749,6 +983,12 @@ async function main() {
       'Xray-CrashSOS.png',
       'Xray-GuardianRestart.png',
       'Xray-Tamper.png',
+      // T-WEB-5
+      'Driver-Insight-Evidence.png',
+      'Xray-Insights.png',
+      'Xray-AiRejected.png',
+      'Xray-ObdUnblockHeld.png',
+      'Driver-ObdUnblockHeld.png',
     ];
     for (const shot of expectedScreenshots) {
       const p = path.join(WEB_ROOT, 'screenshots', shot);
@@ -785,7 +1025,8 @@ async function main() {
       console.log('[W22] 10/10 consecutive live page loads passed.');
     }
 
-    console.log('=== ALL ACCEPTANCE CRITERIA (W1–W22) PASSED ===');
+    console.log('[W27] Bundle (W18 < 150 KB gz, single file), no external requests (W4) and 0 console errors (W3) re-checked with the D7 UI; contract: npm run contract.');
+    console.log('=== ALL ACCEPTANCE CRITERIA (W1–W27) PASSED ===');
   } finally {
     await browser.close();
     if (closeAll) closeAll();
