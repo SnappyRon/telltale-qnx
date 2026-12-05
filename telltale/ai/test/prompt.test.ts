@@ -17,6 +17,27 @@ test('template with raw digits fails', () => {
   assert.ok(result.reason?.includes('raw digits'));
 });
 
+test('template with number words fails (referee bypass)', () => {
+  const template = 'The cloud read your location one hundred times.';
+  const result = validateTemplate(template);
+  assert.strictEqual(result.valid, false);
+  assert.ok(result.reason?.includes('number words'));
+});
+
+test('template with "two" fails', () => {
+  const template = 'It happened two times.';
+  const result = validateTemplate(template);
+  assert.strictEqual(result.valid, false);
+  assert.ok(result.reason?.includes('number words'));
+});
+
+test('template with "fifty" fails', () => {
+  const template = 'The count was fifty.';
+  const result = validateTemplate(template);
+  assert.strictEqual(result.valid, false);
+  assert.ok(result.reason?.includes('number words'));
+});
+
 test('template with coordinate-like pattern fails', () => {
   const template = 'Your car was at -33.8688,151.2093 on {F1.nights} nights.';
   const result = validateTemplate(template);
@@ -54,6 +75,13 @@ test('template with receipt citation [#123] passes', () => {
 
 test('template with fact-based receipt citation [#{F1.seq_from}] passes', () => {
   const template = 'First receipt [#{F1.seq_from}] confirms {F1.count} reads.';
+  const result = validateTemplate(template);
+  assert.strictEqual(result.valid, true);
+});
+
+test('template with number word in middle of word passes (e.g., "someone")', () => {
+  // "someone" contains "one" but should not trigger
+  const template = 'Someone may be tracking you {F1.count} times.';
   const result = validateTemplate(template);
   assert.strictEqual(result.valid, true);
 });

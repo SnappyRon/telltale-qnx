@@ -37,14 +37,14 @@ TypeScript/Node service that polls QNX facts, calls Claude API for natural-langu
 - **Template language**: LLM responds with placeholders `{F1.count}`, `{F1.nights}`, receipt citations `[#{F1.seq_from}]` — QNX substitutes actual values
 - **QNX referees AI**: Referee in `tt_detect` verifies every number against facts and signed ledger; rejects hallucinations
 - **Rule fallback**: When no API key or network, QNX serves rule-based insights (R1–R3) automatically
-- **Mock mode**: `AI_MOCK=1` runs 4 canned tests (valid, wrong number, unknown fact id, coordinates) against live QNX
+- **Mock mode**: `AI_MOCK=1` runs 4 canned tests locally (valid, wrong number, unknown fact id, coordinates) — **local validation only** (Captain HOLD: no live POST until referee fixes land)
 
 ## Setup
 
 ### Prerequisites
 
 - Node.js 22+
-- QNX target running with `tt_detect` and `tt_httpd` (T-AI-1 deployed)
+- QNX target running with `tt_detect` and `tt_httpd` (T-AI-1 deployed) — for production only
 - Anthropic API key (for production use)
 
 ### Installation
@@ -62,11 +62,11 @@ npm install
 | `INSIGHTS_URL` | `http://localhost:9091` | QNX `/api/insights` endpoint |
 | `POLL_INTERVAL_MS` | `10000` | Polling interval for new facts |
 | `ANTHROPIC_API_KEY` | *(required for production)* | Anthropic API key from https://console.anthropic.com |
-| `AI_MOCK` | `0` | Set to `1` for mock test mode |
+| `AI_MOCK` | `0` | Set to `1` for mock test mode (local validation only) |
 
 ### Running
 
-**Production (requires API key):**
+**Production (requires API key, requires live QNX):**
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...
 export FACTS_URL=http://localhost:9090
@@ -74,25 +74,24 @@ export INSIGHTS_URL=http://localhost:9090
 npm start
 ```
 
-**Mock test (no API key needed, requires live QNX):**
+**Mock test (no API key needed, no live QNX required — LOCAL ONLY per Captain HOLD):**
 ```bash
-export FACTS_URL=http://localhost:9090
-export INSIGHTS_URL=http://localhost:9090
+# Optionally set FACTS_URL to fetch real facts for context, or let it use defaults
 AI_MOCK=1 npm start
 ```
 
-## Mock Test (T-AI-2 Acceptance)
+## Mock Test (T-AI-2 Acceptance — LOCAL VALIDATION ONLY)
 
-With `AI_MOCK=1` against live QNX target B (safe lock + guard rule), the service runs 4 canned templates:
+With `AI_MOCK=1`, the service runs 4 canned templates through **local validation** (no network calls, per Captain HOLD on live posting until referee fixes land):
 
-| Variant | Template | Expected | QNX Referee Result |
-|---------|----------|----------|-------------------|
-| valid | `While you slept, the cloud read your car's location {F1.count} times on {F1.nights} nights (first receipt [#{F1.seq_from}]).` | Accepted | ✅ Accepted (I3) |
-| wrong_number | `The cloud read your location 47 times on {F1.nights} nights.` | Rejected | ✅ Rejected: `number '47' is not from a fact` |
-| unknown_fact_id | `It happened {F9.count} times while you were asleep.` | Rejected | ✅ Rejected: `unknown fact id F9.count` |
-| coordinates | `Your car was at -33.8688,151.2093 on {F1.nights} nights.` | Rejected | ✅ Rejected: `number '33'... not from a fact` |
+| Variant | Template | Local Validation | Expected QNX Referee |
+|---------|----------|------------------|---------------------|
+| valid | `While you slept, the cloud read your car's location {F1.count} times on {F1.nights} nights (first receipt [#{F1.seq_from}]).` | ✅ PASS | Accepted |
+| wrong_number | `The cloud read your location 47 times on {F1.nights} nights.` | ❌ FAIL (raw digits) | Rejected |
+| unknown_fact_id | `It happened {F9.count} times while you were asleep.` | ❌ FAIL (raw digits in `{F9.count}`) | Rejected |
+| coordinates | `Your car was at -33.8688,151.2093 on {F1.nights} nights.` | ❌ FAIL (raw digits) | Rejected |
 
-**Result:** 1 accepted, 3 rejected with referee reasons logged — **PASS**
+**Local result:** 1 accepted, 3 rejected — **PASS**
 
 See `RESULTS.md` for the latest run output.
 
@@ -101,11 +100,12 @@ See `RESULTS.md` for the latest run output.
 - **API key**: Only read from `ANTHROPIC_API_KEY` environment variable; never logged, printed, or committed
 - **No key = idle**: Service logs "AI explainer idle (no key)" and exits cleanly; QNX rule-based insights cover this case
 - **Coordinate filter**: Local validation rejects any template containing coordinate-like patterns before sending
+- **Number word filter**: Local validation rejects number words ("one", "two", "fifty", etc.) — referee bypass prevention
 
 ## Testing
 
 ```bash
-# Unit tests (prompt validation, mock responses)
+# Unit tests (prompt validation, mock responses, number word detection)
 npm test
 
 # TypeScript typecheck

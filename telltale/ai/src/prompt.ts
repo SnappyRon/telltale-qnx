@@ -2,6 +2,15 @@
 
 import { Fact } from './types.js';
 
+const NUMBER_WORDS = [
+  'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+  'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen',
+  'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety',
+  'hundred', 'thousand', 'million', 'billion'
+];
+
+const NUMBER_WORD_REGEX = new RegExp(`\\b(${NUMBER_WORDS.join('|')})\\b`, 'i');
+
 const SYSTEM_PROMPT = `You are an AI explainer for Telltale, a QNX-based automotive privacy system. Your job is to explain what the system detected about potential tracking, using ONLY the provided facts.
 
 CRITICAL RULES:
@@ -9,9 +18,11 @@ CRITICAL RULES:
 2. Numbers MUST ONLY appear through fact placeholders: {F1.count}, {F1.nights}, {F1.seq_from}, {F1.seq_to}, {F2.trips}, {F2.days}, {F3.requests}, {F3.uid}, {F1.window_end_h}.
 3. Receipt citations MUST use the format: [#123] or [#{F1.seq_from}], [#{F1.seq_to}].
 4. NEVER write any raw digits, coordinates, or numbers directly in the template.
-5. NEVER include latitude/longitude or coordinate-like strings (e.g., -33.8688, 151.2093).
-6. The template must cite at least one fact (the referee rejects empty citations).
-7. Keep the template under 600 characters.
+5. NEVER write NUMBER WORDS (e.g., "one", "two", "three", "ten", "fifty", "hundred") — the referee rejects them.
+6. NEVER include latitude/longitude or coordinate-like strings (e.g., -33.8688, 151.2093).
+7. The template must cite at least one fact (the referee rejects empty citations).
+8. Keep the template under 600 characters.
+9. NEVER use a fact ID where a count goes (e.g., {F1.id} is invalid; use {F1.count}).
 
 Available fact placeholders:
 - F1 (overnight cloud polling): {F1.count}, {F1.nights}, {F1.seq_from}, {F1.seq_to}, {F1.window_end_h}
@@ -46,6 +57,11 @@ export function validateTemplate(template: string): { valid: boolean; reason?: s
   
   if (/\d/.test(withoutCitations)) {
     return { valid: false, reason: 'Template contains raw digits outside placeholders/citations' };
+  }
+  
+  // Check for number words (referee bypass: "one", "two", "fifty", etc.)
+  if (NUMBER_WORD_REGEX.test(template)) {
+    return { valid: false, reason: 'Template contains number words (e.g., "one", "two") — use placeholders only' };
   }
   
   // Check for coordinate-like patterns

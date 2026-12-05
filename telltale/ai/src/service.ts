@@ -90,6 +90,12 @@ export class AiExplainerService {
       return;
     }
 
+    // In mock mode, don't POST to live target (Captain HOLD)
+    if (this.config.mockMode) {
+      console.log(`[MOCK] Would POST: ${template}`);
+      return;
+    }
+
     try {
       const response: InsightResponse = await this.qnxClient.postInsight(template);
       
@@ -104,7 +110,7 @@ export class AiExplainerService {
     }
   }
 
-  // For testing: run one cycle with all mock variants
+  // For testing: run one cycle with all mock variants (LOCAL ONLY - no network)
   async runMockTestCycle(): Promise<{ accepted: number; rejected: number; reasons: string[] }> {
     const facts = await this.qnxClient.fetchFacts();
     const responses = getAllMockResponses(facts);
@@ -116,22 +122,15 @@ export class AiExplainerService {
       console.log(`\n--- Testing ${variant} ---`);
       console.log(`Template: ${template}`);
       
-      // In mock mode, send all templates to QNX to test referee behavior
-      // Skip local validation for mock test to let QNX referee handle it
-      try {
-        const response: InsightResponse = await this.qnxClient.postInsight(template);
-        if (response.accepted) {
-          console.log(`  ACCEPTED: ${response.insight.id}`);
-          accepted++;
-        } else {
-          console.log(`  REJECTED: ${response.reasons.join('; ')}`);
-          rejected++;
-          reasons.push(`${variant}: ${response.reasons.join('; ')}`);
-        }
-      } catch (error) {
-        console.error(`  ERROR: ${error}`);
+      // Local validation only (no live POST per Captain HOLD)
+      const validation = validateTemplate(template);
+      if (validation.valid) {
+        console.log(`  LOCAL VALIDATION: PASS (would be accepted by QNX referee)`);
+        accepted++;
+      } else {
+        console.log(`  LOCAL VALIDATION: FAIL - ${validation.reason}`);
         rejected++;
-        reasons.push(`${variant}: ${error}`);
+        reasons.push(`${variant}: ${validation.reason}`);
       }
     }
 
