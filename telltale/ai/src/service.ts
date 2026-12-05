@@ -116,14 +116,8 @@ export class AiExplainerService {
       console.log(`\n--- Testing ${variant} ---`);
       console.log(`Template: ${template}`);
       
-      const validation = validateTemplate(template);
-      if (!validation.valid) {
-        console.log(`  Local validation failed: ${validation.reason}`);
-        rejected++;
-        reasons.push(`${variant}: ${validation.reason}`);
-        continue;
-      }
-
+      // In mock mode, send all templates to QNX to test referee behavior
+      // Skip local validation for mock test to let QNX referee handle it
       try {
         const response: InsightResponse = await this.qnxClient.postInsight(template);
         if (response.accepted) {
