@@ -134,10 +134,16 @@ All 19 boards: document width equals the viewport (no horizontal scroll). The ov
 
 - **Rule:** the screen reaches QNX over the network, so it can only *ask* to re-enable tracking; only an in-car control (uid 205, the QNX console in the demo) can grant it. Only the two loosenings are held (back towards Sharing, and `obd_unblock`), with the same words for both.
 - **Toggle:** "Screen | QNX X-ray". Footer: "Screen: the driver's display or phone (simulated in a browser)".
-- **Pending sub-line:** "Turning tracking back on needs the in-car button, so it can't be done from a phone or the internet." It shows whenever a request is held.
+- **Pending sub-line:** "Turning tracking back on needs the in-car button, so it can't be done through the car's app or web service." It shows whenever a request is held.
 - **Pending body:** "Press the in-car confirm button to resume. Until then Unfollow stays on." Small line: "Demo: the QNX console stands in for the in-car button."
-- **OBD unblock:** "Unblock requested", then "Unblocking the port device needs the in-car button, so it can't be done from a phone or the internet. Press the in-car confirm button to unblock it; until then it stays blocked.", plus the same demo line.
+- **OBD unblock:** "Unblock requested", then "Unblocking the port device needs the in-car button, so it can't be done through the car's app or web service. Press the in-car confirm button to unblock it; until then it stays blocked.", plus the same demo line.
 - **Mode buttons:** a loosening button (from a stricter mode) carries a lock glyph and the tooltip "Needs the in-car button".
+- **Auditor errata (binding):** the sub-line reads "…so it can't be done through the car's app or web service" (root, e.g. SSH as root, is trusted and can confirm). No "no one can", "impossible to" or claims about root access.
+- **CONFIRM-WORKFLOW (Web gaps):**
+  - **W-3:** an expired request shows a 4 s notice, "Request expired. Nothing changed." (no countdown, no nag).
+  - **W-4:** `locd` keeps one held request at a time (EBUSY; `tt_httpd` reports it as a 500). The Screen says "Another request is waiting for the in-car button."
+  - **W-5:** a `guardian_restart` clears the pending panel. A held mode request is expired by the restarted `locd`; a held OBD unblock is dropped (fail-closed).
+  - **M-1 (mock only):** a console-styled "In-car button (mock car console)" strip, labelled MOCK and "Not QNX: on real QNX this is `ttctl confirm`". It shows only when `source === "mock"` and a request is held, and posts to `/mock/in-car-confirm`, never `/api/*`. "Confirm as uid 200 (screen service)" is refused like `locd` refuses it (EACCES, one signed `uid-200|confirm-refused` per request, `refusal{reason:"not-in-car"}`); the X-ray shows the refusal. The real `tt_httpd` answers 404 for `/mock/*` (contract + verify check on live targets).
 - **Never write:** "physical button", "only the driver", "protects against coercion". No countdown or nag; the static 15 s expiry text stays. Verify fails on any of those phrases.
 
 ## 6. U1 data-binding table (v0.3)

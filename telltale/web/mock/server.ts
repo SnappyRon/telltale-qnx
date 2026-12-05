@@ -234,6 +234,8 @@ export function createMockServer(options?: {
   // G1-C6: an OBD unblock is held in locd until the in-car (uid 205) confirm; it expires after 15 s.
   let obdUnblockPending: { seq: number; uid: number; since: number } | null = null;
   let obdUnblockTimer: ReturnType<typeof setTimeout> | null = null;
+  // Mock car console: one signed refusal per held request (locd log_confirm_refusal is bounded).
+  let confirmRefusalSigned = false;
 
   let nonCompliantTimer: ReturnType<typeof setInterval> | null = null;
   let scenarioTimers: Array<ReturnType<typeof setTimeout>> = [];
@@ -479,6 +481,9 @@ export function createMockServer(options?: {
       clearTimeout(obdUnblockTimer);
       obdUnblockTimer = null;
     }
+    if (obdUnblockPending && status === 'expired') {
+      appendLedger(disclosureSeq++, 'guardian', 'obd-unblock-expired', `uid-${obdUnblockPending.uid}:${obdUnblockPending.seq}`, Date.now());
+    }
     if (obdUnblockPending && status) {
       emitSSE('obd_request', { action: 'unblock', device_uid: obdUnblockPending.uid, status, seq: obdUnblockPending.seq, ts_ms: Date.now() });
     }
@@ -497,6 +502,7 @@ export function createMockServer(options?: {
     if (pendingRequest && reason) {
       const prev = pendingRequest;
       pendingRequest = null;
+      if (reason === 'expired') appendLedger(disclosureSeq++, 'guardian', 'mode-expired', `${prev.mode}:${prev.seq}`, Date.now());
       emitSSE('mode_request', {
         mode: prev.mode,
         status: reason,
@@ -508,6 +514,44 @@ export function createMockServer(options?: {
     }
   }
 
+  /**
+   * MOCK ONLY: stands in for `ttctl confirm` on the QNX console (uid 205) or a wrong-uid attempt
+   * (e.g. `ttctl as 200 …/ttctl confirm`). Never part of /api: tt_httpd answers 404 for /mock/*.
+   */
+  function mockInCarConfirm(asUid: number): { status: number; body: unknown } {
+    const now = Date.now();
+    const held = pendingRequest
+      ? { kind: 'mode' as const, target: pendingRequest.mode, seq: pendingRequest.seq }
+      : obdUnblockPending
+        ? { kind: 'obd' as const, target: `uid-${obdUnblockPending.uid}`, seq: obdUnblockPending.seq }
+        : null;
+    if (asUid !== 205) {
+      // locd: open() of /dev/location-confirm -> EACCES; one signed refusal per request; an event per attempt.
+      if (held && !confirmRefusalSigned) {
+        appendLedger(disclosureSeq++, `uid-${asUid}`, 'confirm-refused', `${held.target}:${held.seq}`, now);
+        confirmRefusalSigned = true;
+      }
+      emitSSE('refusal', { client: `uid-${asUid}`, reason: 'not-in-car', ts_ms: now });
+      return { status: 200, body: { ok: false, refused: true, error: `EACCES: uid ${asUid} is not the in-car control (uid 205)` } };
+    }
+    if (!held) return { status: 200, body: { ok: false, error: 'nothing is waiting for the in-car button' } };
+    confirmRefusalSigned = false;
+    if (held.kind === 'mode') {
+      appendLedger(disclosureSeq++, 'in-car', 'mode-confirm', `${held.target}:${held.seq}`, now);
+      setPrivacyMode(held.target as 'sharing' | 'discreet');
+      return { status: 200, body: { ok: true, committed: 'mode', mode: held.target } };
+    }
+    appendLedger(disclosureSeq++, 'in-car', 'obd-unblock-confirm', `${held.target}:${held.seq}`, now);
+    const dev = obdDevices.find((d) => d.device === 'unknown-dongle');
+    if (dev) {
+      dev.status = 'flagged';
+      emitSSE('obd', { device: dev.device, pid: dev.last_pid, status: 'flagged' });
+    }
+    clearObdUnblock('committed');
+    refreshD7();
+    return { status: 200, body: { ok: true, committed: 'obd_unblock' } };
+  }
+
   function holdLooseningRequest(nextMode: 'sharing' | 'discreet') {
     if (pendingRequest) {
       clearPendingRequest('cancelled');
@@ -515,6 +559,7 @@ export function createMockServer(options?: {
     const tsMs = Date.now();
     flushRefusalSummary(tsMs);
     const reqEntry = appendLedger(disclosureSeq++, 'driver', 'mode-request', nextMode, tsMs);
+    confirmRefusalSigned = false;
     pendingRequest = {
       mode: nextMode,
       since_ts_ms: tsMs,
@@ -657,6 +702,12 @@ export function createMockServer(options?: {
     // Simulate SIGKILL of locd followed by tt_super fail-closed respawn restoring persisted mode.
     guardianPid += 87;
     guardianRestarts += 1;
+    // CONFIRM-WORKFLOW §1.4 + Errata: a held MODE request is expired by the restarted locd
+    // (guardian|mode-expired + mode_request expired); a held OBD unblock is dropped with no outcome
+    // receipt (fail-closed: the device stays blocked). The mode is restored from the signed ledger.
+    clearPendingRequest('expired');
+    clearObdUnblock();
+    confirmRefusalSigned = false;
     // Placeholder mock value (not a QNX measurement).
     lastRestartMs = 14;
     syncFlowPrecisions();
@@ -974,6 +1025,10 @@ export function createMockServer(options?: {
         sendJson(res, 200, { ok: true });
         return;
       case 'unfollow_discreet':
+        if (modeStrictness('discreet') < modeStrictness(mode) && obdUnblockPending) {
+          sendJson(res, 500, { ok: false, error: 'Control action failed' }); // locd EBUSY
+          return;
+        }
         if (modeStrictness('discreet') < modeStrictness(mode)) {
           holdLooseningRequest('discreet');
           sendJson(res, 200, { ok: true, pending: true });
@@ -984,6 +1039,10 @@ export function createMockServer(options?: {
         return;
       case 'unfollow_off':
         stopNonCompliantStorm();
+        if (modeStrictness('sharing') < modeStrictness(mode) && obdUnblockPending) {
+          sendJson(res, 500, { ok: false, error: 'Control action failed' }); // locd EBUSY
+          return;
+        }
         if (modeStrictness('sharing') < modeStrictness(mode)) {
           holdLooseningRequest('sharing');
           sendJson(res, 200, { ok: true, pending: true });
@@ -1028,11 +1087,16 @@ export function createMockServer(options?: {
         // G1-C6: unblocking is a loosening. locd signs driver|obd-unblock-request|uid-N and holds it
         // until the in-car console (uid 205) confirms; the mock has no console, so it expires (15 s).
         const target = obdDevices.find((d) => d.device === 'unknown-dongle');
+        if (pendingRequest) {
+          sendJson(res, 500, { ok: false, error: 'Control action failed' }); // locd EBUSY
+          return;
+        }
         if (target && target.status === 'blocked' && !obdUnblockPending) {
           const tsMs = Date.now();
           const seq = disclosureSeq++;
           appendLedger(seq, 'driver', 'obd-unblock-request', `uid-${target.uid}`, tsMs);
           obdUnblockPending = { seq, uid: target.uid, since: tsMs };
+          confirmRefusalSigned = false;
           emitSSE('obd_request', { action: 'unblock', device_uid: target.uid, status: 'held', seq, ts_ms: tsMs });
           obdUnblockTimer = setTimeout(() => {
             obdUnblockTimer = null;
@@ -1179,6 +1243,32 @@ export function createMockServer(options?: {
             return;
           }
           const r = submitInsight(parsed.text);
+          sendJson(res, r.status, r.body);
+        } catch {
+          sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
+        }
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/mock/in-car-confirm') {
+      // MOCK ONLY (CONFIRM-WORKFLOW §3). Same G0-04 gate so a foreign page cannot press it either.
+      const rejectionReason = validateControlRequest(req);
+      if (rejectionReason) {
+        req.resume();
+        sendJson(res, 403, { ok: false, error: `Forbidden: ${rejectionReason}` });
+        return;
+      }
+      let raw = '';
+      req.setEncoding('utf8');
+      req.on('data', (chunk: string) => {
+        if (raw.length < 1024) raw += chunk;
+      });
+      req.on('end', () => {
+        try {
+          const parsed = JSON.parse(raw || '{}') as { uid?: unknown };
+          const uid = parsed.uid === 200 ? 200 : 205;
+          const r = mockInCarConfirm(uid);
           sendJson(res, r.status, r.body);
         } catch {
           sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });

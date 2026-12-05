@@ -5,7 +5,7 @@ export type PrivacyMode = 'sharing' | 'discreet' | 'unfollow';
 export type TelemetrySource = 'mock' | 'qnx';
 export type ClientId = 'navigation' | 'cloud' | 'insurer' | 'sos';
 export type PrecisionLevel = 'exact' | 'city' | 'speed' | 'none';
-export type RefusalReason = 'unfollow' | 'revoked' | 'dormant' | 'unknown-app' | 'insight-rejected';
+export type RefusalReason = 'unfollow' | 'revoked' | 'dormant' | 'unknown-app' | 'insight-rejected' | 'not-in-car';
 export type ObdStatus = 'known' | 'flagged' | 'blocked';
 
 export interface VehiclePosition {

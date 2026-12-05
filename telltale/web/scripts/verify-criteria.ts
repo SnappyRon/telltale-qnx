@@ -18,6 +18,12 @@ const FORBIDDEN_PATTERNS: ReadonlyArray<RegExp> = [
   /physical\s+button/i,
   /only\s+the\s+driver/i,
   /coercion/i,
+  // CONFIRM-WORKFLOW Errata (Auditor): root (e.g. SSH as root) is trusted and can confirm, so no
+  // absolute "nobody can" claims and nothing about root access.
+  /no\s+one\s+can/i,
+  /impossible\s+to/i,
+  /root\s+access/i,
+  /phone\s+or\s+the\s+internet/i,
   /first\s+ever/i,
   /blocks\s+all\s+(?:obd\s+)?trackers/i,
   /impossible\s+on\s+linux/i,
@@ -196,6 +202,10 @@ async function main() {
   // Chromium logs every 4xx as a console error; exactly that one (POST /api/insights -> 422) is
   // counted here instead, and W24 asserts it happened. Every other console error still fails W3.
   let refereeRejection422s = 0;
+  // CONFIRM-WORKFLOW W-4: locd's EBUSY reaches the browser as HTTP 500 from /api/control (as on QNX).
+  // Only while that one step runs is that exact network log counted (and asserted) instead of failing W3.
+  let expectEbusy = false;
+  let ebusy500s = 0;
   const runtimeRequests: string[] = [];
   const controlRequests: Array<{
     contentType: string;
@@ -217,6 +227,10 @@ async function main() {
           /\/api\/insights$/.test(msg.location().url ?? '')
         ) {
           refereeRejection422s += 1;
+          return;
+        }
+        if (expectEbusy && /status of 500/.test(msg.text()) && /\/api\/control$/.test(msg.location().url ?? '')) {
+          ebusy500s += 1;
           return;
         }
         consoleErrors.push(msg.text());
@@ -600,7 +614,7 @@ async function main() {
     // D8: pending wording (sub-line, body, demo note) and the Screen toggle label.
     const pendText = (await page.textContent('[data-testid="driver-view"]')) ?? '';
     for (const want of [
-      "Turning tracking back on needs the in-car button, so it can't be done from a phone or the internet.",
+      "Turning tracking back on needs the in-car button, so it can't be done through the car's app or web service.",
       'Press the in-car confirm button to resume.',
       'Demo: the QNX console stands in for the in-car button.',
     ]) {
@@ -887,7 +901,7 @@ async function main() {
       await page.waitForSelector('[data-testid="driver-view"]');
       await page.waitForTimeout(300);
       staticLoaded = true;
-      await page.waitForFunction(() => document.querySelector('[data-testid="driver-insight-text"]')?.textContent?.includes('<b>x</b>'), { timeout: 8000 });
+      await page.waitForFunction(() => document.querySelector('[data-testid="driver-insight-text"]')?.textContent?.includes('<b>x</b>'), undefined, { timeout: 8000 });
       const driverEls = await page.locator('[data-testid="driver-insight-card"] b, [data-testid="driver-insight-card"] a').count();
       if (driverEls !== 0) throw new Error('R3-05 FAIL: Driver insight rendered markup as HTML');
       await page.keyboard.press('x');
@@ -930,7 +944,7 @@ async function main() {
       // D8 wording: same rule and words as the mode loosening.
       for (const want of [
         'Unblock requested',
-        "needs the in-car button, so it can't be done from a phone or the internet",
+        "needs the in-car button, so it can't be done through the car's app or web service",
         'Press the in-car confirm button',
         'Demo: the QNX console stands in for the in-car button.',
       ]) {
@@ -943,9 +957,218 @@ async function main() {
       }
     }
 
+    // ============ CONFIRM-WORKFLOW (Deputy): M-1 mock car console, W-3 expiry, W-4 EBUSY, W-5 restart ============
+    if (externalTarget) {
+      // Guard: the real tt_httpd has no /mock/* routes (the mock car console exists only in the mock).
+      const mockPost = await fetch(`${baseUrl}/mock/in-car-confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', Origin: expectedOrigin },
+        body: JSON.stringify({ uid: 205 }),
+      });
+      if (mockPost.status !== 404) {
+        throw new Error(`M-1 FAIL: QNX tt_httpd must answer 404 for POST /mock/in-car-confirm, got ${mockPost.status}`);
+      }
+      console.log('[M-1] Live target answers 404 for /mock/in-car-confirm (no mock routes on QNX).');
+    } else {
+      const h = { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', Origin: expectedOrigin };
+      const ctl = (action: string) =>
+        fetch(`${baseUrl}/api/control`, { method: 'POST', headers: h, body: JSON.stringify({ action }) });
+      const stateNow = async () => (await (await fetch(`${baseUrl}/api/state`)).json()) as { mode: string; pending?: unknown };
+      resetDemoState?.(false);
+      staticLoaded = false;
+      await page.goto(`${baseUrl}/`, { waitUntil: 'load' });
+      await page.waitForSelector('[data-testid="driver-view"]');
+      await page.waitForTimeout(300);
+      staticLoaded = true;
+      if ((await page.locator('[data-testid="mock-console-strip"]').count()) !== 0) {
+        throw new Error('M-1 FAIL: the mock car console must not show while nothing is held');
+      }
+      // M-1: request -> wrong uid refused -> in-car confirm -> switch.
+      await ctl('unfollow_on');
+      await page.waitForFunction(() => document.querySelector('[data-testid="topbar-mode-pill"]')?.textContent?.includes('On'), undefined, { timeout: 6000 });
+      await page.click('[data-testid="driver-mode-sharing"]');
+      await page.waitForSelector('[data-testid="driver-pending-panel"]');
+      await page.waitForSelector('[data-testid="mock-console-strip"]');
+      const strip = ((await page.textContent('[data-testid="mock-console-strip"]')) ?? '').replace(/\s+/g, ' ');
+      if (!strip.includes('MOCK') || !strip.includes('ttctl confirm') || !strip.includes('Not QNX')) {
+        throw new Error(`M-1 FAIL: the mock console must be labelled MOCK / not QNX: "${strip}"`);
+      }
+      const demoLine = (await page.textContent('[data-testid="pending-demo-note"]')) ?? '';
+      if (!demoLine.includes('Mock data: no QNX console is connected.')) {
+        throw new Error(`M-1 FAIL: pending panel must say no QNX console is connected (mock): "${demoLine}"`);
+      }
+      await page.click('[data-testid="mock-wrong-confirm-btn"]');
+      await page.waitForSelector('[data-testid="mock-console-result"]');
+      const wrong = (await page.textContent('[data-testid="mock-console-result"]')) ?? '';
+      if (!/Refused/.test(wrong) || !/uid 200/.test(wrong) || !(await stateNow()).pending) {
+        throw new Error(`M-1 FAIL: a uid-200 confirm must be refused and leave the request held: "${wrong}"`);
+      }
+      const led1 = (await (await fetch(`${baseUrl}/api/ledger`)).json()) as { entries: Array<{ client: string; precision: string }> };
+      if (!led1.entries.some((e) => e.client === 'uid-200' && e.precision === 'confirm-refused')) {
+        throw new Error('M-1 FAIL: the refused confirm must be signed (uid-200|confirm-refused), as locd does');
+      }
+      await page.keyboard.press('x');
+      await page.waitForSelector('[data-testid="xray-confirm-refused"]', { timeout: 6000 });
+      await page.keyboard.press('x');
+      await page.waitForSelector('[data-testid="driver-view"]');
+      await page.click('[data-testid="mock-confirm-btn"]');
+      await page.waitForSelector('[data-testid="driver-pending-panel"]', { state: 'detached', timeout: 6000 });
+      const afterConfirm = await stateNow();
+      const led2 = (await (await fetch(`${baseUrl}/api/ledger`)).json()) as { entries: Array<{ client: string; precision: string }> };
+      if (afterConfirm.mode !== 'sharing' || !led2.entries.some((e) => e.client === 'in-car' && e.precision === 'mode-confirm')) {
+        throw new Error(`M-1 FAIL: the in-car confirm must switch to sharing with an in-car|mode-confirm receipt (mode=${afterConfirm.mode})`);
+      }
+      console.log('[M-1] Mock car console (MOCK, not QNX): uid 200 refused + signed + X-ray EACCES chip; uid 205 confirm -> Sharing + in-car|mode-confirm.');
+
+      // W-5: a guardian restart drops a held request; the pending panel clears.
+      await ctl('unfollow_on');
+      await page.waitForFunction(() => document.querySelector('[data-testid="topbar-mode-pill"]')?.textContent?.includes('On'), undefined, { timeout: 6000 });
+      await page.click('[data-testid="driver-mode-sharing"]');
+      await page.waitForSelector('[data-testid="driver-pending-panel"]');
+      await ctl('kill_guardian');
+      await page.waitForSelector('[data-testid="driver-pending-panel"]', { state: 'detached', timeout: 6000 });
+      if ((await stateNow()).pending) throw new Error('W-5 FAIL: the restarted guardian must not keep a held request');
+      console.log('[W-5] Guardian restart: the held mode request ended (expired, as locd signs it); the pending panel cleared; mode restored (unfollow).');
+
+      // W-4: one held request at a time. A mode request is held; then the OBD unblock -> EBUSY -> calm notice.
+      await ctl('discover_demo');
+      await ctl('obd_block');
+      await ctl('unfollow_on');
+      await page.waitForFunction(() => document.querySelector('[data-testid="topbar-mode-pill"]')?.textContent?.includes('On'), undefined, { timeout: 6000 });
+      await page.click('[data-testid="driver-mode-sharing"]');
+      await page.waitForSelector('[data-testid="driver-pending-panel"]');
+      await page.keyboard.press('x');
+      await page.waitForSelector('[data-testid="xray-unblock-obd-btn"]', { timeout: 6000 });
+      expectEbusy = true;
+      await page.click('[data-testid="xray-unblock-obd-btn"]');
+      await page.waitForFunction(() => document.querySelector('[data-testid="app-notice"]')?.textContent?.includes('Another request is waiting for the in-car button.'), undefined, { timeout: 6000 });
+      expectEbusy = false;
+      if (ebusy500s < 1) throw new Error('W-4 FAIL: expected the EBUSY (HTTP 500) answer from /api/control');
+      const stBusy = (await (await fetch(`${baseUrl}/api/state`)).json()) as { mode: string; obd: Array<{ uid: number; status: string }> };
+      if (stBusy.mode !== 'unfollow' || !stBusy.obd.some((d) => d.uid === 271 && d.status === 'blocked')) {
+        throw new Error('W-4 FAIL: nothing may change on EBUSY');
+      }
+      console.log('[W-4] EBUSY (one held request at a time): "Another request is waiting for the in-car button." Nothing changed.');
+
+      // W-3: the held mode request expires after 15 s -> "Request expired. Nothing changed."
+      await page.keyboard.press('x');
+      await page.waitForSelector('[data-testid="driver-view"]');
+      await page.waitForFunction(() => document.querySelector('[data-testid="app-notice"]')?.textContent?.includes('Request expired. Nothing changed.'), undefined, { timeout: 20000 });
+      await page.waitForSelector('[data-testid="driver-pending-panel"]', { state: 'detached', timeout: 4000 });
+      if ((await stateNow()).mode !== 'unfollow') throw new Error('W-3 FAIL: an expired request must change nothing');
+      console.log('[W-3] Expiry: "Request expired. Nothing changed." (4 s, no countdown); the pending panel cleared; still Unfollow.');
+
+      // Guard: the mock console never renders when the source is QNX.
+      const qnxPage = await context.newPage();
+      await qnxPage.route('**/api/state', async (route) => {
+        const json = (await (await route.fetch()).json()) as Record<string, unknown>;
+        json.source = 'qnx';
+        json.pending = { mode: 'sharing', since_ts_ms: Date.now(), seq: 1 };
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(json) });
+      });
+      await qnxPage.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+      await qnxPage.waitForSelector('[data-testid="driver-pending-panel"]');
+      if ((await qnxPage.locator('[data-testid="mock-console-strip"]').count()) !== 0) {
+        throw new Error('M-1 FAIL: the mock car console must never render when source="qnx"');
+      }
+      await qnxPage.close();
+      console.log('[M-1] source="qnx": the mock car console is never rendered. Live 404 for /mock/* runs with VERIFY_URL.');
+      resetDemoState?.(false);
+    }
+
+    // ======================= G2 regressions (live G2 run defects D1-D4, D6) =======================
+    {
+      const h = { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', Origin: expectedOrigin };
+      const ctl = (action: string) =>
+        fetch(`${baseUrl}/api/control`, { method: 'POST', headers: h, body: JSON.stringify({ action }) });
+      const headline = async () => ((await page.textContent('.ll-xheadline')) ?? '').trim();
+
+      // D4: the Trackers lamp always equals the flagged count in /api/state (sampled, both views).
+      for (let i = 0; i < 8; i++) {
+        const st = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
+          obd: Array<{ status: string }>;
+          ble: Array<{ status: string }>;
+        };
+        const want = st.obd.filter((d) => d.status === 'flagged').length + st.ble.filter((b) => b.status === 'flagged').length;
+        await page.waitForTimeout(1600); // one state poll later
+        const lamp = ((await page.textContent('[data-testid="lamp-trackers"]')) ?? '').replace(/\s+/g, ' ');
+        const st2 = (await (await fetch(`${baseUrl}/api/state`)).json()) as typeof st;
+        const want2 = st2.obd.filter((d) => d.status === 'flagged').length + st2.ble.filter((b) => b.status === 'flagged').length;
+        const shown = /(\d+) flagged/.exec(lamp)?.[1];
+        const ok = want === 0 && want2 === 0 ? /None flagged/.test(lamp) : shown === String(want) || shown === String(want2);
+        if (!ok) throw new Error(`G2-D4 FAIL: Trackers lamp "${lamp}" != /api/state flagged (${want}/${want2})`);
+        if (i === 3) await page.keyboard.press('x');
+      }
+      console.log('[G2-D4] Trackers lamp equals the /api/state flagged count (8 samples, both views).');
+
+      // D1: X-ray layout clean at every width from 1280 to 1920 (no center text under the right rail).
+      const xp = await context.newPage();
+      for (const w of [1280, 1366, 1440, 1521, 1536, 1600, 1680, 1728, 1800, 1880, 1920]) {
+        await xp.setViewportSize({ width: w, height: w >= 1900 ? 1080 : 900 });
+        if (w === 1280) {
+          await xp.goto(`${baseUrl}/?view=xray`, { waitUntil: 'domcontentloaded' });
+          await xp.waitForSelector('[data-testid="xray-view"]');
+        }
+        await xp.waitForTimeout(250);
+        const r = await xp.evaluate(() => {
+          const railEl = document.querySelector('.ll-xray-right');
+          const rail = railEl?.getBoundingClientRect();
+          const bad: string[] = [];
+          for (const el of Array.from(document.querySelectorAll('.ll-xray-center *'))) {
+            if (el.children.length || !el.textContent?.trim()) continue;
+            const b = el.getBoundingClientRect();
+            if (rail && b.width > 0 && b.right > rail.left + 1) bad.push(`${el.textContent.trim().slice(0, 24)}@${Math.round(b.right)}`);
+          }
+          return { bad, sw: document.documentElement.scrollWidth };
+        });
+        if (r.bad.length > 0 || r.sw > w) {
+          throw new Error(`G2-D1 FAIL at ${w}px: ${JSON.stringify(r.bad.slice(0, 4))}, scrollWidth ${r.sw}`);
+        }
+      }
+      await xp.close();
+      console.log('[G2-D1] X-ray clean at 1280, 1366, 1440, 1521, 1536, 1600, 1680, 1728, 1800, 1880 and 1920 px.');
+
+      // D2: the newest moment wins the X-ray headline (tamper -> bad AI -> crash -> restart).
+      if (!(await page.locator('[data-testid="xray-view"]').count())) await page.keyboard.press('x');
+      await page.waitForSelector('[data-testid="xray-view"]');
+      await page.click('[data-testid="xray-tamper-btn"]');
+      await page.waitForFunction(() => document.querySelector('.ll-xheadline')?.textContent?.startsWith('Tamper test'), undefined, { timeout: 8000 });
+      await page.click('[data-testid="xray-bad-ai-btn"]');
+      await page.waitForFunction(() => document.querySelector('.ll-xheadline')?.textContent?.includes('An AI answer was rejected'), undefined, { timeout: 8000 });
+      await ctl('crash');
+      await page.waitForFunction(() => document.querySelector('.ll-xheadline')?.textContent?.startsWith('Crash: SOS has your exact location'), undefined, { timeout: 8000 });
+      await ctl('kill_guardian');
+      await page.waitForFunction(() => document.querySelector('.ll-xheadline')?.textContent?.startsWith('The guardian was killed'), undefined, { timeout: 12000 });
+      console.log(`[G2-D2] Newest moment wins the headline: tamper -> AI rejected -> crash -> restart ("${(await headline()).slice(0, 40)}…").`);
+
+      // D3: a reset that this browser did not send still clears the stale moments.
+      if (externalTarget) {
+        await ctl('reset_demo');
+        await confirmIfHeld(baseUrl);
+      } else {
+        resetDemoState?.(false);
+      }
+      await page.waitForFunction(
+        () => {
+          const hl = document.querySelector('.ll-xheadline')?.textContent ?? '';
+          // The restart card (not the always-present "Running" card, which shares the test id).
+          return !/^(Tamper test|Crash:|The guardian was killed|An AI answer was rejected)/.test(hl) &&
+            !document.body.textContent?.includes('Guardian killed and restarted');
+        },
+        { timeout: 10000 },
+      );
+      console.log(`[G2-D3] Reset sent outside this browser cleared the tamper/crash/restart/rejection moments ("${(await headline()).slice(0, 40)}…").`);
+      await page.keyboard.press('x');
+      await page.waitForSelector('[data-testid="driver-view"]');
+    }
+
     // W4b: Verify all runtime requests after static load were strictly /api/* (or fonts)
     const nonApiRuntime = runtimeRequests.filter(
-      (p) => !p.startsWith('/api/') && !p.startsWith('/fonts/'),
+      (p) =>
+        !p.startsWith('/api/') &&
+        !p.startsWith('/fonts/') &&
+        // MOCK ONLY: the mock car console's route (never requested against QNX: the strip needs source=mock)
+        !(!externalTarget && p === '/mock/in-car-confirm'),
     );
     if (nonApiRuntime.length > 0) {
       throw new Error(`W4 FAIL: Unexpected non-/api/* runtime requests: ${nonApiRuntime.join(', ')}`);
