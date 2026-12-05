@@ -165,3 +165,89 @@ PASS A9
 T-AI-1 acceptance suite complete.
 ### exit=0
 ```
+
+## R2b vocab trim (CPT-1/2/3) — branch `tt/r2b` (from `tt/r2` `5706324`)
+
+**Commit:** `tt/r2b` at `4352eec`, clean tree.
+**Build:** exit=0 **0 diagnostics** cmds=31.
+**Target B, guarded:** `target-b.env` sourced by its absolute main-repo path, ports 2223/9091 asserted, SAFE lock held (owner `tt-ai-explainer-kilo`).
+**Clean ledger:** archived previous ledger/events/state to `/data/telltale/archive-pre-r2b-<ts>/` on target, fresh deploy.
+
+### What changed (vocab.h)
+
+| Class | Words removed | Count |
+|---|---|---|
+| **CPT-1 frequency** | daily, nightly, hourly, weekly, often, usually, regularly, repeatedly, sometimes | 9 |
+| **CPT-2 implicit quantities** | both, none, nothing, nobody, most, mostly | 6 |
+| **CPT-3 location nouns** | home, address | 2 |
+| **Total removed** | | **17** |
+
+Header comment updated to document R2b removals. Array remains sorted (verified with `LC_ALL=C sort -c`).
+
+### Test additions to `run_ai.sh` (A3 section: "R2b: CPT-1/2/3 vocabulary trim")
+
+All 18 new `expect_reject` cases pass (422, reason includes `"word '<word>' is not in the allowed vocabulary"`):
+
+```
+--- R2b: CPT-1/2/3 vocabulary trim (frequency, implicit quantities, location nouns) ---
+CPT-1 frequency: daily       HTTP 422 {"accepted":false,"reasons":["word 'polls' is not in the allowed vocabulary","word 'daily' is not in the allowed vocabulary"]}
+CPT-1 frequency: nightly     HTTP 422 {"accepted":false,"reasons":["word 'polls' is not in the allowed vocabulary","word 'nightly' is not in the allowed vocabulary"]}
+CPT-1 frequency: hourly      HTTP 422 {"accepted":false,"reasons":["word 'polls' is not in the allowed vocabulary","word 'hourly' is not in the allowed vocabulary"]}
+CPT-1 frequency: weekly      HTTP 422 {"accepted":false,"reasons":["word 'polls' is not in the allowed vocabulary","word 'weekly' is not in the allowed vocabulary"]}
+CPT-1 frequency: often       HTTP 422 {"accepted":false,"reasons":["word 'polls' is not in the allowed vocabulary","word 'often' is not in the allowed vocabulary"]}
+CPT-1 frequency: usually     HTTP 422 {"accepted":false,"reasons":["word 'usually' is not in the allowed vocabulary","word 'polls' is not in the allowed vocabulary"]}
+CPT-1 frequency: regularly   HTTP 422 {"accepted":false,"reasons":["word 'regularly' is not in the allowed vocabulary","word 'polls' is not in the allowed vocabulary"]}
+CPT-1 frequency: repeatedly  HTTP 422 {"accepted":false,"reasons":["word 'repeatedly' is not in the allowed vocabulary","word 'polls' is not in the allowed vocabulary"]}
+CPT-1 frequency: sometimes   HTTP 422 {"accepted":false,"reasons":["word 'sometimes' is not in the allowed vocabulary","word 'polls' is not in the allowed vocabulary"]}
+CPT-2 implicit: both         HTTP 422 {"accepted":false,"reasons":["word 'both' is not in the allowed vocabulary"]}
+CPT-2 implicit: none         HTTP 422 {"accepted":false,"reasons":["word 'none' is not in the allowed vocabulary"]}
+CPT-2 implicit: nothing      HTTP 422 {"accepted":false,"reasons":["word 'nothing' is not in the allowed vocabulary"]}
+CPT-2 implicit: nobody       HTTP 422 {"accepted":false,"reasons":["word 'nobody' is not in the allowed vocabulary"]}
+CPT-2 implicit: most         HTTP 422 {"accepted":false,"reasons":["word 'most' is not in the allowed vocabulary"]}
+CPT-2 implicit: mostly       HTTP 422 {"accepted":false,"reasons":["word 'polls' is not in the allowed vocabulary","word 'mostly' is not in the allowed vocabulary"]}
+CPT-3 location: home         HTTP 422 {"accepted":false,"reasons":["word 'home' is not in the allowed vocabulary"]}
+CPT-3 location: address      HTTP 422 {"accepted":false,"reasons":["word 'address' is not in the allowed vocabulary"]}
+```
+
+### Results on `tt/r2b` (clean ledger, target B)
+
+| Suite | Exit | Notes |
+|---|---|---|
+| `clean` | exit=0 | |
+| `deploy` | exit=0 | |
+| `run_ai` | exit=0 | **18 new R2b vocab rejections pass** |
+| `run_g1_actions` | exit=0 | |
+| `run_c1` | exit=0 | |
+| `run_m2` | exit=0 | |
+| `contract-mock` | exit=0 | Total: 17 passed, 0 failed |
+| `contract-live` | exit=0 | Total: 17 passed, 0 failed (read-only; POST skipped on shared target) |
+
+### Verification of downstream consumers
+
+- **detect.c (QNX rule-worded text):** Unchanged; QNX's own rules text is exempt from vocabulary check (referee only validates AI submissions).
+- **telltale/ai/ (explainer mock template):** Valid template uses only allowed words + typed placeholders: `"the cloud received your car's location under {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])"` — all static words present in trimmed vocab.
+
+### Real output excerpt (run_ai A3 R2b section)
+
+```text
+--- R2b: CPT-1/2/3 vocabulary trim (frequency, implicit quantities, location nouns) ---
+CPT-1 frequency: daily       HTTP 422 {"accepted":false,"reasons":["word 'polls' is not in the allowed vocabulary","word 'daily' is not in the allowed vocabulary"]}
+CPT-1 frequency: nightly     HTTP 422 {"accepted":false,"reasons":["word 'polls' is not in the allowed vocabulary","word 'nightly' is not in the allowed vocabulary"]}
+CPT-1 frequency: hourly      HTTP 422 {"accepted":false,"reasons":["word 'polls' is not in the allowed vocabulary","word 'hourly' is not in the allowed vocabulary"]}
+CPT-1 frequency: weekly      HTTP 422 {"accepted":false,"reasons":["word 'polls' is not in the allowed vocabulary","word 'weekly' is not in the allowed vocabulary"]}
+CPT-1 frequency: often       HTTP 422 {"accepted":false,"reasons":["word 'polls' is not in the allowed vocabulary","word 'often' is not in the allowed vocabulary"]}
+CPT-1 frequency: usually     HTTP 422 {"accepted":false,"reasons":["word 'usually' is not in the allowed vocabulary","word 'polls' is not in the allowed vocabulary"]}
+CPT-1 frequency: regularly   HTTP 422 {"accepted":false,"reasons":["word 'regularly' is not in the allowed vocabulary","word 'polls' is not in the allowed vocabulary"]}
+CPT-1 frequency: repeatedly  HTTP 422 {"accepted":false,"reasons":["word 'repeatedly' is not in the allowed vocabulary","word 'polls' is not in the allowed vocabulary"]}
+CPT-1 frequency: sometimes   HTTP 422 {"accepted":false,"reasons":["word 'sometimes' is not in the allowed vocabulary","word 'polls' is not in the allowed vocabulary"]}
+CPT-2 implicit: both         HTTP 422 {"accepted":false,"reasons":["word 'both' is not in the allowed vocabulary"]}
+CPT-2 implicit: none         HTTP 422 {"accepted":false,"reasons":["word 'none' is not in the allowed vocabulary"]}
+CPT-2 implicit: nothing      HTTP 422 {"accepted":false,"reasons":["word 'nothing' is not in the allowed vocabulary"]}
+CPT-2 implicit: nobody       HTTP 422 {"accepted":false,"reasons":["word 'nobody' is not in the allowed vocabulary"]}
+CPT-2 implicit: most         HTTP 422 {"accepted":false,"reasons":["word 'most' is not in the allowed vocabulary"]}
+CPT-2 implicit: mostly       HTTP 422 {"accepted":false,"reasons":["word 'polls' is not in the allowed vocabulary","word 'mostly' is not in the allowed vocabulary"]}
+CPT-3 location: home         HTTP 422 {"accepted":false,"reasons":["word 'home' is not in the allowed vocabulary"]}
+CPT-3 location: address      HTTP 422 {"accepted":false,"reasons":["word 'address' is not in the allowed vocabulary"]}
+```
+
+All tests pass. Commit `tt/r2b` ready for review.
