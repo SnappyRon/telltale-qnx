@@ -1,0 +1,288 @@
+// T-WEB-5: "QNX referees the AI", made visible.
+// Driver: one insight in plain words with its source label and evidence.
+// X-ray: facts (counts only) -> AI wording -> QNX referee -> shown or rejected, with provenance.
+import { useState } from 'preact/hooks';
+import type { RefereeRejection } from '../App';
+import {
+  driverInsightText,
+  factById,
+  parseReceiptRange,
+  xrayInsightOrder,
+} from '../insights';
+import type { Fact, Insight } from '../types';
+import { ChainIcon, CheckCircleIcon, LayersIcon } from './Icons';
+
+/** Approved wording (G3a decisions). Never "QNX verifies the AI's claims". */
+export const REFEREE_LINE =
+  "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.";
+
+function evidenceDriverText(ins: Insight): string {
+  if (ins.evidence === 'signed-receipts') return "From signed records in your car's log.";
+  if (ins.evidence === 'simulator-counter') return 'From a simulated scanner counter, not a signed record.';
+  return "From signed records in your car's log and a simulated scanner counter.";
+}
+
+function hm(tsMs: number): string {
+  const d = new Date(tsMs);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function hms(tsMs: number): string {
+  const d = new Date(tsMs);
+  return `${hm(tsMs)}:${String(d.getSeconds()).padStart(2, '0')}`;
+}
+
+// ---------------------------------------------------------------- Driver
+
+export function DriverInsightCard({ insight, inline = false }: { insight: Insight; inline?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const range = parseReceiptRange(insight.receipts);
+  const isAi = insight.source === 'ai';
+  const Tag = inline ? 'div' : 'section';
+  return (
+    <Tag
+      class={inline ? 'll-insight-inline' : 'll-insight-card'}
+      data-testid="driver-insight-card"
+      data-source={insight.source}
+      aria-label={inline ? 'What your car noticed' : undefined}
+      aria-labelledby={inline ? undefined : 'driver-insight-h'}
+    >
+      {!inline && (
+        <div class="ll-insight-top">
+          <span class="ll-card-eyebrow" id="driver-insight-h">
+            What your car noticed
+          </span>
+          {insight.synthetic && (
+            <span class="ll-chip ll-chip--muted" data-testid="insight-synthetic-label">
+              synthetic demo week
+            </span>
+          )}
+        </div>
+      )}
+      <p class="ll-insight-text" data-testid="driver-insight-text">
+        {driverInsightText(insight)}
+      </p>
+      {inline && insight.synthetic && (
+        <span class="ll-insight-syn" data-testid="insight-synthetic-label">
+          synthetic demo week
+        </span>
+      )}
+      <div class="ll-insight-foot">
+        <span class={`ll-insight-source ${isAi ? 'is-ai' : 'is-rules'}`} data-testid="driver-insight-source">
+          {isAi ? <LayersIcon size={15} /> : <CheckCircleIcon size={15} />}
+          <span>{isAi ? 'Explained by AI · checked by your car' : 'Rule-based summary'}</span>
+        </span>
+        <button
+          type="button"
+          class="ll-btn-link"
+          aria-expanded={open}
+          aria-controls="driver-insight-evidence"
+          data-testid="driver-insight-evidence-btn"
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? 'Hide evidence' : 'Show evidence'}
+        </button>
+      </div>
+      {open && (
+        <div class="ll-insight-evidence" id="driver-insight-evidence" data-testid="driver-insight-evidence">
+          {range ? (
+            <div class="ll-insight-ev-row">
+              <ChainIcon size={15} />
+              <span>
+                Signed records #{range.from} to #{range.to} in your car's log
+              </span>
+            </div>
+          ) : null}
+          <div class="ll-insight-ev-row">
+            <CheckCircleIcon size={15} />
+            <span>{evidenceDriverText(insight)}</span>
+          </div>
+          <div class="ll-insight-ev-row is-muted">
+            <span>
+              Every number comes from your car. {isAi ? 'The wording was checked by your car before it was shown.' : ''}
+              {insight.stale ? ' Numbers have changed since; updating.' : ''}
+            </span>
+          </div>
+        </div>
+      )}
+    </Tag>
+  );
+}
+
+// ---------------------------------------------------------------- X-ray
+
+/** Left rail: stage 1 of the flow, the counts tt_detect computes (no coordinates). */
+export function XrayFactsPanel({ facts, historySynthetic }: { facts: ReadonlyArray<Fact>; historySynthetic: boolean }) {
+  const f1 = factById(facts, 'F1');
+  const f2 = factById(facts, 'F2');
+  const f3 = factById(facts, 'F3');
+  const synthetic = f1?.synthetic === true || (!f1 && historySynthetic);
+  return (
+    <section class="ll-xpanel ll-xpanel--compact" data-testid="xray-facts-panel">
+      <div class="ll-eyebrow">FACTS · /API/FACTS · COUNTS ONLY</div>
+      <ul class="ll-fact-list">
+        <li class="ll-fact-row" data-testid="fact-F1">
+          <span class="ll-fact-id">F1</span>
+          <span class="ll-fact-body">
+            {f1 ? (
+              <>
+                {f1.count} overnight cloud receipts · {f1.nights} nights · #{f1.seq_from}–#{f1.seq_to}
+              </>
+            ) : (
+              'no overnight cloud receipts in the signed ledger'
+            )}
+            <span class="ll-fact-src" data-testid="synthetic-week-label">
+              {' '}
+              · signed ledger{synthetic ? ' · synthetic week (simulated)' : ''}
+            </span>
+          </span>
+        </li>
+        {f2 && (
+          <li class="ll-fact-row" data-testid="fact-F2">
+            <span class="ll-fact-id">F2</span>
+            <span class="ll-fact-body">
+              {f2.tag} · {f2.trips} trips · {f2.days} days
+              <span class="ll-fact-src"> · simulator counter</span>
+            </span>
+          </li>
+        )}
+        {f3 && (
+          <li class="ll-fact-row" data-testid="fact-F3">
+            <span class="ll-fact-id">F3</span>
+            <span class="ll-fact-body">
+              {f3.device} · uid {f3.uid} · {f3.requests} requests · {f3.status}
+              <span class="ll-fact-src"> · simulator counter</span>
+            </span>
+          </li>
+        )}
+      </ul>
+    </section>
+  );
+}
+
+function provenanceText(ins: Insight): string {
+  const parts = [
+    `facts ${ins.facts.replace(/,/g, '+')}`,
+    ins.receipts ? `receipts ${ins.receipts.replace('-', '–')}` : 'counter, no receipts',
+  ];
+  if (typeof ins.chain_head === 'number') parts.push(`chain head ${ins.chain_head}`);
+  if (ins.synthetic) parts.push('synthetic week');
+  if (ins.stale) parts.push('stale');
+  return parts.join(' · ');
+}
+
+export function XrayRefereeBand({
+  facts,
+  insights,
+  lastRejection,
+  rejectedTotal,
+  compact,
+}: {
+  facts: ReadonlyArray<Fact>;
+  insights: ReadonlyArray<Insight>;
+  lastRejection: RefereeRejection | null;
+  rejectedTotal: number;
+  compact: boolean;
+}) {
+  const ordered = xrayInsightOrder(insights);
+  const shown = ordered.slice(0, compact ? 2 : 4);
+  const aiCount = insights.filter((i) => i.source === 'ai').length;
+  return (
+    <section class={`ll-ai-band ${compact ? 'is-compact' : ''}`} data-testid="xray-ai-referee" aria-labelledby="ai-band-h">
+      <div class="ll-ai-head">
+        <span class="ll-eyebrow" id="ai-band-h">
+          AI referee · /dev/detect-verify
+        </span>
+        <span class="ll-ai-rule" data-testid="referee-wording">
+          {REFEREE_LINE}
+        </span>
+      </div>
+
+      {!compact && (
+        <ol class="ll-ai-flow" data-testid="xray-ai-flow" aria-label="Insight pipeline">
+          <li class="ll-ai-step">
+            <span class="ll-ai-step-title">tt_detect facts</span>
+            <span class="ll-ai-step-sub">{facts.length} · counts only</span>
+          </li>
+          <li class="ll-ai-arrow" aria-hidden="true">→</li>
+          <li class="ll-ai-step">
+            <span class="ll-ai-step-title">AI wording</span>
+            <span class="ll-ai-step-sub">no digits, only {'{F1.count}'}</span>
+          </li>
+          <li class="ll-ai-arrow" aria-hidden="true">→</li>
+          <li class="ll-ai-step is-referee">
+            <span class="ll-ai-step-title">QNX referee</span>
+            <span class="ll-ai-step-sub">uid 290 · renders numbers</span>
+          </li>
+          <li class="ll-ai-arrow" aria-hidden="true">→</li>
+          <li class="ll-ai-step is-outcome">
+            <span class="ll-ai-step-title">
+              <span class="is-green">✓ {insights.length} shown</span>{' '}
+              <span class="is-red" data-testid="referee-rejected-total">✕ {rejectedTotal} rejected</span>
+            </span>
+            <span class="ll-ai-step-sub">{aiCount} AI · {insights.length - aiCount} rules</span>
+          </li>
+        </ol>
+      )}
+
+      <div class="ll-ai-body">
+        <div class="ll-ai-accepted" data-testid="xray-accepted-insights">
+          <div class="ll-ai-col-title">Shown · GET /api/insights</div>
+          {shown.length === 0 ? (
+            <p class="ll-muted-sm">No insights yet: facts appear once the detector has counts.</p>
+          ) : (
+            <ul class="ll-ai-list">
+              {shown.map((ins) => (
+                <li key={ins.id} class="ll-ai-row" data-testid="xray-insight-row" data-insight-id={ins.id}>
+                  <span class={`ll-ai-src ${ins.source === 'ai' ? 'is-ai' : ''}`}>
+                    {ins.source === 'ai' ? 'AI' : 'RULES'}
+                  </span>
+                  <span class="ll-ai-prov" data-testid="insight-provenance">
+                    {ins.id} · {provenanceText(ins)}
+                  </span>
+                  <span class="ll-ai-text" title={ins.text}>
+                    {ins.text}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div class="ll-ai-rejected" data-testid="xray-rejected-insight" role="status" aria-live="polite">
+          <div class="ll-ai-col-title is-red">Rejected · never shown</div>
+          {lastRejection ? (
+            <div key={lastRejection.tsMs} class="ll-ai-reject-card">
+              {lastRejection.text ? (
+                <s class="ll-ai-struck" data-testid="rejected-text">
+                  {lastRejection.text}
+                </s>
+              ) : (
+                <span class="ll-ai-struck-ph" data-testid="rejected-text">
+                  {lastRejection.count} AI {lastRejection.count === 1 ? 'answer' : 'answers'} from another writer
+                </span>
+              )}
+              {lastRejection.reasons.length > 0 ? (
+                <ul class="ll-ai-reasons">
+                  {lastRejection.reasons.map((r) => (
+                    <li key={r} data-testid="rejected-reason">
+                      ✕ {r}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p class="ll-muted-sm">The referee logs its reasons on QNX (detect.log).</p>
+              )}
+              <span class="ll-ai-reject-meta">
+                referee verdict {hms(lastRejection.tsMs)}
+                {lastRejection.text ? ' · POST /api/insights → 422' : ' · refusal event'}
+              </span>
+            </div>
+          ) : (
+            <p class="ll-muted-sm">No rejected answers yet. Use “Try a bad AI answer” below.</p>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

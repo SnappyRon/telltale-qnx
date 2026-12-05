@@ -1,7 +1,9 @@
-import type { HistoryPatternSummary } from '../historyAnalysis';
+import type { ObdUnblockPending, RefereeRejection } from '../App';
 import type {
   ClientId,
   ControlAction,
+  Fact,
+  Insight,
   LedgerEntry,
   LedgerVerifyResult,
   PrivacyMode,
@@ -16,7 +18,9 @@ import {
   PortIcon,
   RadarIcon,
   RestartIcon,
+  LayersIcon,
 } from './Icons';
+import { XrayFactsPanel, XrayRefereeBand } from './AiInsights';
 
 export interface XrayCrashInfo {
   latencyUs: number | null;
@@ -41,7 +45,12 @@ interface XrayViewProps {
   ledger: ReadonlyArray<LedgerEntry>;
   liveVerify: LedgerVerifyResult | null;
   tamperVerify: LedgerVerifyResult | null;
-  historySummary: HistoryPatternSummary;
+  facts: ReadonlyArray<Fact>;
+  insights: ReadonlyArray<Insight>;
+  lastRejection: RefereeRejection | null;
+  rejectedTotal: number;
+  obdUnblockPending: ObdUnblockPending | null;
+  onBadAiAnswer: () => Promise<void>;
   historySynthetic: boolean;
   crashInfo: XrayCrashInfo;
   restartInfo: XrayRestartInfo;
@@ -77,7 +86,12 @@ export function XrayView({
   ledger,
   liveVerify,
   tamperVerify,
-  historySummary,
+  facts,
+  insights,
+  lastRejection,
+  rejectedTotal,
+  obdUnblockPending,
+  onBadAiAnswer,
   historySynthetic,
   crashInfo,
   restartInfo,
@@ -136,7 +150,12 @@ export function XrayView({
   let headline = 'Location flows through /dev/location with kernel-verified uids.';
   let subline = 'locd inspects ConnectClientInfo on every read and enforces precision per uid.';
 
-  if (copyTamperCaught) {
+  const freshRejection = lastRejection !== null && nowMs - lastRejection.tsMs < 10_000;
+  if (freshRejection && !state.sos_released && !copyTamperCaught) {
+    headline = 'An AI answer was rejected before it reached the driver.';
+    subline =
+      'The QNX referee found numbers that are not placeholders for facts, so the wording is never shown.';
+  } else if (copyTamperCaught) {
     headline = `Tamper test: an edited copy of the log is caught at entry #${tamperVerify?.bad_entry ?? '?'}.`;
     subline = 'The test changed a copy of the ledger. Its MAC no longer matches. The live ledger still verifies.';
   } else if (state.sos_released) {
@@ -256,7 +275,11 @@ export function XrayView({
               Block uid {unknownDongle.uid}
             </button>
           ) : unknownDongle?.status === 'blocked' ? (
-            <span class="ll-chip ll-chip--green">⊘ BLOCKED</span>
+            obdUnblockPending ? (
+              <span class="ll-chip ll-chip--cyan" data-testid="xray-obd-unblock-held">⧗ UNBLOCK HELD · UID 205</span>
+            ) : (
+              <span class="ll-chip ll-chip--green">⊘ BLOCKED</span>
+            )
           ) : (
             <span class="ll-chip ll-chip--muted">○ KNOWN</span>
           )}
@@ -389,15 +412,26 @@ export function XrayView({
                           </button>
                         </>
                       )}
-                      {dev.status === 'blocked' && (
+                      {dev.status === 'blocked' && !obdUnblockPending && (
                         <button
                           type="button"
                           class="ll-btn ll-btn--outline ll-btn--sm ll-mt-8"
+                          data-testid="xray-unblock-obd-btn"
                           disabled={busyAction !== null}
                           onClick={() => void onControl('obd_unblock')}
                         >
                           Unblock uid {dev.uid}
                         </button>
+                      )}
+                      {dev.status === 'blocked' && obdUnblockPending && (
+                        <div class="ll-obd-held" role="status" data-testid="xray-obd-unblock-pending">
+                          <span class="ll-chip ll-chip--cyan">⧗ HELD IN LOCD</span>
+                          <span class="ll-muted-sm">
+                            unblock uid {obdUnblockPending.uid}
+                            {obdUnblockPending.seq !== null ? ` · receipt #${obdUnblockPending.seq}` : ''} ·
+                            commits only on the uid 205 confirm in the car; expires after 15 s
+                          </span>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -460,15 +494,7 @@ export function XrayView({
             </ul>
           </section>
 
-          <section class="ll-xpanel ll-xpanel--compact">
-            <div class="ll-eyebrow">HISTORY ANALYSIS (/API/HISTORY)</div>
-            <div class="ll-muted-sm" data-testid="synthetic-week-label">
-              {historySummary.flagged
-                ? `${historySummary.overnightParkedCount} overnight parked checks (${historySummary.distinctNights} nights)`
-                : `${historySummary.totalCloudQueries} cloud checks`}{' '}
-              · {historySynthetic ? 'synthetic week (simulated)' : '7-day window'}
-            </div>
-          </section>
+          <XrayFactsPanel facts={facts} historySynthetic={historySynthetic} />
         </aside>
 
         {/* CENTER SCHEMATIC */}
@@ -832,15 +858,14 @@ export function XrayView({
             </div>
           </div>
 
-          {/* LEGEND (desktop 1920 only) */}
-          <div class="ll-schem-legend" aria-hidden="true">
-            <span><i class="ll-leg-solid" /> exact</span>
-            <span><i class="ll-leg-dash" /> city</span>
-            <span><i class="ll-leg-dot" /> speed only</span>
-            <span><i class="ll-leg-none" /> nothing</span>
-            <span><i class="ll-leg-pkt" /> one receipted disclosure</span>
-            <span>🛡 uid from the kernel, not the app</span>
-          </div>
+          {/* T-WEB-5: facts -> AI wording -> QNX referee -> shown or rejected */}
+          <XrayRefereeBand
+            facts={facts}
+            insights={insights}
+            lastRejection={lastRejection}
+            rejectedTotal={rejectedTotal}
+            compact={false}
+          />
         </section>
 
         {/* RIGHT RAIL */}
@@ -1207,6 +1232,16 @@ export function XrayView({
             >
               <RestartIcon size={15} className="is-red" />
               <span>Kill guardian</span>
+            </button>
+            <button
+              type="button"
+              class="ll-fault-btn"
+              data-testid="xray-bad-ai-btn"
+              disabled={busyAction !== null}
+              onClick={() => void onBadAiAnswer()}
+            >
+              <LayersIcon size={15} className="is-red" />
+              <span>Try a bad AI answer</span>
             </button>
           </div>
           <span class="ll-fault-sep" aria-hidden="true" />
