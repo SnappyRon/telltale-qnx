@@ -52,10 +52,18 @@ int main(int argc, char **argv)
     int n = atoi(argv[2]);
     for (int i = 1; i <= n; ++i) {
         pid_t old = guardian_pid();
-        if (old <= 0 || !control_answers()) {
-            fprintf(stderr, "guardian not ready before trial %d\n", i);
-            return 1;
+        int64_t w0 = tt_ms(CLOCK_MONOTONIC);
+        while (old <= 0 || !control_answers()) { /* record, do not abort */
+            if (tt_ms(CLOCK_MONOTONIC) - w0 > 20000) {
+                printf("trial %2d: guardian not ready for 20 s before the kill\n", i);
+                return 1;
+            }
+            (void)tt_sleep_ms(5);
+            old = guardian_pid();
         }
+        int64_t waited = tt_ms(CLOCK_MONOTONIC) - w0;
+        if (waited > 5)
+            printf("trial %2d: (guardian became ready %lld ms after the 6 s gap)\n", i, (long long)waited);
         int64_t t0 = tt_ms(CLOCK_MONOTONIC);
         if (kill(old, SIGKILL) == -1) {
             perror("kill locd");
