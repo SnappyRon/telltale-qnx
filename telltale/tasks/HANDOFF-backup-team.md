@@ -74,3 +74,14 @@ until mkdir "$L" 2>/dev/null; do echo "waiting for $(cat "$L/owner" 2>/dev/null)
 echo "<agent-name>" > "$L/owner"; trap 'rm -rf "$L"' EXIT
 # deploy / test ...
 ```
+
+## Target selection guard (mandatory, Dec 5, after an incident)
+- An agent sourced `tools/qemu/target-c.env` from a scratch checkout that **didn't contain that file**. The `source` failed silently, the scripts fell back to the default **target A**, and it deployed there by mistake.
+- **Rule:**
+  - always source env files by their **absolute main-repo path** (`/Users/ronalbert/Personal Projects/QNX-hackathon/tools/qemu/target-<x>.env`);
+  - run with `set -e`;
+  - **assert the port before any deploy or test:**
+    ```sh
+    source "/Users/ronalbert/Personal Projects/QNX-hackathon/tools/qemu/target-c.env" || exit 1
+    [ "$QNX_SSH_PORT" = 2224 ] || { echo "wrong target ($QNX_SSH_PORT)"; exit 1; }
+    ```
