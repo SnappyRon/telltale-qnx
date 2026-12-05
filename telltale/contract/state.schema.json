@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/state.schema.json",
+  "title": "GET /api/state response",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["mode", "sos_released", "uptime_s", "position", "flows", "guardian", "obd", "ble"],
+  "properties": {
+    "source": {
+      "type": "string",
+      "enum": ["mock", "qnx"],
+      "description": "Optional telemetry source per D4. Missing means unknown."
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["sharing", "discreet", "unfollow"]
+    },
+    "sos_released": { "type": "boolean" },
+    "uptime_s": { "type": "integer", "minimum": 0 },
+    "position": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["lat", "lon", "kmh", "trip"],
+      "properties": {
+        "lat": { "type": "number" },
+        "lon": { "type": "number" },
+        "kmh": { "type": "number" },
+        "trip": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "flows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["client", "precision", "served", "refused", "leaves_car"],
+        "properties": {
+          "client": { "type": "string", "enum": ["navigation", "cloud", "insurer", "sos"] },
+          "precision": { "type": "string", "enum": ["exact", "city", "speed", "none"] },
+          "served": { "type": "integer", "minimum": 0 },
+          "refused": { "type": "integer", "minimum": 0 },
+          "leaves_car": { "type": "boolean" }
+        }
+      },
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "guardian": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["pid", "restarts", "last_restart_ms"],
+      "properties": {
+        "pid": { "type": "integer", "minimum": 0 },
+        "restarts": { "type": "integer", "minimum": 0 },
+        "last_restart_ms": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "obd": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["device", "uid", "requests", "last_pid", "status"],
+        "properties": {
+          "device": { "type": "string" },
+          "uid": { "type": "integer", "minimum": 0 },
+          "requests": { "type": "integer", "minimum": 0 },
+          "last_pid": { "type": "string" },
+          "status": { "type": "string", "enum": ["known", "flagged", "blocked"] }
+        }
+      }
+    },
+    "ble": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["tag", "trips_seen", "days", "known", "status"],
+        "properties": {
+          "tag": { "type": "string" },
+          "trips_seen": { "type": "integer", "minimum": 0 },
+          "days": { "type": "integer", "minimum": 0 },
+          "known": { "type": "boolean" },
+          "status": { "type": "string" }
+        }
+      }
+    },
+    "proof": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["since_seq", "since_ts_ms", "refused", "cloud_disclosures", "verified"],
+      "properties": {
+        "since_seq": { "type": "integer", "minimum": 0 },
+        "since_ts_ms": { "type": "integer", "minimum": 0 },
+        "refused": { "type": "integer", "minimum": 0 },
+        "cloud_disclosures": { "type": "integer", "minimum": 0 },
+        "verified": { "type": "boolean" }
+      },
+      "description": "Present only when mode === 'unfollow' per D5"
+    },
+    "pending": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["mode", "since_ts_ms", "seq"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["sharing", "discreet"] },
+        "since_ts_ms": { "type": "integer", "minimum": 0 },
+        "seq": { "type": "integer", "minimum": 0 }
+      },
+      "description": "Present only while a loosening request is held pending in locd per C1/D6"
+    }
+  }
+}

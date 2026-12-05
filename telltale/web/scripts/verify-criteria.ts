@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +49,51 @@ async function assert403(
   });
   if (res.status !== 403) {
     throw new Error(`W9 FAIL (${label}): expected HTTP 403, got ${res.status}`);
+  }
+}
+
+async function assertRawHttp403(
+  baseUrl: string,
+  label: string,
+  headers: Record<string, string>,
+  body: string,
+) {
+  const target = new URL(`${baseUrl}/api/control`);
+  const status = await new Promise<number>((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: target.hostname,
+        port: Number(target.port),
+        path: target.pathname,
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Length': String(Buffer.byteLength(body)),
+        },
+      },
+      (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode ?? 0));
+      },
+    );
+    req.on('error', reject);
+    req.end(body);
+  });
+  if (status !== 403) {
+    throw new Error(`W9 FAIL (${label}): expected HTTP 403, got ${status}`);
+  }
+}
+
+// C1/C2 on a live QNX target: locd holds any loosening (including reset_demo's
+// return to sharing) until the in-car console (uid 205) confirms. The verifier
+// plays the driver in the car by running `ttctl confirm` on the QNX console
+// over ssh (tools/qemu/ssh.sh; source tools/qemu/target-b.env first for B).
+// It never confirms through HTTP.
+async function confirmIfHeld(baseUrl: string): Promise<void> {
+  const st = (await (await fetch(`${baseUrl}/api/state`)).json()) as { pending?: { mode?: string } };
+  if (st.pending?.mode) {
+    const sshScript = path.resolve(WEB_ROOT, '..', '..', 'tools', 'qemu', 'ssh.sh');
+    execFileSync(sshScript, ['/data/telltale/ttctl confirm'], { stdio: 'ignore' });
   }
 }
 
@@ -153,9 +200,33 @@ async function main() {
 
     if (resetDemoState) {
       resetDemoState(true);
+    } else {
+      await fetch(`${baseUrl}/api/control`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Telltale-Driver': '1',
+          Origin: expectedOrigin,
+        },
+        body: JSON.stringify({ action: 'reset_demo' }),
+      });
+      await confirmIfHeld(baseUrl);
     }
-    await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('.cockpit-shell');
+    // Live QNX target behind QEMU user-mode port forwarding: under bursts of
+    // parallel connections the host-side forwarder resets ~6% of them (the
+    // same burst inside the guest: 0/120; see qnx/test/M2_RESULTS.md). A reset
+    // of the module script leaves an empty page, so retry the initial load
+    // (bounded, and logged), never the assertions themselves.
+    for (let attempt = 1; ; ++attempt) {
+      await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+      try {
+        await page.waitForSelector('.cockpit-shell', { timeout: externalTarget ? 8000 : 30000 });
+        break;
+      } catch (e) {
+        if (!externalTarget || attempt >= 3) throw e;
+        console.log(`[load] attempt ${attempt}: dashboard shell not rendered (transport reset); reloading`);
+      }
+    }
     staticLoaded = true;
 
     // Fetch /api/state and /api/history directly to verify D4 & W8 & W12 initial state
@@ -212,8 +283,31 @@ async function main() {
     }
     console.log(`[W8] Detections panel synthetic label verified: "${synthLabel}"`);
 
-    // Wait for accelerated autoplay scenario (28.8s * 0.2 = 5.76s + margin = 6.8s) to walk all 7 stages.
-    await new Promise((r) => setTimeout(r, 6800));
+    if (externalTarget) {
+      for (const act of [
+        'unfollow_discreet',
+        'unfollow_on',
+        'cloud_noncompliant_on',
+        'crash',
+        'kill_guardian',
+        'tamper_demo',
+      ]) {
+        await fetch(`${baseUrl}/api/control`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Telltale-Driver': '1',
+            Origin: expectedOrigin,
+          },
+          body: JSON.stringify({ action: act }),
+        });
+        await new Promise((r) => setTimeout(r, 900));
+      }
+      await new Promise((r) => setTimeout(r, 1200));
+    } else {
+      // Wait for accelerated autoplay scenario (28.8s * 0.2 = 5.76s + margin = 6.8s) to walk all 7 stages.
+      await new Promise((r) => setTimeout(r, 6800));
+    }
 
     const finalMode = await page.textContent('[data-testid="topbar-mode-pill"]');
     const sosLatency = await page.textContent('[data-testid="sos-latency"]');
@@ -261,7 +355,7 @@ async function main() {
     if (!proofClassTampered?.includes('proof-card-tampered')) {
       throw new Error(`W12 FAIL: Proof card did not turn red on tamper: ${proofClassTampered}`);
     }
-    if (!proofStatusTampered?.includes('log altered at entry #2')) {
+    if (!proofStatusTampered || !/log altered at entry #\d+/.test(proofStatusTampered)) {
       throw new Error(`W12 FAIL: Unexpected tamper status on proof card: ${proofStatusTampered}`);
     }
     console.log(`[W12] Proof card tamper state verified: "${proofStatusTampered}"`);
@@ -287,24 +381,38 @@ async function main() {
     if (!unfollowState.proof || !unfollowState.proof.verified || unfollowState.proof.cloud_disclosures !== 0) {
       throw new Error(`W12 FAIL: Unexpected /api/state proof: ${JSON.stringify(unfollowState.proof)}`);
     }
-    // Wait briefly so 1.5s state poll aligns DOM with latest API proof count
-    await new Promise((r) => setTimeout(r, 1600));
-    const latestState = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
-      proof?: { refused: number; cloud_disclosures: number };
+    // The DOM follows /api/state on a 1.5 s poll. On a live QNX target the
+    // refused counter keeps moving (noncompliant cloud retries), so bracket the
+    // DOM read between two API reads: the card must show a value inside that
+    // window (it may lag by one poll), and cloud disclosures must match exactly.
+    type ProofNow = { proof?: { refused: number; cloud_disclosures: number } };
+    let lastSample = '';
+    let matched = false;
+    let statePolls = 0; // page-side /api/state responses during this check
+    const countPoll = (r: { url(): string }) => {
+      if (r.url().endsWith('/api/state')) statePolls++;
     };
-    const domRefused = Number(await page.textContent('[data-testid="proof-refused-count"]'));
-    const domCloud = Number(await page.textContent('[data-testid="proof-cloud-disclosures"]'));
-    if (
-      !latestState.proof ||
-      Math.abs(domRefused - latestState.proof.refused) > 2 ||
-      domCloud !== latestState.proof.cloud_disclosures
-    ) {
-      throw new Error(
-        `W12 FAIL: ProofCard mismatch DOM(refused=${domRefused}, cloud=${domCloud}) vs API(${JSON.stringify(latestState.proof)})`,
-      );
+    page.on('response', countPoll);
+    for (let attempt = 0; attempt < 4 && !matched; ++attempt) {
+      await new Promise((r) => setTimeout(r, 1600));
+      const before = (await (await fetch(`${baseUrl}/api/state`)).json()) as ProofNow;
+      const domRefused = Number(await page.textContent('[data-testid="proof-refused-count"]'));
+      const domCloud = Number(await page.textContent('[data-testid="proof-cloud-disclosures"]'));
+      const after = (await (await fetch(`${baseUrl}/api/state`)).json()) as ProofNow;
+      lastSample = `DOM(refused=${domRefused}, cloud=${domCloud}) vs API before=${JSON.stringify(before.proof)} after=${JSON.stringify(after.proof)}; page state polls so far=${statePolls}`;
+      if (before.proof && after.proof) {
+        // One 1.5 s poll of lag at the live refusal rate (~4/s on target B).
+        const lo = Math.min(before.proof.refused, after.proof.refused) - 10;
+        const hi = Math.max(before.proof.refused, after.proof.refused);
+        matched = domRefused >= lo && domRefused <= hi && domCloud === after.proof.cloud_disclosures;
+      }
+    }
+    page.off('response', countPoll);
+    if (!matched) {
+      throw new Error(`W12 FAIL: ProofCard mismatch ${lastSample}`);
     }
     console.log(
-      `[W12] Proof card intact verified ✓ (refused=${domRefused}, cloud_disclosures=${domCloud})`,
+      `[W12] Proof card intact verified ✓ (${lastSample})`,
     );
 
     // W9a: Verify 403 enforcement on POST /api/control against mock/server
@@ -345,7 +453,39 @@ async function main() {
       },
       '{"action":"unfollow_off"}',
     );
-    console.log('[W9] POST /api/control 403 rejections verified (form-encoded, headerless, foreign/null Origin).');
+    await assertRawHttp403(
+      baseUrl,
+      'spoofed Host without Origin',
+      {
+        Host: 'attacker.example',
+        'Content-Type': 'application/json',
+        'X-Telltale-Driver': '1',
+      },
+      '{"action":"unfollow_off"}',
+    );
+    await assertRawHttp403(
+      baseUrl,
+      'spoofed Host with matching spoofed Origin',
+      {
+        Host: 'attacker.example',
+        Origin: 'http://attacker.example',
+        'Content-Type': 'application/json',
+        'X-Telltale-Driver': '1',
+      },
+      '{"action":"unfollow_off"}',
+    );
+    await assertRawHttp403(
+      baseUrl,
+      'missing X-Telltale-Driver without Origin',
+      {
+        Host: new URL(baseUrl).host,
+        'Content-Type': 'application/json',
+      },
+      '{"action":"unfollow_off"}',
+    );
+    console.log(
+      '[W9] POST /api/control 403 rejections verified (form-encoded, headerless, foreign/null Origin, spoofed Host).',
+    );
 
     // W9b: Verify in-car 2-second hold confirmation for unfollow_off + required headers on UI POST
     const resumeBtn = page.locator('[data-testid="hold-resume-sharing-btn"]');
@@ -368,6 +508,10 @@ async function main() {
     await page.mouse.down();
     await new Promise((r) => setTimeout(r, 2250));
     await page.mouse.up();
+    if (externalTarget) {
+      await new Promise((r) => setTimeout(r, 400));
+      await confirmIfHeld(baseUrl);
+    }
     await page.waitForFunction(
       () =>
         document

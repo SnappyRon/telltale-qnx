@@ -1,5 +1,8 @@
 #include "telltale.h"
+#include "ipc.h"
+#include "ledger.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -33,13 +36,29 @@ static struct child children[] = {
     {.program = "tt_client", .role = "nav", .uid = TT_NAV, .detected_ms = -1},
     {.program = "tt_client", .role = "cloud", .uid = TT_CLOUD, .detected_ms = -1},
     {.program = "tt_client", .role = "insurer", .uid = TT_INSURER, .detected_ms = -1},
-    {.program = "tt_client", .role = "sos", .uid = TT_SOS, .priority = TT_SOS_PRIO, .detected_ms = -1}
+    {.program = "tt_client", .role = "sos", .uid = TT_SOS, .priority = TT_SOS_PRIO, .detected_ms = -1},
+    {.program = "tt_httpd", .uid = TT_DRIVER, .detected_ms = -1},
+    {.program = "obd_gw", .priority = TT_OBD_PRIO, .detected_ms = -1}, /* T-CORE-2 Part C/D */
+    {.program = "obd_sim", .role = "scanner", .uid = TT_OBD_SCANNER, .detected_ms = -1}, /* T-CORE-2 Part C/D */
+    {.program = "obd_sim", .role = "dongle", .uid = TT_OBD_DONGLE, .detected_ms = -1}, /* T-CORE-2 Part C/D */
+    {.program = "ble_sim", .uid = TT_BLE, .detected_ms = -1} /* T-CORE-2 Part C/D */
 };
 #define CHILD_COUNT (sizeof children / sizeof children[0])
 
+static volatile sig_atomic_t stop_requested;
 static bool cloud_noncompliant;
+static bool planned_guardian_reset;
+static uint32_t guardian_restarts;
+static int64_t last_restart_ms = -1;
+static int64_t boot_ms;
 static int ready_fd = -1;
 static int events_fd = -1;
+
+static void on_signal(int signo)
+{
+    if (signo == SIGINT || signo == SIGTERM)
+        stop_requested = 1;
+}
 
 static int set_priority(int priority)
 {
@@ -75,8 +94,60 @@ static int create_key(void)
     return tt_store(TT_KEY_FILE, key, sizeof key, true);
 }
 
+static int open_events_log(void)
+{
+    int fd = open(TT_EVENT_FILE, O_WRONLY | O_APPEND | O_CLOEXEC | O_NOFOLLOW | O_CREAT, 0600);
+    if (fd == -1)
+        return -1;
+    if (fchown(fd, 0, TT_DRIVER) == -1 || fchmod(fd, 0640) == -1)
+        return tt_close(fd, -1);
+    return fd;
+}
+
+/* G1-04 (AUDIT-G1-M2): rotate IN PLACE. Renaming the log and creating a new
+ * one stranded producers that cannot reopen it (ble_sim, uid 280, vs the
+ * 0640 root:200 file): their events went to the old inode. Instead copy the
+ * contents to events.1.jsonl (temp + rename) and truncate the live file, so
+ * every producer's O_APPEND descriptor stays valid. tt_httpd notices the
+ * shrink and finishes unread lines from the copy. */
+static void maybe_rotate_events(void)
+{
+    if (events_fd < 0)
+        return;
+    struct stat st;
+    if (fstat(events_fd, &st) == -1 || st.st_size < TT_EVENT_MAX_BYTES)
+        return;
+    int src = open(TT_EVENT_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    int dst = open(TT_EVENT_PREV_FILE ".tmp", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    bool ok = src != -1 && dst != -1 && fchown(dst, 0, TT_DRIVER) == 0 && fchmod(dst, 0640) == 0;
+    char buf[8192];
+    while (ok) {
+        ssize_t n = read(src, buf, sizeof buf);
+        if (n == -1 && errno == EINTR)
+            continue;
+        if (n <= 0) {
+            ok = n == 0;
+            break;
+        }
+        ok = tt_write_all(dst, buf, (size_t)n) == 0;
+    }
+    if (src != -1)
+        (void)close(src);
+    if (dst != -1 && close(dst) == -1)
+        ok = false;
+    if (!ok || rename(TT_EVENT_PREV_FILE ".tmp", TT_EVENT_PREV_FILE) == -1) {
+        perror("rotate Telltale event log (copy)");
+        (void)tt_unlink(TT_EVENT_PREV_FILE ".tmp");
+        return;
+    }
+    if (ftruncate(events_fd, 0) == -1)
+        perror("rotate Telltale event log (truncate)");
+}
+
 static int init_storage(void)
 {
+    if (chmod(TT_HOME, 0755) == -1)
+        return -1;
     if (mkdir(TT_RUN_DIR, 0700) == -1 && errno != EEXIST)
         return -1;
     struct stat runtime;
@@ -86,14 +157,15 @@ static int init_storage(void)
         errno = EPERM;
         return -1;
     }
-    if (tt_unlink(TT_FIX_FILE) == -1 || tt_unlink(TT_CRASH_FILE) == -1)
+    if (tt_unlink(TT_FIX_FILE) == -1 || tt_unlink(TT_CRASH_FILE) == -1 ||
+        tt_unlink(TT_TAMPER_FILE) == -1)
         return -1;
 
     if (create_key() == -1)
         perror("initialize receipt key; normal remote disclosure disabled if key unavailable");
 
-    events_fd = open(TT_EVENT_FILE, O_WRONLY | O_APPEND | O_CLOEXEC | O_NOFOLLOW | O_CREAT, 0600);
-    if (events_fd == -1 || fchown(events_fd, 0, TT_DRIVER) == -1 || fchmod(events_fd, 0640) == -1)
+    events_fd = open_events_log();
+    if (events_fd == -1)
         return -1;
     return 0;
 }
@@ -116,9 +188,38 @@ static void exec_child(const struct child *child, int notify_fd)
             _exit(EXIT_FAILURE);
         }
     }
+    if (child->uid == TT_BLE) { /* T-CORE-2 Part C/D */
+        const unsigned grant = PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AOP_INHERIT_YES;
+        int status = procmgr_ability(0, grant | PROCMGR_AID_PATHSPACE, PROCMGR_AID_EOL);
+        if (status != EOK) {
+            fprintf(stderr, "tt_super: grant ble_sim abilities: %s\n", strerror(status));
+            _exit(EXIT_FAILURE);
+        }
+    }
+
+    /* A-m1: keep stderr open for ability/setuid error reporting, save a CLOEXEC
+     * backup for execv failure, and redirect child fd 1/2 to /dev/null after setuid. */
+    int null_fd = -1;
+    int err_log_fd = -1;
+    if (child->uid != 0) {
+        null_fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+        err_log_fd = fcntl(STDERR_FILENO, F_DUPFD_CLOEXEC, 3);
+        if (null_fd == -1 || err_log_fd == -1) {
+            perror("prepare child stdio isolation");
+            _exit(EXIT_FAILURE);
+        }
+    }
     if (tt_set_identity(child->uid) == -1) {
         perror("set child identity");
         _exit(EXIT_FAILURE);
+    }
+    if (null_fd != -1) {
+        if (dup2(null_fd, STDOUT_FILENO) == -1 || dup2(null_fd, STDERR_FILENO) == -1) {
+            dprintf(err_log_fd, "tt_super: redirect child stdio: %s\n", strerror(errno));
+            _exit(EXIT_FAILURE);
+        }
+        if (null_fd > STDERR_FILENO && close(null_fd) == -1)
+            _exit(EXIT_FAILURE);
     }
 
     char path[128], descriptor[32];
@@ -135,7 +236,10 @@ static void exec_child(const struct child *child, int notify_fd)
         path, (char *)(notify_fd >= 0 ? descriptor : child->role), (char *)option, NULL
     };
     execv(path, args);
-    perror(path);
+    if (err_log_fd != -1)
+        dprintf(err_log_fd, "tt_super: execv %s: %s\n", path, strerror(errno));
+    else
+        perror(path);
     _exit(EXIT_FAILURE);
 }
 
@@ -164,13 +268,25 @@ static pid_t spawn_child(struct child *child)
             return -1;
         }
     }
+    int ble_ev_fd = -1; /* T-CORE-2 Part C/D */
+    if (child->uid == TT_BLE && events_fd != -1) {
+        ble_ev_fd = dup(events_fd);
+        if (ble_ev_fd == -1)
+            return -1;
+    }
     pid_t pid = fork();
     if (pid == 0) {
         if (guardian && close(pipe_fds[0]) == -1) {
             perror("close child readiness reader");
             _exit(EXIT_FAILURE);
         }
-        exec_child(child, pipe_fds[1]);
+        exec_child(child, guardian ? pipe_fds[1] : ble_ev_fd);
+    }
+    if (ble_ev_fd != -1) { /* T-CORE-2 Part C/D */
+        int error = errno;
+        if (close(ble_ev_fd) == -1)
+            perror("close parent ble_sim event descriptor");
+        errno = error;
     }
     if (guardian) {
         int error = errno;
@@ -183,6 +299,8 @@ static pid_t spawn_child(struct child *child)
     }
     return pid;
 }
+
+static void publish_super_state(void);
 
 static void read_ready(void)
 {
@@ -202,9 +320,18 @@ static void read_ready(void)
     struct child *guardian = &children[0];
     if (n != sizeof ready || ready.mode < TT_UNFOLLOW || ready.mode >= TT_MODE_COUNT || ready.ms < 0)
         return;
+    if (planned_guardian_reset) {
+        planned_guardian_reset = false;
+        guardian->detected_ms = -1;
+        publish_super_state();
+        return;
+    }
     if (guardian->detected_ms >= 0 && guardian->pid > 0) {
         int64_t elapsed = ready.ms - guardian->detected_ms;
         int64_t downtime = elapsed > 0 ? elapsed : 0;
+        ++guardian_restarts;
+        last_restart_ms = downtime;
+        publish_super_state();
         tt_event(events_fd,
                  "{\"type\":\"guardian_restart\",\"pid\":%d,\"downtime_ms\":%" PRId64
                  ",\"mode_restored\":\"%s\"}", guardian->pid, downtime, tt_mode_name[ready.mode]);
@@ -280,6 +407,227 @@ static void stop_children(void)
             perror("kill Telltale child after shutdown deadline");
 }
 
+static void publish_super_state(void)
+{
+    char text[128], tmp[160];
+    int len = snprintf(text, sizeof text,
+                       "pid=%d restarts=%u last_restart_ms=%" PRId64 " boot_ms=%" PRId64 "\n",
+                       (int)children[0].pid, guardian_restarts, last_restart_ms, boot_ms);
+    if (len <= 0 || (size_t)len >= sizeof text)
+        return;
+    int tlen = snprintf(tmp, sizeof tmp, "%s.tmp", TT_SUPER_STATE_FILE);
+    if (tlen <= 0 || (size_t)tlen >= sizeof tmp)
+        return;
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd == -1)
+        return;
+    int rc = tt_write_all(fd, text, (size_t)len);
+    if (rc == 0)
+        rc = fchown(fd, 0, TT_DRIVER);
+    if (rc == 0)
+        rc = fchmod(fd, 0640);
+    rc = tt_close(fd, rc);
+    if (rc == 0 && rename(tmp, TT_SUPER_STATE_FILE) == 0)
+        return;
+    (void)tt_unlink(tmp);
+}
+
+static bool safe_detail(const char *s, size_t cap)
+{
+    size_t len = strnlen(s, cap);
+    if (len == 0 || len == cap)
+        return false;
+    for (size_t i = 0; i < len; ++i) {
+        unsigned char c = (unsigned char)s[i];
+        if (!isalnum(c) && c != '-' && c != '_' && c != ':')
+            return false;
+    }
+    return true;
+}
+
+static int run_ledger_verify(struct tt_sup_rep *rep)
+{
+    uint8_t key[TT_KEY_BYTES];
+    if (tt_load_key(key) == -1)
+        return errno;
+    /* SOS-load study finding (race): read ledger.count BEFORE the verify
+     * snapshot. locd bumps it only after an append, so read afterwards a
+     * concurrent receipt made a healthy live ledger report "tampered". */
+    uint64_t min_entries = 0;
+    if (tt_load(TT_LEDGER_COUNT_FILE, &min_entries, sizeof min_entries) == -1)
+        min_entries = 0;
+    int fd = open(TT_LEDGER_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_CREAT, 0600);
+    if (fd == -1)
+        return errno;
+    struct tt_chain chain;
+    int status = tt_verify(fd, key, &chain);
+    if (close(fd) == -1 && status >= 0)
+        return errno;
+    if (status < 0)
+        return errno;
+    if (status == 0 && chain.entries < min_entries)
+        status = 1;
+    rep->verify_ok = status == 0 ? 1 : 0;
+    rep->entries = chain.entries;
+    rep->bad_entry = status == 0 ? -1 : (int64_t)chain.entries;
+    if (status == 0)
+        tt_event(events_fd, "{\"type\":\"ledger_verify\",\"ok\":true,\"entries\":%" PRIu64
+                 ",\"bad_entry\":null}", chain.entries);
+    else
+        tt_event(events_fd, "{\"type\":\"ledger_verify\",\"ok\":false,\"entries\":%" PRIu64
+                 ",\"bad_entry\":%" PRIu64 "}", chain.entries, chain.entries);
+    return EOK;
+}
+
+static void restart_cloud_child(int64_t now)
+{
+    for (size_t i = 0; i < CHILD_COUNT; ++i) {
+        if (children[i].uid == TT_CLOUD) {
+            children[i].failures = 0;
+            children[i].restart_ms = now;
+            if (children[i].pid > 0 && kill(children[i].pid, SIGTERM) == -1 && errno != ESRCH)
+                perror("restart cloud client");
+            break;
+        }
+    }
+}
+
+static void log_super_refusal(uid_t uid, uint16_t op)
+{
+    fprintf(stderr, "tt_super: refused privileged op=%u from uid=%u\n",
+            (unsigned)op, (unsigned)uid);
+    int64_t ts = tt_ms(CLOCK_REALTIME);
+    if (ts >= 0)
+        tt_event(events_fd,
+                 "{\"type\":\"refusal\",\"client\":\"uid-%u\",\"reason\":\"unknown-app\",\"ts_ms\":%" PRId64 "}",
+                 (unsigned)uid, ts);
+}
+
+static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
+                             const struct _msg_info *info, int64_t now)
+{
+    uid_t uid = (uid_t)-1;
+    int status = tt_client_uid_ext(info->scoid, &uid);
+    if (status != EOK) {
+        tt_reply(rcvid, status);
+        return;
+    }
+
+    bool framed = info->srcmsglen == sizeof *req && info->msglen == sizeof *req &&
+                  req->type == TT_MSG_SUPER;
+    uint16_t op = framed ? req->op : 0;
+
+    /* Privileged control actions are accepted strictly from kernel-verified uid 200. */
+    if (uid != TT_DRIVER) {
+        log_super_refusal(uid, op);
+        tt_reply(rcvid, EACCES);
+        return;
+    }
+    if (!framed) {
+        tt_reply(rcvid, EINVAL);
+        return;
+    }
+
+    struct tt_sup_rep rep = {
+        .status = EOK,
+        .guardian_pid = (int32_t)children[0].pid,
+        .guardian_restarts = guardian_restarts,
+        .last_restart_ms = last_restart_ms,
+        .uptime_s = (now - boot_ms) / 1000 < 1 ? 1 : (now - boot_ms) / 1000,
+        .bad_entry = -1
+    };
+
+    switch (op) {
+    case TT_SUP_STATUS:
+        break;
+    case TT_SUP_CRASH: {
+        int coid = name_open(TT_CRASH_NAME, 0);
+        if (coid == -1) {
+            status = errno;
+        } else {
+            uint16_t cmd = TT_MSG_CRASH;
+            status = tt_send(coid, &cmd, sizeof cmd, UINT64_C(6500000000)) == 0 ? EOK : errno;
+            tt_ipc_close(coid);
+        }
+        break;
+    }
+    case TT_SUP_KILL_GUARDIAN:
+        planned_guardian_reset = false;
+        children[0].failures = 0;
+        if (children[0].pid > 0 && kill(children[0].pid, SIGKILL) == -1 && errno != ESRCH)
+            status = errno;
+        break;
+    case TT_SUP_CLOUD_NONCOMPLIANT:
+        if (!cloud_noncompliant) {
+            cloud_noncompliant = true;
+            restart_cloud_child(now);
+        }
+        break;
+    case TT_SUP_HTTP_REFUSAL: {
+        const char *why = safe_detail(req->detail, sizeof req->detail) ? req->detail : "g0-04";
+        fprintf(stderr, "tt_super: tt_httpd rejected an HTTP request (%s)\n", why); /* G1-01: GETs too */
+        int64_t ts = tt_ms(CLOCK_REALTIME);
+        if (ts >= 0)
+            tt_event(events_fd,
+                     "{\"type\":\"refusal\",\"client\":\"http-control\",\"reason\":\"unknown-app\",\"ts_ms\":%" PRId64 "}",
+                     ts);
+        break;
+    }
+    case TT_SUP_VERIFY_LEDGER:
+        status = run_ledger_verify(&rep);
+        break;
+    case TT_SUP_TAMPER_DEMO: {
+        uint64_t entries = 0, bad = 0;
+        if (tt_tamper_copy(&entries, &bad) == -1) {
+            status = errno;
+        } else {
+            rep.verify_ok = 0;
+            rep.entries = entries;
+            rep.bad_entry = (int64_t)bad;
+            tt_event(events_fd,
+                     "{\"type\":\"ledger_verify\",\"ok\":false,\"entries\":%" PRIu64
+                     ",\"bad_entry\":%" PRIu64 "}", entries, bad);
+        }
+        break;
+    }
+    case TT_SUP_RESET_DEMO:
+        if (cloud_noncompliant) {
+            cloud_noncompliant = false;
+            restart_cloud_child(now);
+        }
+        /* C2 (Captain, Dec 5): a reset must never loosen privacy, so it neither
+         * unblocks a flagged OBD dongle (obd_gw keeps its block state) nor writes
+         * the mode. locd is the single writer of the mode and its runtime files:
+         * it signs a demo-reset receipt, clears its demo counters and the crash
+         * latch, and holds "back to sharing" for the in-car confirm (uid 205). */
+        {
+            int fd = open(TT_CONTROL, O_WRONLY | O_CLOEXEC);
+            if (fd == -1 || tt_close(fd, tt_write_all(fd, "reset demo\n", 11)) == -1) {
+                status = errno;
+                break;
+            }
+        }
+        guardian_restarts = 0;
+        last_restart_ms = -1;
+        publish_super_state();
+        status = run_ledger_verify(&rep);
+        rep.guardian_restarts = 0;
+        rep.last_restart_ms = -1;
+        break;
+    default:
+        status = EINVAL;
+        break;
+    }
+
+    if (status != EOK) {
+        tt_reply(rcvid, status);
+        return;
+    }
+    rep.status = EOK;
+    if (MsgReply(rcvid, EOK, &rep, sizeof rep) == -1 && errno != ESRCH)
+        perror("reply supervisor control");
+}
+
 int main(int argc, char **argv)
 {
     cloud_noncompliant = argc == 2 && strcmp(argv[1], "--cloud-noncompliant") == 0;
@@ -298,49 +646,94 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
-    sigset_t signals;
-    if (sigemptyset(&signals) == -1 || sigaddset(&signals, SIGCHLD) == -1 ||
-        sigaddset(&signals, SIGTERM) == -1 || sigaddset(&signals, SIGINT) == -1 ||
-        sigprocmask(SIG_BLOCK, &signals, NULL) == -1) {
+    struct sigaction sa = {.sa_handler = on_signal};
+    if (sigemptyset(&sa.sa_mask) == -1 ||
+        sigaction(SIGCHLD, &sa, NULL) == -1 ||
+        sigaction(SIGTERM, &sa, NULL) == -1 ||
+        sigaction(SIGINT, &sa, NULL) == -1) {
         perror("configure supervisor signals");
         return EXIT_FAILURE;
     }
 
+    name_attach_t *control = tt_fixed_channel(TT_SUPER_NAME);
+    if (control == NULL) {
+        perror("attach supervisor control channel");
+        return EXIT_FAILURE;
+    }
+
+    boot_ms = tt_ms(CLOCK_MONOTONIC);
+    if (boot_ms < 0) {
+        perror("clock_gettime at supervisor boot");
+        return EXIT_FAILURE;
+    }
+    publish_super_state();
+
     fprintf(stderr, "tt_super: ready pid=%d priority=%d FIFO\n", getpid(), TT_SUP_PRIO);
     int result = EXIT_SUCCESS;
-    for (;;) {
+    while (!stop_requested) {
         int64_t now = tt_ms(CLOCK_MONOTONIC);
         if (now < 0) {
             perror("clock_gettime in supervisor");
             result = EXIT_FAILURE;
             break;
         }
+        maybe_rotate_events();
         read_ready();
         reap_children(now);
+        bool pending = ready_fd != -1;
         for (size_t i = 0; i < CHILD_COUNT; ++i) {
             struct child *child = &children[i];
-            if (child->pid > 0 || child->restart_ms > now)
+            if (child->pid > 0)
                 continue;
+            if (child->restart_ms > now) {
+                pending = true;
+                continue;
+            }
             child->pid = spawn_child(child);
             if (child->pid == -1) {
                 perror(child->program);
                 defer(child, now);
+                pending = true;
             } else {
                 child->started_ms = now;
+                if (i == 0) {
+                    pending = true;
+                    publish_super_state();
+                }
             }
         }
-
-        /* SIGCHLD wakes immediately. A short deadline also services the readiness
-         * pipe and pending backoffs. Ready messages carry their own timestamps. */
-        const struct timespec interval = {.tv_nsec = 20000000};
-        int signo = sigtimedwait(&signals, NULL, &interval);
-        if (signo == SIGINT || signo == SIGTERM)
+        if (stop_requested)
             break;
-        if (signo == -1 && errno != EAGAIN && errno != EINTR) {
-            perror("sigtimedwait");
+
+        uint64_t wait_ns = pending ? UINT64_C(20000000) : UINT64_C(200000000);
+        if (TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_RECEIVE, NULL, &wait_ns, NULL) == -1) {
+            if (errno == EINTR)
+                continue;
+            perror("TimerTimeout in supervisor");
             result = EXIT_FAILURE;
             break;
         }
+        union {
+            struct _pulse pulse;
+            struct tt_sup_req req;
+        } input;
+        struct _msg_info info;
+        rcvid_t rcvid = MsgReceive(control->chid, &input, sizeof input, &info);
+        if (rcvid == -1) {
+            if (errno == EINTR || errno == ETIMEDOUT)
+                continue;
+            perror("MsgReceive in supervisor");
+            result = EXIT_FAILURE;
+            break;
+        }
+        if (rcvid == 0) {
+            tt_disconnect(&input.pulse);
+            continue;
+        }
+        now = tt_ms(CLOCK_MONOTONIC);
+        if (now < 0)
+            now = boot_ms;
+        handle_super_msg(rcvid, &input.req, &info, now);
     }
     stop_children();
     return result;

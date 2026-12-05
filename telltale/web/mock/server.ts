@@ -616,6 +616,17 @@ export function createMockServer(options?: {
     return snapshot;
   }
 
+  function getAllowedControlOrigins(): { hosts: Set<string>; origins: Set<string> } {
+    const addr = server.address();
+    const boundPort = typeof addr === 'object' && addr ? addr.port : PORT;
+    const hosts = new Set([`localhost:${boundPort}`, `127.0.0.1:${boundPort}`]);
+    const origins = new Set([
+      `http://localhost:${boundPort}`,
+      `http://127.0.0.1:${boundPort}`,
+    ]);
+    return { hosts, origins };
+  }
+
   function validateControlRequest(req: http.IncomingMessage): string | null {
     const rawHost = req.headers.host;
     const hostHeader = (Array.isArray(rawHost) ? rawHost[0] : rawHost ?? '').trim();
@@ -623,16 +634,26 @@ export function createMockServer(options?: {
       return 'Missing Host header';
     }
 
+    const { hosts: allowedHosts, origins: allowedOrigins } = getAllowedControlOrigins();
+    const normalizedHost = hostHeader.toLowerCase();
+    if (!allowedHosts.has(normalizedHost)) {
+      return `Untrusted Host header (${hostHeader})`;
+    }
+
     const rawOrigin = req.headers.origin;
     if (rawOrigin !== undefined) {
       const originStr = (Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin).trim();
       try {
         const originUrl = new URL(originStr);
-        if (originUrl.protocol !== 'http:' && originUrl.protocol !== 'https:') {
+        if (originUrl.protocol !== 'http:') {
           return `Disallowed Origin scheme: ${originUrl.protocol}`;
         }
-        if (originUrl.host.toLowerCase() !== hostHeader.toLowerCase()) {
-          return `Foreign Origin rejected (${originUrl.host} !== ${hostHeader})`;
+        const normalizedOrigin = originUrl.origin.toLowerCase();
+        if (!allowedOrigins.has(normalizedOrigin)) {
+          return `Foreign Origin rejected (${originUrl.origin})`;
+        }
+        if (originUrl.host.toLowerCase() !== normalizedHost) {
+          return `Origin/Host mismatch (${originUrl.host} !== ${hostHeader})`;
         }
       } catch {
         return `Invalid Origin header: ${originStr}`;

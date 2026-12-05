@@ -34,6 +34,11 @@ static int send_crash(void)
 
 int main(void)
 {
+    /* Pin to CPU 0 (matching locd's crash thread) for SMP ClockCycles() deltas. */
+    if (ThreadCtl(_NTO_TCTL_RUNMASK, (void *)(uintptr_t)0x01) == -1) {
+        perror("pin crashd to CPU 0");
+        return EXIT_FAILURE;
+    }
     name_attach_t *channel = tt_fixed_channel(TT_CRASH_NAME);
     if (channel == NULL) {
         perror("attach crash sensor");

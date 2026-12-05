@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/mode_request.schema.json",
+  "title": "SSE mode_request event (D6)",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["mode", "status", "seq", "ts_ms"],
+  "properties": {
+    "mode": { "type": "string", "enum": ["sharing", "discreet", "unfollow"] },
+    "status": { "type": "string", "enum": ["held", "committed", "expired", "cancelled"] },
+    "seq": { "type": "integer", "minimum": 0 },
+    "ts_ms": { "type": "integer", "minimum": 0 }
+  }
+}
