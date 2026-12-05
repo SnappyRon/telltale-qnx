@@ -466,3 +466,33 @@ Results: `test/C5_RESULTS.md`. Tools: `test/run_c5.sh`, `src/c5_probe.c` (`tt_c5
 
 - The exact `MsgRegisterEvent`/`procmgr_event_notify` sequence follows the official example, which a research subagent read (`SIGEV_MAKE_UPDATEABLE`, `SYSMGR_COID`); target B confirms it works ("death pulses on").
 - `TT_SUP_CRASH` still blocks the **web** thread for up to about 6.5 s, so other web actions queue behind it. That is acceptable (web work, below `locd`), and `tt_httpd`'s worker already keeps its event loop free (C8).
+
+### G3a round 2: allow-list referee (ADR-0021; Captain's G3a decisions)
+
+The referee now works on an **allow-list**, not a deny-list.
+
+**AI text rules:**
+- ASCII only;
+- words from the compiled vocabulary in `src/vocab.h` (569 lowercase words, sorted; it deliberately excludes number words, multipliers, absolutes, accusations, "rule(s)" and "times");
+- capitals only at the start of a sentence, plus the acronyms AI, GPS, ID, OBD, QNX and SOS;
+- single letters rejected except "a";
+- **unknown words fail closed**.
+
+**Numbers:**
+- only typed placeholders, which render their own unit, and receipt citations;
+- a unit word after any rendered number, citation or hour is rejected, even across `,` `;` `:`.
+
+**`tt_httpd`:**
+- refuses non-ASCII (400);
+- never truncates a verdict (a 4 KiB buffer; 500 if it is ever full).
+
+**F1:**
+- `synthetic` = any synthetic receipt; `mixed` when live ones are counted too;
+- scoped to the current demo session: synthetic rows after the last seed, live rows after the last demo reset;
+- new placeholders `{F1.count_live}` and `{F1.count_synthetic}`.
+
+**Public wording (ADR-0021):** "QNX supplies every number; the AI's wording passes a fixed vocabulary check". Never "QNX verifies the AI's claims".
+
+**For T-AI-2:** give the model the vocabulary and the placeholder table, and expect 422s. A 422 lists every rejected word.
+
+Results: `test/AI_R2_RESULTS.md`.

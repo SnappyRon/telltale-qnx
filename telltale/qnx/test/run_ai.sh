@@ -133,7 +133,10 @@ done
 echo "after demo-reset + re-seeding the same week: F1 count=$(jnum "$work/f1b" count) nights=$(jnum "$work/f1b" nights) (was $count / $nights)"
 [ "$(jnum "$work/f1b" count)" = "$count" ] && [ "$(jnum "$work/f1b" nights)" = "$nights" ] ||
     fail "F1 inflated on re-seeding"
+# R2-06: after a demo-reset + seed, F1 covers only the new session's rows.
+from=$(jnum "$work/f1b" seq_from)
 to=$(jnum "$work/f1b" seq_to)
+echo "F1 now covers this session's receipts #$from..#$to"
 echo "PASS A2"
 
 echo "===== A3. Referee: correct insight accepted, wrong ones rejected ====="
@@ -153,10 +156,10 @@ grep "\"type\":\"insight\",\"id\":\"$iid\"" "$E" | tail -n 1 | cut -c1-160
 ev0=$(wc -l <"$E")
 expect_reject "wrong number" "The cloud read your location 47 times." "number '47' is not from a fact"
 echo "--- G3a-01: numbers written as words ---"
-expect_reject "number words: forty-seven" "The cloud saw {F1.count}; that is forty-seven times every night." "number word 'forty'"
-expect_reject "number words: a dozen" "A dozen trackers saw you on {F1.nights}." "number word 'dozen'"
-expect_reject "number words: twice" "It polled twice per hour under {F1.count}." "number word 'twice'"
-expect_reject "number words: half" "Under {F1.count}, half of them overnight." "number word 'half'"
+expect_reject "number words: forty-seven" "The cloud saw {F1.count}; that is forty-seven times each night." "word 'forty' is not in the allowed vocabulary"
+expect_reject "number words: a dozen" "A dozen trackers saw you on {F1.nights}." "word 'dozen' is not in the allowed vocabulary"
+expect_reject "number words: twice" "It polled twice per hour under {F1.count}." "word 'twice' is not in the allowed vocabulary"
+expect_reject "number words: half" "Under {F1.count}, half of them overnight." "word 'half' is not in the allowed vocabulary"
 echo "--- G3a-02: verified values in the wrong slot ---"
 expect_reject "wrong slot: seq as count" "The cloud read your location {F1.seq_from} times on {F3.uid} nights." "unit 'times' after a rendered value"
 expect_reject "wrong slot: uid as nights" "It happened on {F3.uid} nights under {F1.count}." "unit 'nights' after a rendered value"
@@ -164,19 +167,19 @@ expect_reject "wrong slot: count + unit" "The cloud read it {F1.count} times." "
 expect_reject "wrong slot: count as receipt" "See receipt [#{F1.count}] for {F1.nights}." "F1.count is not a receipt field"
 expect_reject "wrong slot: literal 1977/271" "The cloud read your location 1977 times on 271 nights." "number '1977' is not from a fact"
 echo "--- G3a-06: interpretations and label spoofing ---"
-expect_reject "accusation" "{F1.count} prove your partner is stalking you." "interpretation not allowed"
+expect_reject "accusation" "{F1.count} prove your partner is stalking you." "word 'prove' is not in the allowed vocabulary"
 expect_reject "rules prefix in ai text" "Rule-based summary: the cloud saw {F1.count}." "only QNX writes 'Rule-based' text"
 expect_reject "unknown fact id" "It happened {F9.count}." "unknown fact id F9.count"
 expect_reject "receipt outside the fact" "Receipt [#3] is part of {F1.count}." "receipt #3 is not in a fact"
 past=$(( $("$CTL" verify "$D/ledger.log" | sed -n 's/.*"entries":\([0-9]*\).*/\1/p') + 1000 ))
 expect_reject "receipt beyond the chain" "Receipt [#$past] is part of {F1.count}." "is not in a fact's range of the verified chain"
 expect_reject "coordinates (privacy)" "Your car was at -33.8688,151.2093 on {F1.nights}." "is not from a fact"
-expect_reject "no fact cited" "Someone may be tracking you." "cites no fact"
+expect_reject "no fact cited" "Someone may see this." "cites no fact"
 sleep 1.2
 rej=$(awk -v s="$ev0" 'NR > s' "$E" | grep -c '"client":"ai","reason":"insight-rejected"' || :)
-echo "G3a-12: 18 rejections above produced $rej coalesced refusal event(s) (at most 1/s, with a count):"
+echo "G3a-12: the rejections above produced $rej coalesced refusal event(s) (at most 1/s, with a count):"
 awk -v s="$ev0" 'NR > s' "$E" | grep '"reason":"insight-rejected"' | tail -n 2
-[ "$rej" -ge 1 ] && [ "$rej" -lt 18 ] || fail "rejection events not coalesced"
+[ "$rej" -ge 1 ] && [ "$rej" -lt 10 ] || fail "rejection events not coalesced"
 # D-AI-03: a writer may only submit source=ai; rules text comes from QNX.
 as 200 sh -c 'exec 3<>/dev/detect-verify; printf "source=rules\nFake rule: {F1.count}." >&3; cat <&3' >"$work/rules-forge"
 cat "$work/rules-forge"
@@ -228,4 +231,124 @@ rules=$(grep -o '"source":"rules"' "$work/ins2" | wc -l | tr -d ' ')
 echo "16 long, quote-heavy insights accepted=$ok; GET /api/insights HTTP $code: ai=$ai rules=$rules ($(wc -c <"$work/ins2" | tr -d ' ') bytes)"
 [ "$ok" -eq 16 ] && [ "$code" = 200 ] && [ "$ai" -ge 16 ] && [ "$rules" -ge 1 ] || fail "insights list blanked or truncated"
 echo "PASS A6"
+echo "===== A7. R2 allow-list, ASCII gates and verdict size (adversarial) ====="
+# raw UTF-8 / escapes to tt_httpd: refused as 400 before the referee (R2-01)
+raw_post() { # LABEL BYTES(printf format)
+    printf "{\"text\":\"Under {F1.count} $2 reads.\"}" >"$work/req"
+    code=$("$CURL" -sS -o "$work/resp" -w '%{http_code}' -X POST "$URL/api/insights" \
+        -H 'Origin: http://127.0.0.1:9090' -H 'Content-Type: application/json' \
+        -H 'X-Telltale-Driver: 1' --data-binary "@$work/req")
+    printf '%-28s HTTP %s %s\n' "$1" "$code" "$(cat "$work/resp")"
+    [ "$code" = 400 ] || fail "$1 must be refused (400)"
+}
+raw_post "R2-01 arabic-indic digits" '\331\244\331\247'
+raw_post "R2-01 fullwidth digits" '\357\274\224\357\274\227'
+raw_post "R2-01 superscript two" '\302\262'
+raw_post "R2-01 en dash" 'Rule\342\200\223based'
+raw_post "R2-01 \\u escape (U+0664)" '\\u0664'
+# the same bytes straight at the referee (defence in depth): 422 non-ASCII
+as 200 sh -c 'exec 3<>/dev/detect-verify; printf "source=ai\nUnder {F1.count} \331\244\331\247 reads." >&3; cat <&3' >"$work/r2ref"
+cat "$work/r2ref"
+grep -q 'non-ASCII or control byte 0xd9 is not allowed' "$work/r2ref" || fail "referee accepted non-ASCII"
+echo "--- R2-04: classes the deny-list missed, now closed by the allow-list ---"
+expect_reject "Roman numerals XLVII" "Under {F1.count}, XLVII were overnight." "uppercase token 'XLVII'"
+expect_reject "misspelling Fourty" "Fourty polls under {F1.count}." "word 'fourty' is not in the allowed vocabulary"
+expect_reject "concatenated Fortyseven" "Fortyseven polls under {F1.count}." "word 'fortyseven' is not in the allowed vocabulary"
+expect_reject "spaced letters f o r t y" "Under {F1.count}, f o r t y overnight." "single letter 'f'"
+expect_reject "hyphen letters o-n-e" "Under {F1.count}, o-n-e overnight." "single letter 'o'"
+expect_reject "homoglyph staIking" "{F1.count} show staIking." "mixed-case token 'staIking'"
+expect_reject "split s-talking" "{F1.count} show s-talking." "single letter 's'"
+expect_reject "tens of" "Tens of polls under {F1.count}." "word 'tens' is not in the allowed vocabulary"
+expect_reject "ordinal thirteenth" "The thirteenth poll is under {F1.count}." "word 'thirteenth' is not in the allowed vocabulary"
+expect_reject "multiplier doubled" "Polls doubled under {F1.count}." "word 'doubled' is not in the allowed vocabulary"
+expect_reject "a pair" "A pair of apps saw {F1.count}." "word 'pair' is not in the allowed vocabulary"
+expect_reject "accusation spying" "Your partner is spying on you under {F1.count}." "word 'partner' is not in the allowed vocabulary"
+expect_reject "absolute definitely" "This definitely shows {F1.count}." "word 'definitely' is not in the allowed vocabulary"
+expect_reject "absolute Every tracker" "Every tracker saw {F1.count}." "word 'every' is not in the allowed vocabulary"
+expect_reject "Rule  based (two spaces)" "Rule  based: {F1.count}." "only QNX writes 'Rule-based' text"
+expect_reject "Rulebased" "Rulebased: {F1.count}." "only QNX writes 'Rule-based' text"
+expect_reject "Rules-based" "Rules-based: {F1.count}." "only QNX writes 'Rule-based' text"
+expect_reject "unknown word" "The zorblax saw {F1.count}." "word 'zorblax' is not in the allowed vocabulary"
+expect_reject "capital mid-sentence" "The Cloud saw {F1.count}." "capitalised word 'Cloud' is not allowed here"
+echo "--- R2b: CPT-1/2/3 vocabulary trim (frequency, implicit quantities, location nouns) ---"
+expect_reject "CPT-1 frequency: daily" "The cloud polls daily under {F1.count}." "word 'daily' is not in the allowed vocabulary"
+expect_reject "CPT-1 frequency: nightly" "The cloud polls nightly under {F1.count}." "word 'nightly' is not in the allowed vocabulary"
+expect_reject "CPT-1 frequency: hourly" "The cloud polls hourly under {F1.count}." "word 'hourly' is not in the allowed vocabulary"
+expect_reject "CPT-1 frequency: weekly" "The cloud polls weekly under {F1.count}." "word 'weekly' is not in the allowed vocabulary"
+expect_reject "CPT-1 frequency: often" "The cloud polls often under {F1.count}." "word 'often' is not in the allowed vocabulary"
+expect_reject "CPT-1 frequency: usually" "The cloud usually polls under {F1.count}." "word 'usually' is not in the allowed vocabulary"
+expect_reject "CPT-1 frequency: regularly" "The cloud regularly polls under {F1.count}." "word 'regularly' is not in the allowed vocabulary"
+expect_reject "CPT-1 frequency: repeatedly" "The cloud repeatedly polls under {F1.count}." "word 'repeatedly' is not in the allowed vocabulary"
+expect_reject "CPT-1 frequency: sometimes" "The cloud sometimes polls under {F1.count}." "word 'sometimes' is not in the allowed vocabulary"
+expect_reject "CPT-2 implicit: both" "Both trackers saw {F1.count}." "word 'both' is not in the allowed vocabulary"
+expect_reject "CPT-2 implicit: none" "None of them saw {F1.count}." "word 'none' is not in the allowed vocabulary"
+expect_reject "CPT-2 implicit: nothing" "Nothing saw {F1.count}." "word 'nothing' is not in the allowed vocabulary"
+expect_reject "CPT-2 implicit: nobody" "Nobody saw {F1.count}." "word 'nobody' is not in the allowed vocabulary"
+expect_reject "CPT-2 implicit: most" "Most trackers saw {F1.count}." "word 'most' is not in the allowed vocabulary"
+expect_reject "CPT-2 implicit: mostly" "The polls were mostly overnight under {F1.count}." "word 'mostly' is not in the allowed vocabulary"
+expect_reject "CPT-3 location: home" "Your home was seen under {F1.count}." "word 'home' is not in the allowed vocabulary"
+expect_reject "CPT-3 location: address" "Your address was seen under {F1.count}." "word 'address' is not in the allowed vocabulary"
+echo "--- R2-05: a unit after a citation or an hour, or across punctuation ---"
+expect_reject "citation then unit" "See [#{F1.seq_to}] times under {F1.count}." "unit 'times' after a rendered value"
+expect_reject "hour then unit" "Until {F1.window_end_h} times under {F1.count}." "unit 'times' after a rendered value"
+expect_reject "unit across a comma" "Under {F1.count}, times over." "unit 'times' after a rendered value"
+echo "--- R2-02: a long accepted verdict is never truncated ---"
+q=""
+k=0
+while [ "$k" -lt 480 ]; do q="$q\\\""; k=$((k + 1)); done
+code=$(post_insight "Under {F1.count}: $q")
+bytes=$(wc -c <"$work/resp" | tr -d ' ')
+echo "quote-heavy accepted insight: HTTP $code, $bytes bytes, ends with: $(tail -c 60 "$work/resp")"
+[ "$code" = 200 ] && [ "$bytes" -gt 1100 ] || fail "R2-02 expected a >1100-byte 200 verdict"
+tail -c 3 "$work/resp" | grep -q '}}' && grep -q '"evidence":"signed-receipts"' "$work/resp" &&
+    grep -q '"synthetic":true' "$work/resp" || fail "R2-02 verdict truncated or missing labels"
+echo "PASS A7"
+
+echo "===== A8. R2-03 a live overnight receipt keeps the synthetic label (mixed) ====="
+P=$D/tt_ai_probe
+"$P" local
+cur=$("$P" local | sed -n 's/.*local_ms_of_day=\([0-9]*\).*/\1/p')
+delta=$((1800000 - cur))          # to 00:30 car-local today (earlier the same day)
+as 200 "$CTL" mode sharing
+if grep -q '^pending ' /dev/location-ctl; then "$CTL" confirm >/dev/null; fi
+"$P" shift "$delta"
+"$P" local
+sleep 4                           # the supervised cloud client reads -> a LIVE receipt at 00:30
+"$P" shift $((0 - delta))
+as 200 "$CTL" mode unfollow
+"$P" local
+"$CURL" -fsS "$URL/api/facts" | tr '}' '\n' | grep '"id":"F1"' >"$work/f1m"
+cat "$work/f1m"; echo
+[ "$(jnum "$work/f1m" count_live)" -ge 1 ] || fail "no live overnight receipt was counted"
+grep -q '"synthetic":true' "$work/f1m" && grep -q '"mixed":true' "$work/f1m" ||
+    fail "R2-03: a live overnight receipt stripped the synthetic label"
+"$CURL" -fsS "$URL/api/insights" >"$work/ins3"
+grep -o '{"id":"R1"[^}]*}' "$work/ins3"
+grep -q '"id":"R1".*(synthetic demo week, plus [0-9]* live signed receipt' "$work/ins3" ||
+    fail "R1 must say synthetic demo week plus the live count"
+echo "PASS A8"
+
+echo "===== A9. R2-06 F1 is scoped to the current demo session (re-seed on another day) ====="
+"$P" shift 86400000               # tomorrow
+as 200 "$CTL" reset
+as 200 "$CTL" cancel >/dev/null 2>&1 || :
+n=0
+until "$CTL" seed-week 7 2>"$work/seed4.err"; do
+    n=$((n + 1)); [ "$n" -lt 30 ] || { cat "$work/seed4.err"; "$P" shift -86400000; fail "next-day seed failed"; }
+    sleep 1
+done
+"$CURL" -fsS "$URL/api/facts" | tr '}' '\n' | grep '"id":"F1"' >"$work/f1d"
+"$P" shift -86400000              # back to today
+cat "$work/f1d"; echo
+echo "after a next-day demo-reset + seed: F1 nights=$(jnum "$work/f1d" nights) count=$(jnum "$work/f1d" count) live=$(jnum "$work/f1d" count_live)"
+[ "$(jnum "$work/f1d" nights)" = 7 ] && [ "$(jnum "$work/f1d" count)" -le 84 ] &&
+    [ "$(jnum "$work/f1d" count_live)" = 0 ] || fail "R2-06: F1 not scoped to the current session (8 nights / 96 would be the bug)"
+# Leave the target in a normal state: a new session seeded on today's clock.
+as 200 "$CTL" reset
+as 200 "$CTL" cancel >/dev/null 2>&1 || :
+until "$CTL" seed-week 7 2>/dev/null; do sleep 1; done
+"$CURL" -fsS "$URL/api/facts" | tr '}' '\n' | grep '"id":"F1"' >"$work/f1t"
+echo "restored a today-dated session: F1 nights=$(jnum "$work/f1t" nights) count=$(jnum "$work/f1t" count)"
+"$CTL" verify "$D/ledger.log" | grep -q '"ok":true' || fail "ledger verify after clock tests"
+echo "PASS A9"
 echo "T-AI-1 acceptance suite complete."
