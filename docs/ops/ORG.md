@@ -208,3 +208,6 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
     - `tt-ai-explainer-kilo` (w9:p1, Kilo Nemotron, worktree `ai`, branch `tt/ai`): T-AI-2, the explainer service (mock LLM until the key arrives);
     - T-WEB-5 (insights UI) queued for the web builder;
     - the specialist is on G1-02 C5-lite.
+- **Dec 5, ~21:35 AEDT.** **T-WEB-4 (Lampline dashboard) MERGED to main** (`6315d5d`). Captain verified on main: single-file build (30 KB gz) and verify W1–W22 PASS.
+  - Account 1 is at 13% weekly (until ~Dec 11), so it is **reserved for final polish/video fixes**. T-WEB-5 will be reassigned (the designer subagent or Kilo) after T-AI-1 lands in main.
+  - **Gate G3a** (the Principal Auditor on the T-AI-1 core, `tt/httpd` @ `1fd302c`) launched; the Deputy follows; then the T-AI-1 merge to main.
