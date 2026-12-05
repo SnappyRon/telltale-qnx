@@ -188,3 +188,9 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - **Claim:** below priority 35, the SOS client has coordinates ≤ 62 ms (emulated; median 5.8 ms saturated); the FIFO-40 release stays ≤ 103 µs; above 35 it's delayed (~1 s), as QNX priorities dictate.
   - Open: the ~57 ms loaded-median question (time-boxed); the UI event path via devb lags under extreme load (C6/evtd stretch).
   - G1 review r1: CHANGES REQUESTED (N1 Origin, N2 SSE burst) → specialist.
+- **Dec 5, ~19:50 AEDT.**
+  - **T-WEB-4 phase 1** (new Lampline dashboard: Driver view, shell, toggle, M1–M3, W22) **passes against live QNX**: contract (with POSTs and SSE) all valid, verify W1–W22 all PASS (incl. N1 403 checks, the D6 pending flow, Δx = 0 on the X toggle), and **10/10 page loads** (the single-file build fixes the QEMU NAT drops).
+  - **G1 departmental review r2: APPROVE** (`d66cff8`).
+  - **Principal Auditor G1 gate launched** on `tt/httpd` @ `938706d`; the Deputy follows.
+  - Specialist: T-AI-1 (QNX referees the AI).
+  - Web: phase 2 (X-ray view).
