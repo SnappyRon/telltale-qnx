@@ -27,6 +27,7 @@ struct tt_proof {
     bool request_open;        /* a driver|mode-request has no signed outcome */
     uint64_t request_seq;
     char request_target[16];
+    bool seeded;              /* G3a-04: a seed-synthetic receipt after the last demo-reset */
 };
 
 /* A nonnegative result is 0 for intact or 1 for a bad entry at chain->entries. */

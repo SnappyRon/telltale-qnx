@@ -618,15 +618,17 @@ static void log_confirm_refusal(uid_t uid)
  * client - in particular not the cloud app, the adversary - can choose
  * receipt times or add history. Each simulated poll becomes a cloud receipt
  * signed at the REAL time, labelled with the time it represents:
- * "syn@<sim_ts_ms>:<lat>,<lon>". Rate-limited to one seeding per hour. */
+ * "syn@<sim_ts_ms>:<lat>,<lon>". Idempotent per demo session (G3a-04). */
 static int seed_synthetic_week(int nights)
 {
-    static int64_t last_seed_mono = -1;
-    int64_t mono = tt_ms(CLOCK_MONOTONIC), now = tt_ms(CLOCK_REALTIME);
-    if (mono < 0 || now < 0 || !ledger.writable)
+    int64_t now = tt_ms(CLOCK_REALTIME);
+    if (now < 0 || !ledger.writable)
         return EIO;
-    if (last_seed_mono >= 0 && mono - last_seed_mono < INT64_C(3600000))
-        return EBUSY;
+    /* G3a-04: idempotent. The ledger (not a static, which reset on every
+     * restart) says whether this demo session is already seeded: a
+     * guardian|seed-synthetic receipt after the last driver|demo-reset. */
+    if (proof.seeded)
+        return EEXIST;
     if (pthread_mutex_lock(&fix_lock) != EOK)
         return EIO;
     struct tt_fix cur = fix;
@@ -657,7 +659,7 @@ static int seed_synthetic_week(int nights)
         }
     }
     ledger_attr.nbytes = ledger.chain.size;
-    last_seed_mono = mono;
+    proof.seeded = true;
     fprintf(stderr, "locd: seeded %u synthetic cloud receipts (%d nights) on a console command\n",
             signed_n, nights);
     return EOK;
@@ -675,6 +677,7 @@ static int reset_demo(void)
     if (now < 0)
         return EIO;
     flush_refusals(true);
+    proof.seeded = false; /* G3a-04: a new demo session may be seeded once */
     if (tt_receipt(&ledger, now, "driver", "demo-reset", tt_mode_name[TT_SHARING]) == -1) {
         int err = errno;
         perror("record demo-reset receipt");

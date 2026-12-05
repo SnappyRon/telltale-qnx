@@ -40,7 +40,7 @@ struct detect_ocb;
 #include <sys/stat.h>
 #include <unistd.h>
 
-enum { OUT_CAP = 16384, VERDICT_CAP = 1024, TEXT_MAX = 600, AI_MAX = 16, LINE_MAX_LEDGER = 256 };
+enum { OUT_CAP = 32768, /* G3a-05: 16 x (2 x 600 + 200) + rules */ VERDICT_CAP = 2048, TEXT_MAX = 600, AI_MAX = 16, LINE_MAX_LEDGER = 256 };
 
 struct detect_ocb {
     iofunc_ocb_t base;
@@ -138,8 +138,9 @@ struct facts {
     /* F1 */
     bool f1;
     uint64_t f1_count, f1_nights, f1_seq_from, f1_seq_to;
+    uint64_t f1_count_synthetic, f1_count_live; /* G3a-04: split, deduplicated */
     int64_t f1_first_ts, f1_last_ts;
-    bool f1_synthetic;
+    bool f1_synthetic;  /* true only if EVERY counted receipt is synthetic */
     /* F2 */
     bool f2;
     char f2_tag[32];
@@ -177,6 +178,10 @@ static void scan_ledger(struct facts *f)
     const int64_t day = 86400000, hour = 3600000, tz = (int64_t)TT_LOCAL_UTC_OFFSET_MIN * 60000;
     uint64_t nights[64];
     size_t nn = 0;
+    /* G3a-04: a re-seeded week repeats the same simulated times. Count each
+     * distinct syn@<ts> once, and live receipts separately. */
+    static int64_t seen_syn[4096];
+    size_t nseen = 0;
     char buf[4096], line[LINE_MAX_LEDGER + 1];
     size_t len = 0;
     off_t off = 0;
@@ -214,6 +219,19 @@ static void scan_ledger(struct facts *f)
             int64_t local = ts + tz;
             if (local < 0 || (local % day) >= 5 * hour)
                 continue;
+            bool syn = strncmp(fld[4], "syn@", 4) == 0;
+            if (syn) {
+                bool dup = false;
+                for (size_t j = 0; j < nseen && !dup; ++j)
+                    dup = seen_syn[j] == ts;
+                if (dup)
+                    continue; /* the same simulated poll, seeded again */
+                if (nseen < sizeof seen_syn / sizeof seen_syn[0])
+                    seen_syn[nseen++] = ts;
+                ++f->f1_count_synthetic;
+            } else {
+                ++f->f1_count_live;
+            }
             if (!f->f1) {
                 f->f1 = true;
                 f->f1_seq_from = seq;
@@ -222,8 +240,6 @@ static void scan_ledger(struct facts *f)
             ++f->f1_count;
             f->f1_seq_to = seq;
             f->f1_last_ts = ts;
-            if (strncmp(fld[4], "syn@", 4) == 0)
-                f->f1_synthetic = true;
             uint64_t night = (uint64_t)(local / day);
             bool seen = false;
             for (size_t j = 0; j < nn; ++j)
@@ -233,6 +249,7 @@ static void scan_ledger(struct facts *f)
         }
     }
     f->f1_nights = nn;
+    f->f1_synthetic = f->f1_count_synthetic > 0 && f->f1_count_live == 0;
 }
 
 static ssize_t slurp(const char *path, char *buf, size_t cap)
@@ -315,33 +332,81 @@ static void scan_devices(struct facts *f)
 }
 
 /* Placeholder lookup. Returns false for an unknown or absent fact field. */
-static bool fact_value(const struct facts *f, const char *id, char *out, size_t cap)
+/* G3a-02: every placeholder is TYPED and renders its own unit, so a verified
+ * value cannot be put in the wrong slot ("1977 times on 271 nights"):
+ *   counts      -> "84 signed receipts", "7 nights", "3 trips", "1 day", ...
+ *   receipt ids -> "receipt #N" (or bare N inside a [#{...}] citation only)
+ *   device uid  -> "uid N"; hours -> "midnight" / "5 am"; strings as is. */
+enum ph_kind { PH_COUNT, PH_SEQ, PH_UID, PH_HOUR, PH_STR };
+struct placeholder {
+    const char *name;
+    enum ph_kind kind;
+    const char *one, *many; /* unit, for PH_COUNT */
+};
+static const struct placeholder placeholders[] = {
+    {"F1.count", PH_COUNT, "signed receipt", "signed receipts"},
+    {"F1.nights", PH_COUNT, "night", "nights"},
+    {"F1.seq_from", PH_SEQ, NULL, NULL},
+    {"F1.seq_to", PH_SEQ, NULL, NULL},
+    {"F1.window_start_h", PH_HOUR, NULL, NULL},
+    {"F1.window_end_h", PH_HOUR, NULL, NULL},
+    {"F2.tag", PH_STR, NULL, NULL},
+    {"F2.trips", PH_COUNT, "trip", "trips"},
+    {"F2.days", PH_COUNT, "day", "days"},
+    {"F3.device", PH_STR, NULL, NULL},
+    {"F3.uid", PH_UID, NULL, NULL},
+    {"F3.requests", PH_COUNT, "location request", "location requests"},
+    {"F3.status", PH_STR, NULL, NULL},
+};
+
+static const struct placeholder *find_placeholder(const char *id)
 {
-    struct { const char *name; bool present; bool is_str; uint64_t u; const char *s; } t[] = {
-        {"F1.count", f->f1, false, f->f1_count, NULL},
-        {"F1.nights", f->f1, false, f->f1_nights, NULL},
-        {"F1.seq_from", f->f1, false, f->f1_seq_from, NULL},
-        {"F1.seq_to", f->f1, false, f->f1_seq_to, NULL},
-        {"F1.window_start_h", f->f1, false, 0, NULL},
-        {"F1.window_end_h", f->f1, false, 5, NULL},
-        {"F2.tag", f->f2, true, 0, f->f2_tag},
-        {"F2.trips", f->f2, false, f->f2_trips, NULL},
-        {"F2.days", f->f2, false, f->f2_days, NULL},
-        {"F3.device", f->f3, true, 0, f->f3_device},
-        {"F3.uid", f->f3, false, f->f3_uid, NULL},
-        {"F3.requests", f->f3, false, f->f3_requests, NULL},
-        {"F3.status", f->f3, true, 0, f->f3_status},
-    };
-    for (size_t i = 0; i < sizeof t / sizeof t[0]; ++i) {
-        if (strcmp(id, t[i].name) != 0)
-            continue;
-        if (!t[i].present)
-            return false;
-        int n = t[i].is_str ? snprintf(out, cap, "%s", t[i].s)
-                            : snprintf(out, cap, "%" PRIu64, t[i].u);
-        return n > 0 && (size_t)n < cap;
+    for (size_t i = 0; i < sizeof placeholders / sizeof placeholders[0]; ++i)
+        if (strcmp(id, placeholders[i].name) == 0)
+            return &placeholders[i];
+    return NULL;
+}
+
+/* Raw value of a fact field (numbers as u64, strings in *str). */
+static bool fact_raw(const struct facts *f, const char *id, uint64_t *u, const char **str)
+{
+    *str = NULL;
+    if (strncmp(id, "F1.", 3) == 0 && !f->f1) return false;
+    if (strncmp(id, "F2.", 3) == 0 && !f->f2) return false;
+    if (strncmp(id, "F3.", 3) == 0 && !f->f3) return false;
+    if (!strcmp(id, "F1.count")) *u = f->f1_count;
+    else if (!strcmp(id, "F1.nights")) *u = f->f1_nights;
+    else if (!strcmp(id, "F1.seq_from")) *u = f->f1_seq_from;
+    else if (!strcmp(id, "F1.seq_to")) *u = f->f1_seq_to;
+    else if (!strcmp(id, "F1.window_start_h")) *u = 0;
+    else if (!strcmp(id, "F1.window_end_h")) *u = 5;
+    else if (!strcmp(id, "F2.tag")) *str = f->f2_tag;
+    else if (!strcmp(id, "F2.trips")) *u = f->f2_trips;
+    else if (!strcmp(id, "F2.days")) *u = f->f2_days;
+    else if (!strcmp(id, "F3.device")) *str = f->f3_device;
+    else if (!strcmp(id, "F3.uid")) *u = f->f3_uid;
+    else if (!strcmp(id, "F3.requests")) *u = f->f3_requests;
+    else if (!strcmp(id, "F3.status")) *str = f->f3_status;
+    else return false;
+    return true;
+}
+
+/* Renders a placeholder WITH its unit. */
+static bool fact_render(const struct facts *f, const struct placeholder *ph, char *out, size_t cap)
+{
+    uint64_t u = 0;
+    const char *str;
+    if (!fact_raw(f, ph->name, &u, &str))
+        return false;
+    int n;
+    switch (ph->kind) {
+    case PH_COUNT: n = snprintf(out, cap, "%" PRIu64 " %s", u, u == 1 ? ph->one : ph->many); break;
+    case PH_SEQ: n = snprintf(out, cap, "receipt #%" PRIu64, u); break;
+    case PH_UID: n = snprintf(out, cap, "uid %" PRIu64, u); break;
+    case PH_HOUR: n = u == 0 ? snprintf(out, cap, "midnight") : snprintf(out, cap, "%" PRIu64 " am", u); break;
+    default: n = snprintf(out, cap, "%s", str); break;
     }
-    return false;
+    return n > 0 && (size_t)n < cap;
 }
 
 /* ---------- JSON helpers ---------- */
@@ -372,9 +437,11 @@ static int facts_json(const struct facts *f, char *out, size_t cap)
                      "{\"id\":\"F1\",\"kind\":\"overnight_polling\",\"client\":\"cloud\",\"count\":%" PRIu64
                      ",\"nights\":%" PRIu64 ",\"window_start_h\":0,\"window_end_h\":5,\"first_ts_ms\":%" PRId64
                      ",\"last_ts_ms\":%" PRId64 ",\"seq_from\":%" PRIu64 ",\"seq_to\":%" PRIu64
-                     ",\"synthetic\":%s,\"chain_verified\":%s,\"source\":\"ledger\",\"evidence\":\"signed-receipts\"}\n",
+                     ",\"synthetic\":%s,\"count_synthetic\":%" PRIu64 ",\"count_live\":%" PRIu64
+                     ",\"chain_verified\":%s,\"source\":\"ledger\",\"evidence\":\"signed-receipts\"}\n",
                      f->f1_count, f->f1_nights, f->f1_first_ts, f->f1_last_ts, f->f1_seq_from,
-                     f->f1_seq_to, f->f1_synthetic ? "true" : "false", f->chain_ok ? "true" : "false");
+                     f->f1_seq_to, f->f1_synthetic ? "true" : "false", f->f1_count_synthetic,
+                     f->f1_count_live, f->chain_ok ? "true" : "false");
         if (n < 0 || (size_t)n >= cap - o)
             return -1;
         o += (size_t)n;
@@ -408,13 +475,66 @@ struct insight {
     char text[TEXT_MAX + 1];
     char facts[32];   /* e.g. "F1,F2" */
     int64_t ts_ms;
+    /* G3a-03 / G3a-07: honesty labels and provenance */
+    bool synthetic;        /* any cited fact rests on the synthetic week */
+    char evidence[20];     /* signed-receipts | simulator-counter | mixed */
+    uint64_t chain_head;   /* verified ledger entries when accepted */
+    char receipts[40];     /* "#a-#b" when F1 is cited */
+    char sig[96];          /* cited fact values when accepted (stale check) */
 };
 static struct insight ai_insights[AI_MAX], rules_insights[3];
 static unsigned ai_next, insight_counter;
 
-/* Renders the template into out. Returns the number of reasons added. */
+/* G3a-01: numbers written as words are numbers too. */
+static const char *const number_words[] = {
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+    "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+    "hundred", "hundreds", "thousand", "thousands", "million", "millions", "billion", "billions",
+    "dozen", "dozens", "score", "once", "twice", "thrice", "half", "quarter", "couple", "percent",
+    "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
+    "eleventh", "twelfth", "twentieth",
+};
+/* G3a-02: a unit word right after a rendered value (the value has its own). */
+static const char *const unit_words[] = {
+    "time", "times", "night", "nights", "trip", "trips", "day", "days", "request", "requests",
+    "receipt", "receipts", "read", "reads", "poll", "polls", "visit", "visits", "uid",
+};
+/* G3a-06: interpretations the referee cannot verify are not allowed. */
+static const char *const interpretation_prefixes[] = {
+    "stalk", "prove", "proof", "guarantee", "illegal", "police", "always", "never", "criminal",
+};
+
+static bool word_in(const char *w, const char *const *list, size_t n)
+{
+    for (size_t i = 0; i < n; ++i)
+        if (strcmp(w, list[i]) == 0)
+            return true;
+    return false;
+}
+
+/* Lower-cased next word (letters only) starting at p; returns its length. */
+static size_t next_word(const char *p, char *w, size_t cap)
+{
+    size_t n = 0;
+    while (isalpha((unsigned char)p[n]) && n + 1 < cap) {
+        w[n] = (char)tolower((unsigned char)p[n]);
+        ++n;
+    }
+    w[n] = '\0';
+    return n;
+}
+
+static void cite(char *cited, size_t cap, const char *fid)
+{
+    if (strstr(cited, fid) == NULL && strlen(cited) + 4 < cap)
+        snprintf(cited + strlen(cited), cap - strlen(cited), "%s%s", cited[0] ? "," : "", fid);
+}
+
+/* Renders the template into out. Returns the number of reasons added.
+ * internal: QNX's own rules text (may say "Rule-based summary"). */
 static int referee(const struct facts *f, const char *tpl, char *out, size_t cap,
-                   char reasons[][96], int max_reasons, char *cited, size_t cited_cap)
+                   char reasons[][96], int max_reasons, char *cited, size_t cited_cap, bool internal)
 {
     int nr = 0;
     size_t o = 0;
@@ -422,8 +542,19 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
 #define REASON(...) do { if (nr < max_reasons) snprintf(reasons[nr++], 96, __VA_ARGS__); } while (0)
     if (!f->chain_ok)
         REASON("signed ledger fails verification at entry %" PRIu64, f->chain_entries);
+    /* G3a-06: phrases checked on the lower-cased template. */
+    char low[TEXT_MAX + 1];
+    size_t tl = strlen(tpl);
+    for (size_t i = 0; i <= tl && i < sizeof low; ++i)
+        low[i] = (char)tolower((unsigned char)tpl[i]);
+    low[sizeof low - 1] = '\0';
+    if (!internal && (strstr(low, "rule-based") || strstr(low, "rule based")))
+        REASON("interpretation not allowed: only QNX writes 'Rule-based' text");
+    if (strstr(low, "all trackers"))
+        REASON("interpretation not allowed: 'all trackers'");
+    bool after_value = false; /* the previous token was a rendered count */
     for (const char *p = tpl; *p != '\0';) {
-        if (o + 32 >= cap) {
+        if (o + 48 >= cap) {
             REASON("insight too long");
             break;
         }
@@ -437,22 +568,25 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
             }
             memcpy(id, p + 1, idl);
             id[idl] = '\0';
-            char val[40];
-            if (!fact_value(f, id, val, sizeof val)) {
+            const struct placeholder *ph = find_placeholder(id);
+            char val[64];
+            if (ph == NULL || !fact_render(f, ph, val, sizeof val)) {
                 REASON("unknown fact id %.40s", id);
             } else {
                 o += (size_t)snprintf(out + o, cap - o, "%s", val);
-                char fid[4] = {id[0], id[1], '\0', '\0'};
-                if (strstr(cited, fid) == NULL && strlen(cited) + 4 < cited_cap)
-                    snprintf(cited + strlen(cited), cited_cap - strlen(cited), "%s%s",
-                             cited[0] != '\0' ? "," : "", fid);
+                char fid[3] = {id[0], id[1], '\0'};
+                cite(cited, cited_cap, fid);
+                /* G3a-02: no unit may follow ANY rendered number (count, receipt, uid). */
+                after_value = ph->kind == PH_COUNT || ph->kind == PH_SEQ || ph->kind == PH_UID;
             }
             p = e + 1;
-        } else if (p[0] == '[' && p[1] == '#') {
-            /* [#123] or [#{F1.seq_from}]: the seq may itself come from a fact. */
+            continue;
+        }
+        if (p[0] == '[' && p[1] == '#') {
+            /* [#123] or [#{F1.seq_from}]: only receipt-id fields may be cited. */
             char *end;
-            unsigned long long seq;
-            char pval[40];
+            unsigned long long seq = 0;
+            const char *close;
             if (p[2] == '{') {
                 const char *e = strchr(p + 3, '}');
                 char id[32];
@@ -463,36 +597,36 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
                 }
                 memcpy(id, p + 3, idl);
                 id[idl] = '\0';
-                if (!fact_value(f, id, pval, sizeof pval)) {
-                    REASON("unknown fact id %.40s", id);
+                const struct placeholder *ph = find_placeholder(id);
+                uint64_t u;
+                const char *str;
+                if (ph == NULL || ph->kind != PH_SEQ || !fact_raw(f, id, &u, &str)) {
+                    REASON("%.40s is not a receipt field", id);
                     p = e + 2;
                     continue;
                 }
-                seq = strtoull(pval, &end, 10);
-                if (end == pval || *end != '\0') {
-                    REASON("fact %.40s is not a receipt number", id);
-                    p = e + 2;
-                    continue;
-                }
-                end = (char *)e + 1;
+                seq = u;
+                close = e + 1;
             } else {
                 seq = strtoull(p + 2, &end, 10);
-            }
-            if (end == p + 2 || *end != ']') {
-                REASON("malformed receipt citation");
-                break;
+                if (end == p + 2 || *end != ']') {
+                    REASON("malformed receipt citation");
+                    break;
+                }
+                close = end;
             }
             bool in_range = f->f1 && seq >= f->f1_seq_from && seq <= f->f1_seq_to;
-            if (!f->chain_ok || seq >= f->chain_entries || !in_range)
+            if (!f->chain_ok || seq >= f->chain_entries || !in_range) {
                 REASON("receipt #%llu is not in a fact's range of the verified chain", seq);
-            else {
+            } else {
                 o += (size_t)snprintf(out + o, cap - o, "#%llu", seq);
-                if (strstr(cited, "F1") == NULL && strlen(cited) + 4 < cited_cap) /* receipts belong to F1 */
-                    snprintf(cited + strlen(cited), cited_cap - strlen(cited), "%sF1",
-                             cited[0] != '\0' ? "," : "");
+                cite(cited, cited_cap, "F1");
             }
-            p = end + 1;
-        } else if (isdigit((unsigned char)*p)) {
+            after_value = false;
+            p = close + 1;
+            continue;
+        }
+        if (isdigit((unsigned char)*p)) {
             char num[24];
             size_t k = 0;
             while (isdigit((unsigned char)p[k]) && k + 1 < sizeof num) {
@@ -502,9 +636,32 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
             num[k] = '\0';
             REASON("number '%s' is not from a fact (use a placeholder)", num);
             p += k;
-        } else {
-            out[o++] = *p++;
+            continue;
         }
+        if (*p == '%') {
+            REASON("number word '%%' is not from a fact (use a placeholder)");
+            ++p;
+            continue;
+        }
+        if (isalpha((unsigned char)*p)) {
+            char w[32];
+            size_t wl = next_word(p, w, sizeof w);
+            if (word_in(w, number_words, sizeof number_words / sizeof number_words[0]))
+                REASON("number word '%s' is not from a fact (use a placeholder)", w);
+            else if (after_value && word_in(w, unit_words, sizeof unit_words / sizeof unit_words[0]))
+                REASON("unit '%s' after a rendered value (placeholders include their unit)", w);
+            for (size_t i = 0; i < sizeof interpretation_prefixes / sizeof interpretation_prefixes[0]; ++i)
+                if (strncmp(w, interpretation_prefixes[i], strlen(interpretation_prefixes[i])) == 0)
+                    REASON("interpretation not allowed: '%s'", w);
+            memcpy(out + o, p, wl);
+            o += wl;
+            p += wl;
+            after_value = false;
+            continue;
+        }
+        if (*p != ' ' && *p != '\t')
+            after_value = false;
+        out[o++] = *p++;
     }
     out[o] = '\0';
     if (nr == 0 && cited[0] == '\0')
@@ -513,19 +670,61 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
     return nr;
 }
 
-static void emit_refusal(const char *source)
+/* G3a-12: rejections are coalesced - at most one refusal event (with a
+ * count) and one log line per second, however fast a client posts. */
+static void emit_refusal(const char *source, const char *first_reason)
 {
+    static int64_t last_ms = -1;
+    static unsigned pending;
     int64_t now = tt_ms(CLOCK_REALTIME);
+    ++pending;
+    if (now < 0 || (last_ms >= 0 && now - last_ms < 1000))
+        return;
+    fprintf(stderr, "tt_detect: REJECTED %u %s insight(s); latest: %s\n", pending, source, first_reason);
     tt_event(events_fd, "{\"type\":\"refusal\",\"client\":\"%s\",\"reason\":\"insight-rejected\","
-             "\"ts_ms\":%" PRId64 "}", strcmp(source, "rules") == 0 ? "rules" : "ai", now < 0 ? 0 : now);
+             "\"count\":%u,\"ts_ms\":%" PRId64 "}", strcmp(source, "rules") == 0 ? "rules" : "ai",
+             pending, now);
+    last_ms = now;
+    pending = 0;
+}
+
+/* G3a-03/07: labels and provenance from the cited facts. */
+static void fact_sig(const struct facts *f, const char *cited, char *out, size_t cap)
+{
+    int n = 0;
+    out[0] = '\0';
+    if (strstr(cited, "F1") && f->f1)
+        n += snprintf(out + n, cap - (size_t)n, "F1:%" PRIu64 "/%" PRIu64 "/%" PRIu64 "-%" PRIu64 ";",
+                      f->f1_count, f->f1_nights, f->f1_seq_from, f->f1_seq_to);
+    if (strstr(cited, "F2") && f->f2 && n >= 0 && (size_t)n < cap)
+        n += snprintf(out + n, cap - (size_t)n, "F2:%" PRIu64 "/%" PRIu64 ";", f->f2_trips, f->f2_days);
+    if (strstr(cited, "F3") && f->f3 && n >= 0 && (size_t)n < cap)
+        (void)snprintf(out + n, cap - (size_t)n, "F3:%" PRIu64 ";", f->f3_requests);
+}
+
+static void label_insight(struct insight *in, const struct facts *f)
+{
+    bool f1 = strstr(in->facts, "F1") != NULL;
+    bool dev = strstr(in->facts, "F2") != NULL || strstr(in->facts, "F3") != NULL;
+    in->synthetic = f1 && f->f1_synthetic;
+    snprintf(in->evidence, sizeof in->evidence, "%s",
+             f1 && dev ? "mixed" : f1 ? "signed-receipts" : "simulator-counter");
+    in->chain_head = f->chain_entries;
+    in->receipts[0] = '\0';
+    if (f1 && f->f1)
+        snprintf(in->receipts, sizeof in->receipts, "#%" PRIu64 "-#%" PRIu64, f->f1_seq_from, f->f1_seq_to);
+    fact_sig(f, in->facts, in->sig, sizeof in->sig);
 }
 
 static void emit_insight(const struct insight *in)
 {
+    /* G3a-10: the SSE event is a refetch trigger; the full text comes from
+     * GET /api/insights (tt_detect's kernel-gated resmgr). */
     char esc[TEXT_MAX * 2];
-    json_escape(esc, 300, in->text); /* keeps the event line under tt_event's 512 B */
+    json_escape(esc, 240, in->text); /* keeps the event line under tt_event's 512 B */
     tt_event(events_fd, "{\"type\":\"insight\",\"id\":\"%s\",\"source\":\"%s\",\"facts\":\"%s\","
-             "\"text\":\"%s\",\"ts_ms\":%" PRId64 "}", in->id, in->source, in->facts, esc, in->ts_ms);
+             "\"synthetic\":%s,\"text\":\"%s\",\"ts_ms\":%" PRId64 "}", in->id, in->source, in->facts,
+             in->synthetic ? "true" : "false", esc, in->ts_ms);
 }
 
 static void refresh_facts(void)
@@ -552,14 +751,19 @@ static void refresh_facts(void)
                  cur.f3_requests, now);
 
     /* Rules fallback: the same facts, rule-worded, through the same referee. */
-    static const char *const tpl[3] = {
-        "Rule-based summary: this car's location went to the cloud service under {F1.count} "
-        "signed receipts on {F1.nights} different nights between midnight and {F1.window_end_h} am "
-        "(receipts #{F1.seq_from} to #{F1.seq_to}).",
+    /* G3a-02/03: units come from the placeholders; synthetic data says so. */
+    const char *const tpl[3] = {
+        cur.f1_synthetic
+            ? "Rule-based summary (synthetic demo week): this car's location went to the cloud "
+              "service under {F1.count} on {F1.nights} between {F1.window_start_h} and "
+              "{F1.window_end_h} (receipts [#{F1.seq_from}] to [#{F1.seq_to}])."
+            : "Rule-based summary: this car's location went to the cloud service under {F1.count} "
+              "on {F1.nights} between {F1.window_start_h} and {F1.window_end_h} "
+              "(receipts [#{F1.seq_from}] to [#{F1.seq_to}]).",
         "Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): "
-        "an unknown tag ({F2.tag}) was seen on {F2.trips} trips over {F2.days} days.",
+        "an unknown tag ({F2.tag}) was seen on {F2.trips} over {F2.days}.",
         "Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): an "
-        "unknown device (uid {F3.uid}) made {F3.requests} location requests; status: {F3.status}."
+        "unknown device ({F3.uid}) made {F3.requests}; status: {F3.status}."
     };
     const bool present[3] = {cur.f1, cur.f2, cur.f3};
     for (int i = 0; i < 3; ++i) {
@@ -568,7 +772,7 @@ static void refresh_facts(void)
             continue;
         char reasons[4][96], cited[32];
         struct insight *in = &rules_insights[i];
-        if (referee(&cur, tpl[i], in->text, sizeof in->text, reasons, 4, cited, sizeof cited) != 0) {
+        if (referee(&cur, tpl[i], in->text, sizeof in->text, reasons, 4, cited, sizeof cited, true) != 0) {
             fprintf(stderr, "tt_detect: rules insight %d rejected: %s\n", i + 1, reasons[0]);
             continue;
         }
@@ -577,6 +781,7 @@ static void refresh_facts(void)
         snprintf(in->source, sizeof in->source, "rules");
         snprintf(in->facts, sizeof in->facts, "%s", cited);
         in->ts_ms = now;
+        label_insight(in, &cur);
     }
 }
 
@@ -584,11 +789,17 @@ static int insight_json(const struct insight *in, char *out, size_t cap)
 {
     char esc[TEXT_MAX * 2];
     json_escape(esc, sizeof esc, in->text);
+    /* G3a-07: stale when a cited fact has changed since the insight was checked. */
+    char now_sig[96];
+    fact_sig(&cur, in->facts, now_sig, sizeof now_sig);
+    bool stale = strcmp(now_sig, in->sig) != 0;
     /* "verified" states the referee's scope honestly: it checks every number
      * and receipt against facts and the signed chain, not interpretations. */
     return snprintf(out, cap, "{\"id\":\"%s\",\"source\":\"%s\",\"facts\":\"%s\",\"text\":\"%s\","
-                    "\"verified\":\"numbers-and-receipts\",\"ts_ms\":%" PRId64 "}\n",
-                    in->id, in->source, in->facts, esc, in->ts_ms);
+                    "\"verified\":\"numbers-and-receipts\",\"synthetic\":%s,\"evidence\":\"%s\","
+                    "\"chain_head\":%" PRIu64 ",\"receipts\":\"%s\",\"stale\":%s,\"ts_ms\":%" PRId64 "}\n",
+                    in->id, in->source, in->facts, esc, in->synthetic ? "true" : "false", in->evidence,
+                    in->chain_head, in->receipts, stale ? "true" : "false", in->ts_ms);
 }
 
 /* Parses "source=ai|rules\n<template>", referees it, records and answers. */
@@ -607,7 +818,7 @@ static void verify_insight(struct detect_ocb *ocb, char *msg)
                      : "missing source=ai line");
     } else {
         refresh_facts();
-        nr = referee(&cur, msg + 10, rendered, sizeof rendered, reasons, 6, cited, sizeof cited);
+        nr = referee(&cur, msg + 10, rendered, sizeof rendered, reasons, 6, cited, sizeof cited, false);
     }
     int n;
     if (nr > 0) {
@@ -619,8 +830,7 @@ static void verify_insight(struct detect_ocb *ocb, char *msg)
         }
         if (n > 0 && (size_t)n < sizeof ocb->verdict)
             n += snprintf(ocb->verdict + n, sizeof ocb->verdict - (size_t)n, "]}\n");
-        fprintf(stderr, "tt_detect: REJECTED %s insight: %s\n", source ? source : "?", reasons[0]);
-        emit_refusal(source ? source : "ai");
+        emit_refusal(source ? source : "ai", reasons[0]);
     } else {
         struct insight *in = &ai_insights[ai_next % AI_MAX];
         ++ai_next;
@@ -629,6 +839,7 @@ static void verify_insight(struct detect_ocb *ocb, char *msg)
         snprintf(in->source, sizeof in->source, "%s", source);
         snprintf(in->facts, sizeof in->facts, "%s", cited);
         snprintf(in->text, sizeof in->text, "%s", rendered);
+        label_insight(in, &cur);
         char body[VERDICT_CAP - 32];
         int bn = insight_json(in, body, sizeof body);
         n = snprintf(ocb->verdict, sizeof ocb->verdict, "{\"accepted\":true,\"insight\":%.*s}\n",
@@ -802,7 +1013,9 @@ int main(void)
         if (null_fd == -1 || dup2(null_fd, STDOUT_FILENO) == -1 || dup2(null_fd, STDERR_FILENO) == -1)
             _exit(1);
         (void)close(null_fd);
-        if (tt_set_identity(TT_DETECT) == -1 ||
+        /* G3a-09: the key holder gets its own uid (291), so the parser (290)
+         * cannot reach its memory as a same-uid process. */
+        if (tt_set_identity(TT_DETECT_VERIFY) == -1 ||
             procmgr_ability(0, PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY |
                             PROCMGR_AOP_LOCK | PROCMGR_AID_EOL) != EOK)
             _exit(1);

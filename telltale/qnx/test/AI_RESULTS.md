@@ -1,28 +1,33 @@
-# T-AI-1 results: "QNX referees the AI" (QNX target B, Dec 5)
+# T-AI-1 results after the G3a fixes: "QNX referees the AI" (QNX target B, clean ledger)
 
-- **Commit:** `tt/httpd` `3872f41`, clean tree.
-- **Build** (`make -C telltale/qnx clean all`, `-Wall -Wextra -Werror`): exit=0 diag=0 cmds=29 git=3872f41, **0 diagnostics**.
-- **Target:** QNX target B, guarded: `target-b.env` sourced by its absolute main-repo path, ports 2223/9091 asserted, SAFE lock held.
-- **Timings are emulated** (QEMU TCG). They are for comparison only.
+- **Commit:** `tt/httpd` `1922816`, clean tree.
+- **Build** (`make -C telltale/qnx clean all`, `-Wall -Wextra -Werror -DTT_DEMO_BUILD`): exit=0 **0 diagnostics** cmds=29 git=1922816.
+- **Target B, guarded:** `target-b.env` sourced by its absolute main-repo path, ports 2223/9091 asserted, SAFE lock held.
+- **Clean ledger:** Telltale was stopped, and the previous ledger, events, state and runtime files were **moved** to `/data/telltale/archive-pre-g3a-<ts>/` on the target. Then a fresh `deploy.sh`, and `run_ai.sh` started immediately (`clean.log` below).
+- **Timings are emulated** (QEMU TCG).
 
-## Acceptance (T-AI-1 card plus the Captain's G1 decisions)
+## G3a findings → evidence in this run
 
-| # | Criterion | Evidence (output below) | Result |
-|---|---|---|---|
-| A1 | The synthetic week is real signed receipts through `locd`, labelled synthetic. `/api/history` and F1 derive from the ledger. **D-AI-01:** only the console (root) can seed it; uid 200 and uid 220 are refused | run_ai A1 | PASS |
-| A2 | Facts are counts only, with a valid receipt range. **F1 matches an independent awk recount of the ledger.** No coordinates. **D-AI-02:** `evidence` field on every fact | run_ai A2 | PASS |
-| A3 | The referee accepts a correct insight (QNX renders the numbers). It rejects a wrong number, an unknown fact id, a receipt outside the fact, a receipt beyond the chain, coordinates, and an insight that cites no fact. **D-AI-03:** a writer's `source=rules` is rejected. Rejections are logged | run_ai A3 | PASS |
-| A4 | The rules fallback (R1–R3) states the same facts, labelled "Rule-based summary". F2/F3 say they rest on simulator counters. Every insight carries `verified: numbers-and-receipts` | run_ai A4 | PASS |
-| A5 | Privacy and access: no coordinates in facts or insights; a POST without Origin → 403; uid 220 refused on all three `/dev/detect*` paths | run_ai A5 | PASS |
-| A5 | Regressions on the same binaries | below | **all exit 0** |
-| D7 | Contract: `/api/facts`, `/api/insights` and both POST outcomes validated against the real `tt_httpd` | contract | Total: 20 passed, 0 failed |
-| G1-C6 | OBD unblock held for the uid-205 confirm; a reset cancels a held unblock without loosening | run_m2 B6 + G1-C6 | PASS |
-| G1-C5 | Keep-alive | measurement below | see below |
+| Finding | Fix (`detect.c` unless noted) | Evidence (`run_ai.sh`, below) |
+|---|---|---|
+| **G3a-01** number words | Cardinals, ordinals, dozen, once, twice, half, percent and % are rejected at word boundaries | "forty-seven", "a dozen", "twice", "half" → **422** `number word '…' is not from a fact` |
+| **G3a-02** wrong slot | Typed placeholders render their own unit (`{F1.count}` → "84 signed receipts", `{F1.nights}` → "7 nights", `{F3.uid}` → "uid 271", `{F1.seq_from}` → "receipt #N"). Citations accept only receipt fields. A unit after any rendered number is rejected | "{F1.seq_from} times on {F3.uid} nights", "{F3.uid} nights", "{F1.count} times", "[#{F1.count}]", "1977 times on 271 nights" → **422** each |
+| **G3a-03** synthetic label | Every insight and verdict carries `synthetic` and `evidence`. R1 says "(synthetic demo week)" | The accepted insight has `"synthetic":true,"evidence":"signed-receipts"`; R1 is labelled and has `synthetic:true` |
+| **G3a-04** F1 inflation | `locd` seeding is idempotent from the ledger (EEXIST after a `seed-synthetic` with no later `demo-reset`). F1 counts each `syn@` time once, with `count_synthetic`/`count_live` | F1 **84 / 7 nights** (one seeding = 7 × 12). The second seed → **EEXIST**, ledger unchanged. **demo-reset + re-seed → F1 still 84**. The independent awk recount (dedup) matches |
+| **G3a-05** empty list | `OUT_CAP` 32 KiB, verdict 2 KiB; `tt_httpd` returns 500 on a read error | 16 long, quote-heavy insights → `GET /api/insights` 200 with ai=16, rules=3 |
+| **G3a-06** accusations, label spoof | Deny-list (stalk\*, prove\*, proof\*, guarantee\*, illegal\*, police\*, always, never, criminal\*, "all trackers"). "Rule-based" only from QNX's own rules | Accusation → 422 (`prove`, `stalking`); "Rule-based summary:" in AI text → 422 |
+| **G3a-07** provenance | `chain_head`, `receipts "#a-#b"` and `stale` on every insight | The accepted insight carries all three (`stale:false`) |
+| **G3a-08** history on the poll thread | `/api/history` is built on the worker; the top-level `synthetic` is computed (D7 amendment) | history top level shown in A1; `run_m2` R6 checks the flag against the records |
+| **G3a-09** verifier uid | The key-holding verifier child runs as **uid 291**; the parser runs as 290 | the `pidin` line in A0 lists `tt_detect` processes |
+| **G3a-11** fresh deploy | `run_ai.sh` retries `seed-week` on EAGAIN for up to 30 s | "seed-week waited 1 s for the first GPS fix (EAGAIN before it)" |
+| **G3a-12** unbounded rejection log | Coalesced: at most one refusal event and one log line per second, with a count | 18 rejections → **2** refusal events |
+| G3a-10 SSE trust | Web (T-WEB-5): SSE `insight`/`fact` are refetch triggers only. Event text is capped; `GET /api/insights` is authoritative | not in this suite |
 
-## Regressions on `3872f41`
+## Suites on `1922816` (one run, in this order, on the clean ledger)
 
 | Suite | Exit |
 |---|---|
+| `clean` | exit=0 |
 | `deploy` | exit=0 |
 | `run_ai` | exit=0 |
 | `run_g1_actions` | exit=0 |
@@ -30,116 +35,115 @@
 | `run_m2` | exit=0 |
 | `contract` | exit=0 |
 
-## G1-C5: keep-alive through the QEMU forward
+Contract against the real `tt_httpd`: Total: 20 passed, 0 failed.
 
-Measured on `b39acef`. Its `tt_httpd` binary is identical to `3872f41`'s; later commits changed `locd` and tests only.
-
-- Before keep-alive (`M2_RESULTS.md`): 7 of 10 browser loads lost at least one request to a reset, and some left the page empty. The single-request burst lost 7/120 and 12/120.
-- **Browser loads:** the dashboard rendered **10/10**. 3/10 loads lost one or two non-critical requests (`/api/history`, favicon), 4 of 143 requests in total.
-- **Kept-alive clients** (6 parallel × 5 requests on one connection × 20 rounds): **14/600 failed (2.3%)**, with 466 of 480 possible connection reuses.
-- **Clients opening a new connection per request** (6 parallel × 20 rounds): **22/120 failed**. Keep-alive cannot help this pattern, and the QEMU user-mode forwarder still resets connections under parallel connects. The same burst inside the guest loses 0/120 (`M2_RESULTS.md`, N2).
-- **`/api/facts` with the cached chain verification** (D7 note): the first read took 58 ms; repeat reads took 15–16 ms while the ledger head was unchanged.
-
+## clean-ledger step and deploy
 ```text
-### git b39acef clean; target B; 2026-12-05T09:39:05Z
-=== connection reuse (one curl, two URLs) ===
-* Connected to 127.0.0.1 (127.0.0.1) port 9091
-< Connection: keep-alive
-< Keep-Alive: timeout=5, max=100
-* Connection #0 to host 127.0.0.1 left intact
-* Re-using existing connection with host 127.0.0.1
-< Connection: keep-alive
-< Keep-Alive: timeout=5, max=100
-* Connection #0 to host 127.0.0.1 left intact
-=== burst A: 6 parallel single-request clients x 20 rounds (baseline before keep-alive: 7/120 and 12/120 failed) ===
-burst A failed=22/120
-=== burst B: 6 parallel clients x 5 requests each on ONE kept-alive connection x 20 rounds ===
-burst B failed=14/600 requests; connection re-uses=466 (4 possible per client => 480 max)
-=== 10 browser page loads ===
-load 1: rendered=true failed=2 /api/history?hours=168 net::ERR_CONNECTION_RESET | /favicon.svg net::ERR_CONNECTION_RESET
-load 4: rendered=true failed=1 /api/history?hours=168 net::ERR_CONNECTION_RESET
-load 7: rendered=true failed=1 /api/history?hours=168 net::ERR_CONNECTION_RESET
-SUMMARY http://127.0.0.1:9091: loads=10 rendered=10/10 loads_with_a_failed_request=3/10 failed_requests=4/143
-=== /api/facts timing (D7 note: cached verification) ===
-facts read 1: 0.058158s HTTP 200
-facts read 2: 0.015308s HTTP 200
-facts read 3: 0.016014s HTTP 200
-scratch: /var/folders/zq/tjwm0c8j635_55k2d_q91fpm0000gn/T//tt-ka.aLDF
+### suite=clean-ledger branch tt/httpd git 1922816 clean; target B (ssh 2223); 2026-12-05T10:50:32Z
+Telltale stopped.
+archived to /data/telltale/archive-pre-g3a-1796467833: detect.log events.1.jsonl events.jsonl ledger.count ledger.log obd_blocked runtime state super.state
+ledger files left: 0
+### exit=0 (archive step)
+proof_meta since_ts_ms=1796467835377
+Telltale running in QNX (locd + tt_httpd :9090 ready).
+### exit=0
 ```
 
 ## run_ai.sh (complete output)
 ```text
-### suite=run_ai branch tt/httpd git 3872f41 clean; target B (ssh 2223); 2026-12-05T09:48:55Z
+### suite=run_ai branch tt/httpd git 1922816 clean; target B (ssh 2223); 2026-12-05T10:50:35Z
 Telltale T-AI-1 on-target acceptance (QNX referees the AI)
 QNX qnx-cockpit-b 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
-547274788 data/telltale/tt_detect                                                                 290 RECEIVE       
-547328019 data/telltale/tt_detect                                                                 290 REPLY         
+669859875 data/telltale/tt_detect                                                                 290 RECEIVE       
+669917205 data/telltale/tt_detect                                                                 291 REPLY         
 ===== A1. Synthetic week seeded by the guardian (real signed receipts, labelled) =====
 seed refused for uid 200 and uid 220 (console/root only)
+seed-week waited 1 s for the first GPS fix (EAGAIN before it)
 locd: seeded 105 synthetic cloud receipts (7 nights) on a console command
-synthetic receipts in the ledger: 525 -> 630 (guardian|seed-synthetic marks each seeding)
-4869|1796464136178|guardian|seed-synthetic|nights:7
-4973|1796464136178|cloud|exact|syn@1796436000000:-33.868610,151.206100
-4974|1796464136178|cloud|exact|syn@1796452200000:-33.868610,151.206100
-{"ok":true,"entries":4975,"bad_entry":null}
-/api/history: synthetic records=573 parked(overnight)=446 (all derived from ledger receipts)
+synthetic receipts in the ledger: 0 -> 105
+3|1796467837066|guardian|seed-synthetic|nights:7
+seed-week: File exists
+second seed-week in the same demo session: refused (EEXIST), ledger unchanged
+107|1796467837066|cloud|exact|syn@1796436000000:-33.869040,151.208960
+108|1796467837066|cloud|exact|syn@1796452200000:-33.869040,151.208960
+{"ok":true,"entries":109,"bad_entry":null}
+/api/history (built on the worker): synthetic-flag occurrences=106 parked(overnight)=84; top level: {"synthetic":true,"r
 PASS A1
 ===== A2. Facts: counts only, receipt range valid, recomputed independently =====
-{"facts":[{"id":"F1","kind":"overnight_polling","client":"cloud","count":504,"nights":7,"window_start_h":0,"window_end_h":5,"first_ts_ms":1795872000000,"last_ts_ms":1796398320000,"seq_from":2624,"seq_to":4971,"synthetic":true,"chain_verified":true,"source":"ledger","evidence":"signed-receipts"},{"id":"F2","kind":"ble_following","tag":"unknown-1","trips":3,"days":1,"source":"ble","evidence":"simulator-counter"},{"id":"F3","kind":"obd_location_requests","device":"unknown-dongle","uid":271,"requests":1,"status":"blocked","source":"obd","evidence":"simulator-counter"}]}
-tt_detect F1: count=504 nights=7 receipts #2624..#4971
-independent : count=504 nights=7 receipts #2624..#4971
-2624|cloud|exact|syn@1795872000000:...
-4971|cloud|exact|syn@1796398320000:...
+{"facts":[{"id":"F1","kind":"overnight_polling","client":"cloud","count":84,"nights":7,"window_start_h":0,"window_end_h":5,"first_ts_ms":1795872000000,"last_ts_ms":1796398320000,"seq_from":4,"seq_to":105,"synthetic":true,"count_synthetic":84,"count_live":0,"chain_verified":true,"source":"ledger","evidence":"signed-receipts"},{"id":"F2","kind":"ble_following","tag":"unknown-1","trips":2,"days":1,"source":"ble","evidence":"simulator-counter"},{"id":"F3","kind":"obd_location_requests","device":"unknown-dongle","uid":271,"requests":1,"status":"flagged","source":"obd","evidence":"simulator-counter"}]}
+tt_detect F1: count=84 nights=7 receipts #4..#105
+independent : count=84 nights=7 receipts #4..#105
+4|cloud|exact|syn@1795872000000:...
+105|cloud|exact|syn@1796398320000:...
 no coordinate pattern in /api/facts
 evidence: F1=signed-receipts, F2/F3=simulator-counter
+after demo-reset + re-seeding the same week: F1 count=84 nights=7 (was 84 / 7)
 PASS A2
 ===== A3. Referee: correct insight accepted, wrong ones rejected =====
-correct insight              HTTP 200 {"accepted":true,"insight":{"id":"I1","source":"ai","facts":"F1","text":"While you slept, the cloud read your car's location 504 times on 7 nights (first receipt #2624).","verified":"numbers-and-receipts","ts_ms":1796464137842}}
-{"type":"insight","id":"I1","source":"ai","facts":"F1","text":"While you slept, the cloud read your car's location 504 times on 7 nights (first receipt #2624)."
+correct insight              HTTP 200 {"accepted":true,"insight":{"id":"I1","source":"ai","facts":"F1","text":"While you slept, the cloud received your car's location under 84 signed receipts on 7 nights (from receipt #4).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":219,"receipts":"#4-#105","stale":false,"ts_ms":1796467838593}}
+{"type":"insight","id":"I1","source":"ai","facts":"F1","synthetic":true,"text":"While you slept, the cloud received your car's location under 84 signed receipts
 wrong number                 HTTP 422 {"accepted":false,"reasons":["number '47' is not from a fact (use a placeholder)"]}
+--- G3a-01: numbers written as words ---
+number words: forty-seven    HTTP 422 {"accepted":false,"reasons":["number word 'forty' is not from a fact (use a placeholder)","number word 'seven' is not from a fact (use a placeholder)"]}
+number words: a dozen        HTTP 422 {"accepted":false,"reasons":["number word 'dozen' is not from a fact (use a placeholder)"]}
+number words: twice          HTTP 422 {"accepted":false,"reasons":["number word 'twice' is not from a fact (use a placeholder)"]}
+number words: half           HTTP 422 {"accepted":false,"reasons":["number word 'half' is not from a fact (use a placeholder)"]}
+--- G3a-02: verified values in the wrong slot ---
+wrong slot: seq as count     HTTP 422 {"accepted":false,"reasons":["unit 'times' after a rendered value (placeholders include their unit)","unit 'nights' after a rendered value (placeholders include their unit)"]}
+wrong slot: uid as nights    HTTP 422 {"accepted":false,"reasons":["unit 'nights' after a rendered value (placeholders include their unit)"]}
+wrong slot: count + unit     HTTP 422 {"accepted":false,"reasons":["unit 'times' after a rendered value (placeholders include their unit)"]}
+wrong slot: count as receipt HTTP 422 {"accepted":false,"reasons":["F1.count is not a receipt field"]}
+wrong slot: literal 1977/271 HTTP 422 {"accepted":false,"reasons":["number '1977' is not from a fact (use a placeholder)","number '271' is not from a fact (use a placeholder)"]}
+--- G3a-06: interpretations and label spoofing ---
+accusation                   HTTP 422 {"accepted":false,"reasons":["interpretation not allowed: 'prove'","interpretation not allowed: 'stalking'"]}
+rules prefix in ai text      HTTP 422 {"accepted":false,"reasons":["interpretation not allowed: only QNX writes 'Rule-based' text"]}
 unknown fact id              HTTP 422 {"accepted":false,"reasons":["unknown fact id F9.count"]}
 receipt outside the fact     HTTP 422 {"accepted":false,"reasons":["receipt #3 is not in a fact's range of the verified chain"]}
-receipt beyond the chain     HTTP 422 {"accepted":false,"reasons":["receipt #5975 is not in a fact's range of the verified chain"]}
+receipt beyond the chain     HTTP 422 {"accepted":false,"reasons":["receipt #1219 is not in a fact's range of the verified chain"]}
 coordinates (privacy)        HTTP 422 {"accepted":false,"reasons":["number '33' is not from a fact (use a placeholder)","number '8688' is not from a fact (use a placeholder)","number '151' is not from a fact (use a placeholder)","number '2093' is not from a fact (use a placeholder)"]}
 no fact cited                HTTP 422 {"accepted":false,"reasons":["insight cites no fact"]}
-rejections logged as refusal events (client=ai): 7
-rejections in detect.log: 21
+G3a-12: 18 rejections above produced 2 coalesced refusal event(s) (at most 1/s, with a count):
+{"type":"refusal","client":"ai","reason":"insight-rejected","count":1,"ts_ms":1796467838793}
+{"type":"refusal","client":"ai","reason":"insight-rejected","count":13,"ts_ms":1796467839831}
 {"accepted":false,"reasons":["source=rules is produced only by QNX; writers may submit source=ai"]}
 PASS A3
 ===== A4. Rules fallback (no AI needed) =====
-{"id":"R1","source":"rules","facts":"F1","text":"Rule-based summary: this car's location went to the cloud service under 504 signed receipts on 7 different nights between midnight and 5 am (receipts #2624 to #4971).","verified":"numbers-and-receipts","ts_ms":1796464137490}
-{"id":"R2","source":"rules","facts":"F2","text":"Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): an unknown tag (unknown-1) was seen on 3 trips over 1 days.","verified":"numbers-and-receipts","ts_ms":1796464137490}
-{"id":"R3","source":"rules","facts":"F3","text":"Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): an unknown device (uid 271) made 1 location requests; status: blocked.","verified":"numbers-and-receipts","ts_ms":1796464137490}
+{"id":"R1","source":"rules","facts":"F1","text":"Rule-based summary (synthetic demo week): this car's location went to the cloud service under 84 signed receipts on 7 nights between midnight and 5 am (receipts #4 to #105).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":219,"receipts":"#4-#105","stale":false,"ts_ms":1796467838451}
+{"id":"R2","source":"rules","facts":"F2","text":"Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): an unknown tag (unknown-1) was seen on 2 trips over 1 day.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":219,"receipts":"","stale":false,"ts_ms":1796467838451}
+{"id":"R3","source":"rules","facts":"F3","text":"Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): an unknown device (uid 271) made 1 location request; status: flagged.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":219,"receipts":"","stale":false,"ts_ms":1796467838451}
 PASS A4
 ===== A5. Privacy and access control =====
 no coordinate pattern in /api/insights
 POST /api/insights without Origin: HTTP 403
 uid 220 refused on /dev/detect, /dev/detect-insights, /dev/detect-verify
 PASS A5
+===== A6. G3a-05: long insights never blank the list =====
+16 long, quote-heavy insights accepted=16; GET /api/insights HTTP 200: ai=16 rules=3 (9956 bytes)
+PASS A6
 T-AI-1 acceptance suite complete.
 ### exit=0
 ```
 
 ## Regression summary lines
 ```text
-### suite=run_g1_actions branch tt/httpd git 3872f41 clean; target B (ssh 2223); 2026-12-05T09:48:59Z
+### suite=run_g1_actions branch tt/httpd git 1922816 clean; target B (ssh 2223); 2026-12-05T10:50:42Z
 PASS G1-01
 PASS G1-04
 G1 actions checks complete.
 ### exit=0
 
-### suite=run_c1 branch tt/httpd git 3872f41 clean; target B (ssh 2223); 2026-12-05T09:49:02Z
-PASS 1: request seq=4978 held; mode stays unfollow; signed driver|mode-request|sharing; held event
+### suite=run_c1 branch tt/httpd git 1922816 clean; target B (ssh 2223); 2026-12-05T10:50:47Z
+PASS 1: request seq=222 held; mode stays unfollow; signed driver|mode-request|sharing; held event
 PASS 2: uids 0/200/220 refused with EACCES; 5 refusal events; 1 signed confirm-refused (bounded)
-PASS 3: request seq=4978 committed by uid 205; signed in-car|mode-confirm + driver|mode|sharing; committed event
-PASS 4: sharing->unfollow and sharing->discreet applied at once, no hold; unfollow window starts at seq 4989
-PASS 5: request seq=4990 expired after 15014 ms by kernel timer pulse; signed; mode stays unfollow
+PASS 3: request seq=222 committed by uid 205; signed in-car|mode-confirm + driver|mode|sharing; committed event
+PASS 4: sharing->unfollow and sharing->discreet applied at once, no hold; unfollow window starts at seq 233
+PASS 5: request seq=234 expired after 15004 ms by kernel timer pulse; signed; mode stays unfollow
 PASS 6: cancel (uid 200), supersede and tighten each end the hold with a signed mode-cancel
 PASS 7: proof stable across held/cancelled/expired/voided requests and SIGKILL restarts
 PASS 8: reset signed (driver|demo-reset) and held; commits only on uid 205; unsigned state write rejected
 PASS 9
-PASS 1: proof line accurate (since_seq=5025, refused=10, cloud_disclosures=0, verified=1)
-PASS 2: live ledger verified; 1-byte data-edit tamper detected at entry 5019
+PASS 1: proof line accurate (since_seq=268, refused=10, cloud_disclosures=0, verified=1)
+PASS 2: live ledger verified; 1-byte data-edit tamper detected at entry 263
 PASS 3: 1,000 refusals coalesced into 2 signed ledger line(s)
 10 blocked SOS unblock+disconnect cycles completed cleanly (SOS_WAITERS_MAX=8).
 PASS 4: SOS blocks in REPLY, unblock/disconnect leaks 0 slots, survives slay locd
@@ -153,7 +157,6 @@ PASS A6
 PASS A6 growth policy
 M1 target checks complete.
 PASS 1: metadata stat clean; obd_gw(0/FIFO), obd_sim(270,271/OTHER), ble_sim(280/OTHER) active
-normalized: dongle was blocked by an earlier run; unblocked via locd + in-car confirm
 PASS 2: scanner known, dongle flagged, spoofed role & non-driver control refused
 PASS 3: block/refuse/log/unblock flow verified
 PASS 4: BLE unknown-1 flagged across trips, known items quiet, /dev/ble protected
@@ -162,17 +165,17 @@ T-CORE-3 acceptance suite complete.
 C1 acceptance suite complete.
 ### exit=0
 
-### suite=run_m2 branch tt/httpd git 3872f41 clean; target B (ssh 2223); 2026-12-05T09:51:48Z
+### suite=run_m2 branch tt/httpd git 1922816 clean; target B (ssh 2223); 2026-12-05T10:53:30Z
 F1 PASS: root & uid 200 ls -l /dev/location* clean (0 false refusals); uid 300 open refused.
 F3 PASS: held handle downgraded exact -> city with 0 revoked refusals.
 F4 + A-m1 PASS: 0 non-root children (uids 200..280) hold super.log.
 PASS B1
-R3 PASS: Last-Event-ID anchor=4997 replayed from id=4998.
+R3 PASS: Last-Event-ID anchor=1558 replayed from id=1559.
 PASS B2
 C1 + D6 PASS: loosening held pending, uids 200/220/300 refused confirm, uid 205 committed.
 C2 PASS: reset_demo transitioned via locd with signed receipt.
 G0-04 / B-1 + N1 PASS: all 8 cross-origin / headerless / Origin-less / spoofed-Host POSTs rejected with 403.
-C8 PASS: /api/state responded in 0.019560s (< 0.100s) during concurrent kill_guardian.
+C8 PASS: /api/state responded in 0.018471s (< 0.100s) during concurrent kill_guardian.
 B4.6 PASS: 20/20 concurrent SSE clients received live event; 0 FDs leaked (10 -> 10).
 PASS B4
 B5 PASS: 10 non-driver UIDs (30 privileged IPC calls) 100% refused and logged (30 refusal events).
@@ -180,8 +183,12 @@ B6 + C4 + G1-C6 PASS: block is immediate; unblock held until the uid-205 confirm
 M2 + G1 target checks complete.
 ### exit=0
 
-### suite=contract branch tt/httpd git 3872f41 clean; target B (ssh 2223); 2026-12-05T09:52:03Z
+### suite=contract branch tt/httpd git 1922816 clean; target B (ssh 2223); 2026-12-05T10:53:45Z
 Total: 20 passed, 0 failed
 ### exit=0
 
 ```
+
+## Earlier measurement kept for reference
+
+G1-C5 keep-alive through the QEMU forward was measured on `b39acef` (see git history of this file). Browser loads rendered 10/10, and kept-alive clients lost 14/600 requests; this run does not repeat it.

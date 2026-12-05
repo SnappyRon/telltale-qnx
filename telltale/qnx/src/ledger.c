@@ -187,6 +187,15 @@ static void apply_proof_line(const char *line, size_t len, struct tt_proof *proo
         return;
     *p5 = '\0';
 
+    /* G3a-04: seeding is idempotent per demo session, decided from the ledger. */
+    if (strcmp(client, "guardian") == 0 && strcmp(precision, "seed-synthetic") == 0) {
+        proof->seeded = true;
+        return;
+    }
+    if (strcmp(client, "driver") == 0 && strcmp(precision, "demo-reset") == 0) {
+        proof->seeded = false;
+        return;
+    }
     if (strcmp(client, "driver") == 0 && strcmp(precision, "mode") == 0) {
         int signed_mode = -1;
         for (int m = TT_UNFOLLOW; m < TT_MODE_COUNT; ++m)

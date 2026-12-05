@@ -94,6 +94,14 @@
               "simulator-counter"
             ],
             "description": "D-AI-02: what the fact rests on"
+          },
+          "count_synthetic": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "count_live": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "description": "Counts only: no coordinates (T-AI-1 principle 1)."
