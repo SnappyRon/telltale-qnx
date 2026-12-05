@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/fact.schema.json",
+  "title": "SSE fact event (D7)",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "id",
+    "ts_ms"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^F[0-9]+$"
+    },
+    "ts_ms": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

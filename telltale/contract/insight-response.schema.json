@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/insight-response.schema.json",
+  "title": "POST /api/insights response (D7): 200 accepted / 422 rejected",
+  "type": "object",
+  "oneOf": [
+    {
+      "required": [
+        "accepted",
+        "insight"
+      ],
+      "properties": {
+        "accepted": {
+          "const": true
+        },
+        "insight": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": [
+            "id",
+            "source",
+            "facts",
+            "text",
+            "ts_ms"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "ai",
+                "rules"
+              ]
+            },
+            "facts": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "ts_ms": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "description": "Accepted by the QNX referee; numbers rendered by QNX from facts."
+        }
+      }
+    },
+    {
+      "required": [
+        "accepted",
+        "reasons"
+      ],
+      "properties": {
+        "accepted": {
+          "const": false
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        }
+      }
+    }
+  ]
+}

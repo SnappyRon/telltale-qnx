@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/insights.schema.json",
+  "title": "GET /api/insights response (D7)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "insights"
+  ],
+  "properties": {
+    "insights": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "id",
+          "source",
+          "facts",
+          "text",
+          "ts_ms"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "ai",
+              "rules"
+            ]
+          },
+          "facts": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "ts_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "description": "Accepted by the QNX referee; numbers rendered by QNX from facts."
+      }
+    }
+  }
+}

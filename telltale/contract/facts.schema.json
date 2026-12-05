@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/facts.schema.json",
+  "title": "GET /api/facts response (D7)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "facts"
+  ],
+  "properties": {
+    "facts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "id",
+          "kind",
+          "source"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^F[0-9]+$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "overnight_polling",
+              "ble_following",
+              "obd_location_requests"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "ledger",
+              "ble",
+              "obd"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "nights": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "seq_from": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "seq_to": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "synthetic": {
+            "type": "boolean"
+          },
+          "chain_verified": {
+            "type": "boolean"
+          },
+          "trips": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "requests": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "uid": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tag": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "description": "Counts only: no coordinates (T-AI-1 principle 1)."
+      }
+    }
+  }
+}

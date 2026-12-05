@@ -731,6 +731,15 @@ int main(void)
         }
     }
 
+    /* A-m1: a non-root process must not hold tt_super's super.log. Log to our
+     * own append-only file (opened as root) before dropping privileges. */
+    int log_fd = open(TT_HOME "/detect.log", O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0640);
+    if (log_fd == -1 || dup2(log_fd, STDOUT_FILENO) == -1 || dup2(log_fd, STDERR_FILENO) == -1) {
+        perror("tt_detect: open detect.log");
+        return EXIT_FAILURE;
+    }
+    (void)close(log_fd);
+
     /* Drop to the detector's own uid, then deny every ability. */
     if (tt_set_identity(TT_DETECT) == -1) {
         perror("tt_detect: drop to detector uid");

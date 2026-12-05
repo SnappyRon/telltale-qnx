@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/insight.schema.json",
+  "title": "SSE insight event (D7)",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "id",
+    "source",
+    "facts",
+    "text",
+    "ts_ms"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "ai",
+        "rules"
+      ]
+    },
+    "facts": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    },
+    "ts_ms": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

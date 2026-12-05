@@ -298,7 +298,14 @@ async function main() {
     'ledger-verify.schema.json',
     'control-request.schema.json',
     'control-response.schema.json',
-    'history.schema.json'
+    'history.schema.json',
+    // T-AI-1 / D7 (proposed)
+    'facts.schema.json',
+    'insights.schema.json',
+    'insight-request.schema.json',
+    'insight-response.schema.json',
+    'fact.schema.json',
+    'insight.schema.json'
   ];
 
   console.log('Loading schemas...');
@@ -411,6 +418,37 @@ async function main() {
       }
     }
 
+    // T-AI-1 / D7: facts and insights exist only on the live QNX target (the mock has none yet).
+    if (targetUrl) {
+      for (const [ep, id] of [
+        ['/api/facts', 'facts'],
+        ['/api/insights', 'insights'],
+      ] as const) {
+        console.log(`\nTesting GET ${ep}...`);
+        const { data, status } = await fetchJson(`${baseUrl}${ep}`);
+        const schema = validator.schemas.get(`https://telltale.qnx/contract/${id}.schema.json`)!;
+        const errors = status === 200 ? validator.validate(data, schema) : [{ path: '', message: `HTTP ${status}` }];
+        console.log(errors.length === 0 ? '  ✓ Valid' : `  ✗ ${errors.map(e => `${e.path}: ${e.message}`).join('; ')}`);
+        results.push({ endpoint: `GET ${ep}`, passed: errors.length === 0, errors });
+      }
+      const insightRes = validator.schemas.get('https://telltale.qnx/contract/insight-response.schema.json')!;
+      for (const [label, text, want] of [
+        ['accepted', 'The cloud read the location {F1.count} times on {F1.nights} nights.', 200],
+        ['rejected', 'The cloud read the location 47 times.', 422],
+      ] as const) {
+        console.log(`\nTesting POST /api/insights (${label})...`);
+        const r = await fetch(`${baseUrl}/api/insights`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', Origin: baseUrl },
+          body: JSON.stringify({ text }),
+        });
+        const body = await r.json();
+        const errors = r.status === want ? validator.validate(body, insightRes) : [{ path: '', message: `HTTP ${r.status}, expected ${want}` }];
+        console.log(errors.length === 0 ? '  ✓ Valid' : `  ✗ ${errors.map(e => `${e.path}: ${e.message}`).join('; ')}`);
+        results.push({ endpoint: `POST /api/insights (${label})`, passed: errors.length === 0, errors });
+      }
+    }
+
     // Test POST /api/control with various valid actions
     console.log('\nTesting POST /api/control...');
     const controlRequestSchema = validator.schemas.get('https://telltale.qnx/contract/control-request.schema.json')!;
@@ -514,6 +552,8 @@ async function main() {
       refusal: validator.schemas.get('https://telltale.qnx/contract/refusal.schema.json')!,
       mode: validator.schemas.get('https://telltale.qnx/contract/mode.schema.json')!,
       mode_request: validator.schemas.get('https://telltale.qnx/contract/mode_request.schema.json')!,
+      fact: validator.schemas.get('https://telltale.qnx/contract/fact.schema.json')!,
+      insight: validator.schemas.get('https://telltale.qnx/contract/insight.schema.json')!,
       crash: validator.schemas.get('https://telltale.qnx/contract/crash.schema.json')!,
       guardian_restart: validator.schemas.get('https://telltale.qnx/contract/guardian_restart.schema.json')!,
       obd: validator.schemas.get('https://telltale.qnx/contract/obd.schema.json')!,

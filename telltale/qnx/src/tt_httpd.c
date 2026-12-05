@@ -62,7 +62,10 @@ struct http_conn {
 enum job_kind {
     JOB_VERIFY_LEDGER = 1,
     JOB_CONTROL_ACTION = 2,
-    JOB_LOG_REFUSAL = 3
+    JOB_LOG_REFUSAL = 3,
+    JOB_FACTS = 4,          /* T-AI-1: GET /api/facts */
+    JOB_INSIGHTS_GET = 5,   /* T-AI-1: GET /api/insights */
+    JOB_INSIGHT_POST = 6    /* T-AI-1: POST /api/insights (QNX referee) */
 };
 
 struct work_job {
@@ -70,6 +73,7 @@ struct work_job {
     size_t conn_idx;
     enum job_kind kind;
     char arg[44];
+    char *payload; /* T-AI-1: heap request body for JOB_INSIGHT_POST, freed by the worker */
 };
 
 struct work_result {
@@ -77,6 +81,7 @@ struct work_result {
     size_t conn_idx;
     int http_code;
     char json[256];
+    char *big; /* T-AI-1: heap response body (facts/insights); freed after responding */
 };
 
 struct sse_item {
@@ -297,7 +302,8 @@ static bool valid_sse_type(const char *t)
 {
     static const char *const types[] = {
         "disclosure", "refusal", "mode", "mode_request", "crash",
-        "guardian_restart", "obd", "ble", "ledger_verify"
+        "guardian_restart", "obd", "ble", "ledger_verify",
+        "fact", "insight" /* T-AI-1 */
     };
     for (size_t i = 0; i < sizeof types / sizeof types[0]; ++i)
         if (strcmp(t, types[i]) == 0)
@@ -894,6 +900,7 @@ struct hist_rec {
     double lat;
     double lon;
     bool parked;
+    bool synthetic; /* T-AI-1: from a labelled replay receipt */
 };
 
 static int cmp_hist(const void *a, const void *b)
@@ -920,81 +927,101 @@ static void handle_get_history(struct http_conn *c, const char *query, int64_t n
         wall_ms = 1796400000000;
     const int64_t day_ms = INT64_C(86400000);
     const int64_t tz_ms = (int64_t)utc_offset_min * INT64_C(60000);
-    int64_t local_ms = wall_ms + tz_ms;
-    int64_t local_midnight = (local_ms / day_ms) * day_ms;
-    int64_t midnight_utc_ms = local_midnight - tz_ms;
     int64_t cutoff_ms = wall_ms - (int64_t)hours * INT64_C(3600000);
 
-    struct hist_rec recs[256];
-    size_t nrecs = 0;
-
-    static const int day_mins[3] = {9 * 60, 13 * 60, 17 * 60 + 30};
-    const size_t n_wp = sizeof sydney_loop / sizeof sydney_loop[0];
-    for (int d = 6; d >= 0; --d) {
-        int64_t day_start = midnight_utc_ms - (int64_t)d * day_ms;
-        for (int i = 0; i < 3; ++i) {
-            int64_t ts = day_start + (int64_t)day_mins[i] * INT64_C(60000);
-            if (ts >= cutoff_ms && ts <= wall_ms && nrecs < 256) {
-                const struct waypoint_ref *wp = &sydney_loop[(size_t)(d * 3 + i) % n_wp];
-                recs[nrecs++] = (struct hist_rec){
-                    .ts_ms = ts,
-                    .lat = wp->lat + (d % 4) * 0.0002,
-                    .lon = wp->lon + (i % 3) * 0.0002,
-                    .parked = false
-                };
-            }
-        }
+    /* T-AI-1 / D0-F09 / C7: history is derived from the signed ledger only.
+     * Cloud receipts are the records; a synthetic replay receipt carries its
+     * simulated time in the data ("syn@<ms>:<lat>,<lon>", signed by locd) and
+     * counts as "parked" when it falls 00:00-05:00 local. No literals. */
+    /* Grows as needed (bounded); the most recent HIST_OUT_MAX are returned. */
+    enum { HIST_ROWS_MAX = 4096, HIST_OUT_MAX = 1000 };
+    size_t rcap = 512, nrecs = 0;
+    struct hist_rec *recs = malloc(rcap * sizeof *recs);
+    if (recs == NULL) {
+        respond_error(c, 500, NULL, "Out of memory", now_ms);
+        return;
     }
-
-    static const int night_counts[4] = {11, 12, 12, 12};
-    for (int n = 0; n < 4; ++n) {
-        int64_t start = midnight_utc_ms - (int64_t)n * day_ms + INT64_C(20) * INT64_C(60000);
-        if (start + (int64_t)night_counts[n] * INT64_C(12) * INT64_C(60000) > wall_ms)
-            start -= INT64_C(4) * day_ms;
-        for (int k = 0; k < night_counts[n]; ++k) {
-            int64_t ts = start + (int64_t)k * INT64_C(12) * INT64_C(60000);
-            if (ts >= cutoff_ms && ts <= wall_ms && nrecs < 256) {
-                recs[nrecs++] = (struct hist_rec){
-                    .ts_ms = ts,
-                    .lat = sydney_loop[0].lat,
-                    .lon = sydney_loop[0].lon,
-                    .parked = true
-                };
-            }
-        }
-    }
-
-    struct ledger_row *rows = calloc(32, sizeof *rows);
-    if (rows != NULL) {
-        size_t lcount = load_recent_ledger(rows, 32);
-        for (size_t i = 0; i < lcount && nrecs < 256; ++i) {
-            if (strcmp(rows[i].client, "cloud") != 0 || rows[i].ts_ms < cutoff_ms)
+    int fd = open(TT_LEDGER, O_RDONLY | O_CLOEXEC);
+    if (fd != -1) {
+        char chunk[4096], line[320];
+        size_t llen = 0;
+        for (;;) {
+            ssize_t n = read(fd, chunk, sizeof chunk);
+            if (n == -1 && errno == EINTR)
                 continue;
-            double rlat = 0.0, rlon = 0.0;
-            if (sscanf(rows[i].data, "%lf,%lf", &rlat, &rlon) == 2) {
-                recs[nrecs++] = (struct hist_rec){
-                    .ts_ms = rows[i].ts_ms, .lat = rlat, .lon = rlon, .parked = false
+            if (n <= 0)
+                break;
+            for (ssize_t i = 0; i < n; ++i) {
+                if (chunk[i] != '\n') {
+                    if (llen + 1 < sizeof line)
+                        line[llen++] = chunk[i];
+                    continue;
+                }
+                line[llen] = '\0';
+                llen = 0;
+                char *f[6];
+                char *q = line;
+                int k = 0;
+                for (; k < 6 && q != NULL; ++k) {
+                    f[k] = q;
+                    q = strchr(q, '|');
+                    if (q != NULL)
+                        *q++ = '\0';
+                }
+                if (k < 6 || strcmp(f[2], "cloud") != 0)
+                    continue;
+                int64_t ts = strtoll(f[1], NULL, 10);
+                const char *coords = f[4];
+                bool syn = strncmp(f[4], "syn@", 4) == 0;
+                if (syn) {
+                    char *e;
+                    long long sim = strtoll(f[4] + 4, &e, 10);
+                    if (e == f[4] + 4 || *e != ':' || sim <= 0)
+                        continue;
+                    ts = (int64_t)sim;
+                    coords = e + 1;
+                }
+                double rlat = 0.0, rlon = 0.0;
+                if (ts < cutoff_ms || ts > wall_ms || sscanf(coords, "%lf,%lf", &rlat, &rlon) != 2)
+                    continue;
+                int64_t local = ts + tz_ms;
+                struct hist_rec r = {
+                    .ts_ms = ts, .lat = rlat, .lon = rlon,
+                    .parked = syn && local >= 0 && (local % day_ms) < INT64_C(5) * 3600000,
+                    .synthetic = syn
                 };
+                if (nrecs == rcap && rcap < HIST_ROWS_MAX) {
+                    struct hist_rec *grown = realloc(recs, rcap * 2 * sizeof *recs);
+                    if (grown != NULL) {
+                        recs = grown;
+                        rcap *= 2;
+                    }
+                }
+                if (nrecs < rcap)
+                    recs[nrecs++] = r;
             }
         }
-        free(rows);
+        (void)close(fd);
     }
 
     qsort(recs, nrecs, sizeof recs[0], cmp_hist);
+    size_t first = nrecs > HIST_OUT_MAX ? nrecs - HIST_OUT_MAX : 0; /* most recent */
 
     struct dynbuf out;
     if (!buf_init(&out, 8192)) {
+        free(recs);
         respond_error(c, 500, NULL, "Out of memory", now_ms);
         return;
     }
     bool ok = buf_append(&out, "{\"synthetic\":true,\"records\":[", 29);
-    for (size_t i = 0; ok && i < nrecs; ++i) {
+    for (size_t i = first; ok && i < nrecs; ++i) {
         ok = buf_printf(&out,
-            "%s{\"ts_ms\":%" PRId64 ",\"client\":\"cloud\",\"lat\":%.6f,\"lon\":%.6f,\"parked\":%s}",
-            i == 0 ? "" : ",", recs[i].ts_ms, recs[i].lat, recs[i].lon,
-            recs[i].parked ? "true" : "false");
+            "%s{\"ts_ms\":%" PRId64 ",\"client\":\"cloud\",\"lat\":%.6f,\"lon\":%.6f,\"parked\":%s,\"synthetic\":%s}",
+            i == first ? "" : ",", recs[i].ts_ms, recs[i].lat, recs[i].lon,
+            recs[i].parked ? "true" : "false", recs[i].synthetic ? "true" : "false");
     }
     ok = ok && buf_append(&out, "]}", 2);
+    free(recs);
     if (!ok) {
         free(out.data);
         respond_error(c, 500, NULL, "History serialization failed", now_ms);
@@ -1055,6 +1082,85 @@ static void wait_guardian_ready_worker(uint32_t min_restarts, bool check_restart
     }
 }
 
+/* T-AI-1: wraps NDJSON lines from a tt_detect device as {"<key>":[...]}. */
+static char *ndjson_array(const char *dev, const char *key)
+{
+    int fd = open(dev, O_RDONLY | O_CLOEXEC);
+    if (fd == -1)
+        return NULL;
+    size_t cap = 20000, len = 0;
+    char *raw = malloc(cap);
+    if (raw == NULL) {
+        (void)close(fd);
+        return NULL;
+    }
+    for (;;) {
+        ssize_t n = read(fd, raw + len, cap - 1 - len);
+        if (n == -1 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            break;
+        len += (size_t)n;
+        if (len + 1 >= cap)
+            break;
+    }
+    (void)close(fd);
+    raw[len] = '\0';
+    char *out = malloc(len + strlen(key) + 32);
+    if (out == NULL) {
+        free(raw);
+        return NULL;
+    }
+    size_t o = (size_t)sprintf(out, "{\"%s\":[", key);
+    bool first = true;
+    for (char *line = strtok(raw, "\n"); line != NULL; line = strtok(NULL, "\n")) {
+        if (line[0] != '{')
+            continue;
+        o += (size_t)sprintf(out + o, "%s%s", first ? "" : ",", line);
+        first = false;
+    }
+    sprintf(out + o, "]}");
+    free(raw);
+    return out;
+}
+
+static void run_ai_job(const struct work_job *job, struct work_result *res)
+{
+    res->http_code = 500;
+    snprintf(res->json, sizeof res->json, "{\"ok\":false,\"error\":\"Detector unavailable\"}");
+    if (job->kind == JOB_FACTS || job->kind == JOB_INSIGHTS_GET) {
+        res->big = ndjson_array(job->kind == JOB_FACTS ? "/dev/detect" : "/dev/detect-insights",
+                                job->kind == JOB_FACTS ? "facts" : "insights");
+        if (res->big != NULL)
+            res->http_code = 200;
+        return;
+    }
+    /* JOB_INSIGHT_POST: write "source=ai\n<template>" to the referee, read the verdict. */
+    int fd = open("/dev/detect-verify", O_RDWR | O_CLOEXEC);
+    if (fd == -1 || job->payload == NULL) {
+        if (fd != -1)
+            (void)close(fd);
+        return;
+    }
+    char verdict[1100];
+    ssize_t n = -1;
+    if (tt_write_all(fd, job->payload, strlen(job->payload)) == 0) {
+        do {
+            n = read(fd, verdict, sizeof verdict - 1);
+        } while (n == -1 && errno == EINTR);
+    }
+    (void)close(fd);
+    if (n <= 0)
+        return;
+    verdict[n] = '\0';
+    char *nl = strrchr(verdict, '\n');
+    if (nl != NULL)
+        *nl = '\0';
+    res->big = strdup(verdict);
+    if (res->big != NULL)
+        res->http_code = strstr(verdict, "\"accepted\":true") != NULL ? 200 : 422;
+}
+
 static void run_work_job(const struct work_job *job, struct work_result *res)
 {
     memset(res, 0, sizeof *res);
@@ -1065,6 +1171,11 @@ static void run_work_job(const struct work_job *job, struct work_result *res)
     if (job->kind == JOB_LOG_REFUSAL) {
         (void)call_super_worker(TT_SUP_HTTP_REFUSAL, job->arg, &rep);
         res->job_id = 0;
+        return;
+    }
+
+    if (job->kind == JOB_FACTS || job->kind == JOB_INSIGHTS_GET || job->kind == JOB_INSIGHT_POST) {
+        run_ai_job(job, res);
         return;
     }
 
@@ -1176,14 +1287,19 @@ static void *control_worker(void *arg)
 
         struct work_result res;
         run_work_job(&job, &res);
-        if (res.job_id == 0)
+        free(job.payload);
+        if (res.job_id == 0) {
+            free(res.big);
             continue;
+        }
 
         if (pthread_mutex_lock(&work_mtx) == EOK) {
             if (done_count < WORK_QUEUE_CAP) {
                 size_t slot = (done_head + done_count) % WORK_QUEUE_CAP;
                 done_jobs[slot] = res;
                 ++done_count;
+            } else {
+                free(res.big);
             }
             (void)pthread_mutex_unlock(&work_mtx);
         }
@@ -1215,6 +1331,27 @@ static bool enqueue_job(size_t conn_idx, enum job_kind kind, const char *arg, ui
     return ok;
 }
 
+/* T-AI-1: like enqueue_job, but hands a heap payload to the worker (owned on success). */
+static bool enqueue_job_payload(size_t conn_idx, enum job_kind kind, char *payload, uint64_t *id_out)
+{
+    bool ok = false;
+    if (pthread_mutex_lock(&work_mtx) != EOK)
+        return false;
+    if (job_count < WORK_QUEUE_CAP) {
+        uint64_t id = next_job_id++;
+        size_t slot = (job_head + job_count) % WORK_QUEUE_CAP;
+        pending_jobs[slot] = (struct work_job){
+            .job_id = id, .conn_idx = conn_idx, .kind = kind, .payload = payload
+        };
+        ++job_count;
+        *id_out = id;
+        ok = true;
+        (void)pthread_cond_signal(&work_cv);
+    }
+    (void)pthread_mutex_unlock(&work_mtx);
+    return ok;
+}
+
 static void drain_completed_jobs(int64_t now_ms)
 {
     char sink[64];
@@ -1239,8 +1376,9 @@ static void drain_completed_jobs(int64_t now_ms)
         if (res.conn_idx < MAX_CONNS) {
             struct http_conn *c = &conns[res.conn_idx];
             if (c->state == CONN_PENDING_WORK && c->job_id == res.job_id)
-                respond_json(c, res.http_code, res.json, now_ms);
+                respond_json(c, res.http_code, res.big != NULL ? res.big : res.json, now_ms);
         }
+        free(res.big);
     }
 }
 
@@ -1568,6 +1706,118 @@ static void handle_post_control(struct http_conn *c, const struct req_headers *h
     c->deadline_ms = now_ms + WORK_TIMEOUT_MS;
 }
 
+/* T-AI-1: GET /api/facts and GET /api/insights run on the worker (tt_detect
+ * verifies the ledger on every read, so never on the poll() thread, C8). */
+static void handle_ai_get(struct http_conn *c, enum job_kind kind, int64_t now_ms)
+{
+    uint64_t jid = 0;
+    if (!enqueue_job_payload(conn_index(c), kind, NULL, &jid)) {
+        respond_error(c, 503, NULL, "Control queue busy", now_ms);
+        return;
+    }
+    c->state = CONN_PENDING_WORK;
+    c->job_id = jid;
+    c->deadline_ms = now_ms + WORK_TIMEOUT_MS;
+}
+
+/* Decodes the top-level "text" string of {"text":"..."} (JSON escapes \" \\ \/
+ * \n \t \r and \u00XX). Any other key is ignored. Returns false if absent. */
+static bool parse_insight_text(const char *body, size_t len, char *out, size_t cap)
+{
+    const char *end = body + len;
+    const char *k = NULL;
+    for (const char *p = body; p + 7 <= end; ++p)
+        if (memcmp(p, "\"text\"", 6) == 0) {
+            k = p + 6;
+            break;
+        }
+    if (k == NULL)
+        return false;
+    k = skip_ws(k, end);
+    if (k >= end || *k != ':')
+        return false;
+    k = skip_ws(k + 1, end);
+    if (k >= end || *k != '"')
+        return false;
+    size_t o = 0;
+    for (const char *p = k + 1; p < end; ++p) {
+        if (o + 2 >= cap)
+            return false;
+        unsigned char ch = (unsigned char)*p;
+        if (ch == '"') {
+            out[o] = '\0';
+            return o > 0;
+        }
+        if (ch < 0x20)
+            return false;
+        if (ch != '\\') {
+            out[o++] = (char)ch;
+            continue;
+        }
+        if (++p >= end)
+            return false;
+        switch (*p) {
+        case '"': out[o++] = '"'; break;
+        case '\\': out[o++] = '\\'; break;
+        case '/': out[o++] = '/'; break;
+        case 'n': out[o++] = ' '; break;
+        case 't': out[o++] = ' '; break;
+        case 'r': out[o++] = ' '; break;
+        case 'u': {
+            if (end - p < 5)
+                return false;
+            unsigned v = 0;
+            for (int i = 1; i <= 4; ++i) {
+                if (!isxdigit((unsigned char)p[i]))
+                    return false;
+                v = v * 16 + (unsigned)(isdigit((unsigned char)p[i]) ? p[i] - '0' : (tolower((unsigned char)p[i]) - 'a' + 10));
+            }
+            if (v < 0x20 || v > 0x7e)
+                return false; /* ASCII only: the referee sees exactly what is shown */
+            out[o++] = (char)v;
+            p += 4;
+            break;
+        }
+        default:
+            return false;
+        }
+    }
+    return false;
+}
+
+static void handle_post_insight(struct http_conn *c, const struct req_headers *hdrs,
+                                const char *body, size_t len, int64_t now_ms)
+{
+    const char *tag = "g0-04";
+    const char *deny = check_g0_04(hdrs, &tag);
+    if (deny != NULL) {
+        (void)enqueue_job(0, JOB_LOG_REFUSAL, tag, NULL);
+        respond_error(c, 403, NULL, deny, now_ms);
+        return;
+    }
+    char text[601];
+    if (!parse_insight_text(body, len, text, sizeof text)) {
+        respond_error(c, 400, NULL, "Expected {\"text\":\"...\"} (ASCII, <= 600 chars)", now_ms);
+        return;
+    }
+    /* Insights from HTTP are always source=ai; rules insights exist only on QNX. */
+    char *payload = malloc(strlen(text) + 16);
+    if (payload == NULL) {
+        respond_error(c, 500, NULL, "Out of memory", now_ms);
+        return;
+    }
+    sprintf(payload, "source=ai\n%s", text);
+    uint64_t jid = 0;
+    if (!enqueue_job_payload(conn_index(c), JOB_INSIGHT_POST, payload, &jid)) {
+        free(payload);
+        respond_error(c, 503, NULL, "Control queue busy", now_ms);
+        return;
+    }
+    c->state = CONN_PENDING_WORK;
+    c->job_id = jid;
+    c->deadline_ms = now_ms + WORK_TIMEOUT_MS;
+}
+
 static bool parse_u64_strict(const char *s, uint64_t *out)
 {
     while (*s == ' ' || *s == '\t')
@@ -1874,6 +2124,10 @@ static void dispatch_http(struct http_conn *c, int64_t now_ms)
     }
 
     const char *body = c->in_buf + c->header_len;
+    if (strcmp(clean_path, "/api/insights") == 0 && is_post) { /* T-AI-1 */
+        handle_post_insight(c, &hdrs, body, c->content_len, now_ms);
+        return;
+    }
     if (strcmp(clean_path, "/api/control") == 0) {
         if (!is_post) {
             respond_error(c, 405, "Allow: POST\r\n", "Method not allowed", now_ms);
@@ -1898,6 +2152,10 @@ static void dispatch_http(struct http_conn *c, int64_t now_ms)
         handle_verify_ledger(c, now_ms);
     else if (strcmp(clean_path, "/api/history") == 0)
         handle_get_history(c, query, now_ms);
+    else if (strcmp(clean_path, "/api/facts") == 0) /* T-AI-1 */
+        handle_ai_get(c, JOB_FACTS, now_ms);
+    else if (strcmp(clean_path, "/api/insights") == 0) /* T-AI-1 */
+        handle_ai_get(c, JOB_INSIGHTS_GET, now_ms);
     else
         handle_static(c, clean_path, now_ms);
 }
