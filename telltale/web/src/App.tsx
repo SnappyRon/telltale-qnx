@@ -634,7 +634,10 @@ export function App() {
                 illustrative · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF
                 DULT
               </span>
-              <span class="ll-footer-hint">Press X for the QNX X-ray of this moment</span>
+              <span class="ll-footer-hint" data-testid="screen-footer-note">
+                Screen: the driver's display or phone (simulated in a browser) · Press X for the QNX
+                X-ray
+              </span>
             </footer>
           </>
         ) : (

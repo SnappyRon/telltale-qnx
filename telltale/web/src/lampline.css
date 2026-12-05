@@ -3327,3 +3327,17 @@ button.ll-ai-text:focus-visible {
 .ll-ai-row.is-open {
   gap: 2px 10px;
 }
+
+/* D8: in-car confirm framing */
+.ll-pending-demo {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--ll-text-3);
+}
+
+.ll-mode-lock {
+  display: inline-flex;
+  margin-left: 6px;
+  vertical-align: middle;
+  color: var(--ll-text-3);
+}

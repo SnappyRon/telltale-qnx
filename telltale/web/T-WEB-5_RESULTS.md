@@ -268,3 +268,25 @@ Trimmed to the T-WEB-5 lines; every other line is unchanged from the run above.
 === ALL ACCEPTANCE CRITERIA (W1–W27) PASSED ===
 ```
 The bundle is now 34.27 KB gzipped (single file). The screenshots were regenerated with 0 console errors and copied to `telltale/design/screens/build/` in this worktree and in the main repo. This was a layout-only change, so there was no live QNX re-run.
+
+## D8: in-car confirm framing (wording and labels only; no behaviour change)
+- **Toggle:** "Screen | QNX X-ray" (with an aria label). The footer note reads "Screen: the driver's display or phone (simulated in a browser)".
+- **Pending sub-line** (shown whenever a loosening is held, including while SOS is active): "Turning tracking back on needs the in-car button, so it can't be done from a phone or the internet."
+- **Pending body:** "Press the in-car confirm button to resume. Until then Unfollow stays on." Plus "Demo: the QNX console stands in for the in-car button."
+- **OBD unblock:** the same rule and words, adapted.
+- **Loosening mode buttons:** a lock glyph and the tooltip "Needs the in-car button".
+- **Signed records:** "(awaiting the in-car button)".
+- **Verify extended:**
+  - a new [D8] check (toggle label, footer note, sub-line, body, demo line, tooltip);
+  - W26 asserts the new OBD wording;
+  - FORBIDDEN_PATTERNS now includes "physical button", "only the driver" and "coercion".
+
+`npm run verify` (mock) → exit 0:
+```text
+[W4/W10/W18] dist/ total raw: 232.97 KB, total gzipped: 125.89 KB (limit 500 KB), JS+CSS+HTML gzipped: 34.54 KB (W18 limit: 150 KB)
+[D8] Screen toggle + footer note; pending sub-line, body and demo note; in-car tooltip verified.
+[W4/W18] Runtime requests strictly same-origin /api/* + self-hosted fonts (67 requests, 0 external)
+[W3/W10] 0 console errors and 0 page errors across full scenario + controls.
+=== ALL ACCEPTANCE CRITERIA (W1–W27) PASSED ===
+```
+The screenshots were regenerated (0 console errors) and copied to `telltale/design/screens/build/` here and in the main repo.

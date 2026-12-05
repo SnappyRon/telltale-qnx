@@ -67,7 +67,7 @@ function formatPlainRecord(entry: LedgerEntry): { actor: string; detail: string;
   if (entry.client === 'driver' && entry.precision === 'mode-request') {
     const m = entry.data.trim();
     const label = m === 'discreet' ? 'Discreet' : 'Sharing';
-    return { actor: 'You', detail: `Requested ${label} (awaiting car console)`, isMode: false };
+    return { actor: 'You', detail: `Requested ${label} (awaiting the in-car button)`, isMode: false };
   }
   if (entry.client === 'in-car') {
     return { actor: 'Car console', detail: 'Confirmed mode change', isMode: true };
@@ -76,7 +76,7 @@ function formatPlainRecord(entry: LedgerEntry): { actor: string; detail: string;
     return { actor: 'Your car', detail: 'Synthetic demo week added (labelled)', isMode: false };
   }
   if (entry.client === 'driver' && entry.precision === 'obd-unblock-request') {
-    return { actor: 'You', detail: 'Asked to unblock the port device (awaiting car console)', isMode: false };
+    return { actor: 'You', detail: 'Asked to unblock the port device (awaiting the in-car button)', isMode: false };
   }
   if (entry.client === 'guardian' && entry.precision === 'refused') {
     const match = entry.data.match(/^cloud:(\d+)$/);
@@ -151,13 +151,20 @@ export function DriverView({
       state.mode === 'unfollow'
         ? 'Still cut off while your request waits'
         : 'Still in Discreet while your request waits';
-    subheadline = 'Nothing changes until you confirm in the car.';
+    // D8: the network screen can only ask; a control wired to the car grants it.
+    subheadline =
+      "Turning tracking back on needs the in-car button, so it can't be done from a phone or the internet.";
   } else if (state.mode === 'unfollow') {
     headline = 'Cut off. The carmaker app gets nothing.';
     subheadline = 'Navigation stays exact in the car. Your insurer gets speed only. SOS is ready.';
   } else if (state.mode === 'discreet') {
     headline = 'Discreet: the carmaker app gets your city only';
     subheadline = 'About 11 km precision, so updates never stop suddenly. Navigation stays exact in the car.';
+  }
+  if (state.pending) {
+    // D8: whatever else is on screen, a held loosening states the rule once, under the headline.
+    subheadline =
+      "Turning tracking back on needs the in-car button, so it can't be done from a phone or the internet.";
   }
 
   // Condition M1: derive tracker status strictly from ble.status / ble.known and obd.status
@@ -414,8 +421,11 @@ export function DriverView({
                   Resume {state.pending.mode === 'sharing' ? 'sharing' : 'Discreet'} requested
                 </h2>
                 <p class="ll-pending-desc">
-                  Confirm on the car console to resume. Until then {modeTitle(state.mode)} stays on
-                  and nothing changes.
+                  Press the in-car confirm button to resume. Until then {modeTitle(state.mode)} stays
+                  on.
+                </p>
+                <p class="ll-pending-demo" data-testid="pending-demo-note">
+                  Demo: the QNX console stands in for the in-car button.
                 </p>
                 <div class="ll-pending-meta">
                   <span class="ll-chip ll-chip--cyan">⧗ WAITING FOR IN-CAR CONFIRMATION</span>
@@ -512,6 +522,9 @@ export function DriverView({
           ).map((seg) => {
             const isActive = state.mode === seg.id;
             const isPendingTarget = state.pending?.mode === seg.id;
+            // D8: only loosening (towards Sharing) is held for the in-car button; tightening is instant.
+            const rank = { sharing: 0, discreet: 1, unfollow: 2 } as const;
+            const needsInCar = rank[seg.id] < rank[state.mode];
             return (
               <button
                 key={seg.id}
@@ -521,6 +534,7 @@ export function DriverView({
                 }`}
                 aria-pressed={isActive}
                 aria-describedby={isPendingTarget ? 'pend-h' : undefined}
+                title={needsInCar ? 'Needs the in-car button' : undefined}
                 data-testid={`driver-mode-${seg.id}`}
                 disabled={busyAction !== null}
                 onClick={() => void onControl(seg.action)}
@@ -529,7 +543,14 @@ export function DriverView({
                   {seg.icon}
                 </span>
                 <span class="ll-mode-copy">
-                  <span class="ll-mode-title">{seg.title}</span>
+                  <span class="ll-mode-title">
+                    {seg.title}
+                    {needsInCar && (
+                      <span class="ll-mode-lock" aria-label="needs the in-car button">
+                        <LockIcon size={13} />
+                      </span>
+                    )}
+                  </span>
                   <span class="ll-mode-sub ll-sub-full">{seg.subFull}</span>
                   <span class="ll-mode-sub ll-sub-short">{seg.subShort}</span>
                   {isPendingTarget && (
@@ -767,11 +788,13 @@ export function DriverView({
               <div class="ll-obd-pending" role="status" data-testid="driver-obd-unblock-pending">
                 <ConsoleIcon size={18} />
                 <div>
-                  <div class="ll-obd-pending-title">Unblock requested · confirm on the car console</div>
+                  <div class="ll-obd-pending-title">Unblock requested</div>
                   <div class="ll-obd-pending-sub">
-                    The port device stays blocked until you confirm in the car. Expires by itself after
-                    15 s if not confirmed.
+                    Unblocking the port device needs the in-car button, so it can't be done from a phone
+                    or the internet. Press the in-car confirm button to unblock it; until then it stays
+                    blocked. Expires by itself after 15 s if not confirmed.
                   </div>
+                  <div class="ll-pending-demo">Demo: the QNX console stands in for the in-car button.</div>
                 </div>
               </div>
             )}
