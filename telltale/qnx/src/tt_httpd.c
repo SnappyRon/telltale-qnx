@@ -29,6 +29,8 @@ enum {
     SSE_RING_CAP = 500,
     SSE_OUT_CAP = 131072,
     CONN_TIMEOUT_MS = 3000,
+    KEEPALIVE_IDLE_MS = 5000,  /* G1-C5 */
+    KEEPALIVE_MAX = 100,       /* G1-C5 */
     WORK_TIMEOUT_MS = 5000,
     SSE_IDLE_MS = 90000,
     HEARTBEAT_MS = 15000,
@@ -52,6 +54,8 @@ struct http_conn {
     size_t header_len;
     size_t content_len;
     bool headers_done;
+    bool keep_alive;      /* G1-C5: reuse this connection after the response */
+    unsigned served;      /* G1-C5: responses sent on this connection */
     char in_buf[REQ_BUF_CAP];
     char *out_buf;
     size_t out_len;
@@ -290,9 +294,22 @@ static void flush_conn(struct http_conn *c, int64_t now_ms)
         if (c->state == CONN_SSE && now_ms > 0)
             c->deadline_ms = now_ms + SSE_IDLE_MS;
     }
-    if (c->state == CONN_WRITING)
-        close_conn(c);
-    else if (c->state == CONN_SSE) {
+    if (c->state == CONN_WRITING) {
+        /* G1-C5: HTTP/1.1 keep-alive. Fewer connections means less churn in
+         * QEMU's user-mode port forwarder (resets under bursts). No
+         * pipelining: if more bytes are already buffered, close instead. */
+        size_t used = c->header_len + c->content_len;
+        if (c->keep_alive && ++c->served < KEEPALIVE_MAX && c->in_len == used) {
+            c->state = CONN_READING;
+            c->in_len = c->header_len = c->content_len = 0;
+            c->headers_done = false;
+            c->keep_alive = false; /* re-decided for the next request */
+            c->out_len = c->out_sent = 0;
+            c->deadline_ms = (now_ms > 0 ? now_ms : tt_ms(CLOCK_MONOTONIC)) + KEEPALIVE_IDLE_MS;
+        } else {
+            close_conn(c);
+        }
+    } else if (c->state == CONN_SSE) {
         c->out_len = 0;
         c->out_sent = 0;
     }
@@ -513,9 +530,12 @@ static void respond_bytes(struct http_conn *c, int code, const char *ctype,
                         "Content-Type: %s\r\n"
                         "Content-Length: %zu\r\n"
                         "Cache-Control: no-store\r\n"
-                        "Connection: close\r\n"
+                        "%s"
                         "%s\r\n",
-                        code, status_phrase(code), ctype, len, extra_hdr ? extra_hdr : "");
+                        code, status_phrase(code), ctype, len,
+                        c->keep_alive ? "Connection: keep-alive\r\nKeep-Alive: timeout=5, max=100\r\n"
+                                      : "Connection: close\r\n",
+                        extra_hdr ? extra_hdr : "");
     if (hlen <= 0 || (size_t)hlen >= sizeof hdr) {
         close_conn(c);
         return;
@@ -547,6 +567,7 @@ static void respond_json(struct http_conn *c, int code, const char *json, int64_
 static void respond_error(struct http_conn *c, int code, const char *extra_hdr,
                           const char *msg, int64_t now_ms)
 {
+    c->keep_alive = false; /* G1-C5: errors close, so a half-read request never desyncs */
     struct dynbuf b;
     if (!buf_init(&b, 160)) {
         close_conn(c);
@@ -1625,6 +1646,7 @@ struct req_headers {
     bool has_ctype, dup_ctype;
     bool has_driver, dup_driver;
     bool has_last_id;
+    bool conn_close; /* G1-C5 */
     char host[128];
     char origin[192];
     char ctype[128];
@@ -2142,6 +2164,8 @@ static void dispatch_http(struct http_conn *c, int64_t now_ms)
             hdrs.has_host = true;
             snprintf(hdrs.host, sizeof hdrs.host, "%s", val);
             trim_ows(hdrs.host);
+        } else if (strcasecmp(cursor, "Connection") == 0) { /* G1-C5 */
+            hdrs.conn_close = strcasestr(val, "close") != NULL;
         } else if (strcasecmp(cursor, "Origin") == 0) {
             if (hdrs.has_origin)
                 hdrs.dup_origin = true;
@@ -2169,6 +2193,9 @@ static void dispatch_http(struct http_conn *c, int64_t now_ms)
             break;
         cursor = next + 2;
     }
+    /* G1-C5: HTTP/1.1 defaults to persistent connections unless the client
+     * says "Connection: close"; HTTP/1.0 is always closed. */
+    c->keep_alive = strcmp(version, "HTTP/1.1") == 0 && !hdrs.conn_close;
 
     char *qmark = strchr(target, '?');
     const char *query = NULL;

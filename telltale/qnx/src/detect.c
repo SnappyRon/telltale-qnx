@@ -81,7 +81,43 @@ static void verifier_loop(void)
     }
 }
 
+/* D7 note (Captain): cache the chain verification and re-verify only when the
+ * ledger head changes. The key is the file's size AND mtime/ctime: an append
+ * grows it; an in-place byte edit (same size) changes the times, so a tamper
+ * is never served from the cache. */
+static struct {
+    bool valid;
+    off_t size;
+    struct timespec mtime, ctime;
+    struct verify_result r;
+} verify_cache;
+static uint64_t verify_runs, verify_hits;
+
+static int request_verify_uncached(struct verify_result *r);
+
 static int request_verify(struct verify_result *r)
+{
+    struct stat st;
+    if (fstat(ledger_fd, &st) == 0 && verify_cache.valid && st.st_size == verify_cache.size &&
+        st.st_mtim.tv_sec == verify_cache.mtime.tv_sec && st.st_mtim.tv_nsec == verify_cache.mtime.tv_nsec &&
+        st.st_ctim.tv_sec == verify_cache.ctime.tv_sec && st.st_ctim.tv_nsec == verify_cache.ctime.tv_nsec) {
+        *r = verify_cache.r;
+        ++verify_hits;
+        return 0;
+    }
+    int rc = request_verify_uncached(r);
+    ++verify_runs;
+    verify_cache.valid = rc == 0 && fstat(ledger_fd, &st) == 0 && r->size == (int64_t)st.st_size;
+    if (verify_cache.valid) {
+        verify_cache.size = st.st_size;
+        verify_cache.mtime = st.st_mtim;
+        verify_cache.ctime = st.st_ctim;
+        verify_cache.r = *r;
+    }
+    return rc;
+}
+
+static int request_verify_uncached(struct verify_result *r)
 {
     char op = 'v';
     if (verify_req == -1 || tt_write_all(verify_req, &op, 1) == -1 ||
