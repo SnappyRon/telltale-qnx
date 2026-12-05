@@ -251,3 +251,150 @@ Optional, high wow (about 2 h): `locd` signs each accepted insight (`detect|insi
 - **The UI renders the badges from fields** (`source`, `synthetic`, `evidence`, `verified`), never from the text. Show "QNX checked: numbers and receipts, not interpretations", and receipt provenance on each insight.
 - **No unrefereed numbers next to insights:** retire the browser overnight counter, or label it "display only".
 - **Disclosure:** the README and Devpost text state that Claude (via the API) writes the explanations, QNX verifies them, and AI-assisted development is disclosed (`clarification-reply.md`). Never commit the key.
+
+---
+
+# Round 2: re-verification at `tt/httpd` @ `8cb4ebd` (Dec 5, ~11:00Z)
+
+This round runs under the new review policy: I am the mandatory second review for AI-trust code. The code under review is `b88ad22`, `e0c84ce`, `db7100a`, `1922816` and `8cb4ebd`, plus the Captain's approved D7 amendment (`CAPTAIN-DECISIONS-D0.md`, last section).
+
+## Evidence (my own)
+
+- **Build.** I built a scratch export of `8cb4ebd` with `tools/qnx-docker.sh 'make -C telltale/qnx clean all'`: exit 0, 29 `qcc` commands, **0 diagnostics**.
+- **Target C only, guarded** as in round 1: `target-c.env` sourced by its absolute path, `QNX_SSH_PORT=2224` asserted, the lock held. The guest answered `qnx-cockpit-c`.
+- **Clean ledger first.** Running `deploy.sh --stop`, I moved `detect.log events*.jsonl ledger.* obd_blocked runtime state super.state` to `/data/telltale/archive-auditor-g3a-1796468376/` (0 ledger files left), then ran a fresh `deploy.sh` (exit 0).
+- **`run_ai.sh`: exit 0.** A1–A6 PASS on the fresh ledger. F1 = **84 / 7 nights**, receipts #4–#105, and the independent recount matches. The second seeding was refused with EEXIST. After a demo-reset and a re-seed, F1 stayed at 84.
+- **Then my adversarial probes**, 10:59Z: about 60 POSTs, a locd restart, re-seed attempts, and an oversize batch. The excerpts are below.
+- **State left on C:** the ledger holds one seeding, plus the re-seed that `run_ai.sh` A2 makes after its demo-reset. F1 = 84. I restarted `tt_detect` to clear my insights.
+
+## Round-2 verdict for merging T-AI-1 to main: **PASS WITH ACTIONS**
+
+**Every round-1 finding was fixed as specified, and the fixes hold against the round-1 probes and most of the new ones:**
+- typed placeholders with units;
+- number-word, unit and accusation deny-lists;
+- `synthetic`, `evidence` and provenance on every insight;
+- idempotent seeding read from the ledger, with F1 deduplicated;
+- uid 291 for the verifier;
+- `/api/history` built on the worker;
+- coalesced refusals.
+
+**Some bypasses remain.** None of them comes from a fact being wrong; they are holes in a deny-list:
+- raw UTF-8 digits (R2-01);
+- some number forms;
+- an `httpd` buffer that truncates long accepted verdicts (R2-02);
+- the synthetic label dropping out if a live overnight receipt exists (R2-03).
+
+**Merge is acceptable now.** Before T-AI-2 connects an LLM (mock or real) to `POST /api/insights`, fix **R2-01, R2-02 and R2-03** (about 1 h in total, with `run_ai` cases). Until then, the README and video must say "every digit and number word", not "every number".
+
+## Status of round-1 findings
+
+| ID | Status | Evidence (target C @ `8cb4ebd`) |
+|---|---|---|
+| G3a-01 number words | **RESOLVED for the listed forms; residual bypasses → R2-01, R2-04** | 422: "forty-seven", "a dozen", "twice", "half", "four dozen", "a couple of", "twenty-first", `47`, "abc47def". **Accepted (200):** "XLVII", "Fortyseven", "Fourty", "Tens of", "thirteenth", "doubled/tripled", "a pair … a single", "f o r t y", "o-n-e", and **raw UTF-8 digits "٤٧", "４７", "²"** |
+| G3a-02 wrong slot | **RESOLVED** (with a cosmetic residual, R2-05) | 422: "{F1.seq_to} times", "{F3.uid} nights", "{F1.count} times", "[#{F1.count}]", "1977 … 271". A count now renders as "84 signed receipts", a uid as "uid 271". Residual 200s: "[#{F1.seq_to}] times" → "#105 times", "Read #4 nights", "{F1.window_end_h} times" → "5 am times", "84 signed receipts, times over" |
+| G3a-03 synthetic label | **RESOLVED on a synthetic-only ledger; can be stripped → R2-03** | Every insight and verdict carries `"synthetic":true,"evidence":"signed-receipts"`. R1 says "(synthetic demo week)". R2/R3 say `simulator-counter` |
+| G3a-04 re-seed inflation | **RESOLVED** (with a scope residual, R2-06) | `seed-week` → EEXIST; after a `slay locd` restart → EEXIST; `seed-week 14` → EEXIST. F1 stays 84 / 7. After demo-reset + re-seed (`run_ai` A2): 84 / 7, and the ledger holds 210 `cloud\|exact` rows deduplicated to 84 |
+| G3a-05 empty list on overflow | **RESOLVED** in `tt_detect`/`ndjson_array`; **new truncation in the POST path → R2-02** | `run_ai` A6: 16 long insights → `GET` 200 with ai=16, rules=3. My 20× batch: `GET` 200 with ai=16, rules=3 |
+| G3a-06 accusations, label spoof | **PARTLY** → R2-04 | 422: "prove", "stalking", "stalker", "Rule-based summary:". **Accepted:** "your partner is spying on you", "your ex is tracking you, an abuser", "definitely confirm surveillance", "staIking" (homoglyph), "s-talking", "Rule  based" (two spaces), "Rulebased", "Rules-based", "Rule–based" (en dash), "Every tracker" |
+| G3a-07 provenance | **RESOLVED** | `chain_head`, `receipts:"#4-#105"` and `stale:false` on every insight. The stale flag compares a signature of the cited fact values (`detect.c` `fact_sig`). Stale → true was **not exercised** on target |
+| G3a-08 history | **RESOLVED** (specialist part) | `JOB_HISTORY` runs on the worker; the top-level `synthetic` is computed. The web part (retiring `historyAnalysis` counts) is T-WEB-5, G3b |
+| G3a-09 verifier uid | **RESOLVED** | `pidin` on C: `tt_detect 290 10o` and `tt_detect 291 10o` |
+| G3a-10 SSE trust | **Open for Web** (T-WEB-5) | Event text is now capped at 240 bytes and carries `synthetic` |
+| G3a-11 fresh deploy, evidence | **RESOLVED** | `run_ai.sh` exit 0 straight after a clean-ledger deploy. The regenerated `AI_RESULTS.md` shows 84 on a clean ledger |
+| G3a-12 rejection flood | **RESOLVED** | `run_ai`: 18 rejections → 2 coalesced events (`count:13`). After my ~45 rejections, events.jsonl held 7 `insight-rejected` lines in total |
+| G3a-13 info | Unchanged | `TT_DEMO_BUILD` is still in the default Makefile; the README must say so |
+
+## New findings (round 2)
+
+**G3a-R2-01 · MAJOR · Raw non-ASCII bytes pass the "ASCII only" gate, so Unicode digits are accepted as verified**
+- **File:** `tt_httpd.c:1868` (`parse_insight_text` copies any byte other than `\` that is ≥ 0x20, including bytes ≥ 0x80; only `\uXXXX` escapes are limited to ASCII, at `:1891`); `detect.c:664` (unknown bytes are copied through).
+- **Evidence:**
+  ```
+  arabic-indic digits  HTTP 200 {... "text":"Arabic-Indic ٤٧ reads; 84 signed receipts.","verified":"numbers-and-receipts" ...}
+  fullwidth digits     HTTP 200 {... "text":"Fullwidth ４７ reads; ..."}
+  superscript two      HTTP 200 {... "text":"Superscript ² reads; ..."}
+  rule en-dash         HTTP 200 {... "text":"Rule–based summary: 84 signed receipts." ...}
+  ```
+  The 400 message itself promises "ASCII".
+- **Correction:**
+  - In `parse_insight_text`, return false for `ch >= 0x80`.
+  - In `referee()`, reject any byte ≥ 0x80 with the reason "non-ASCII text", as a second layer, because uid 200 can write `/dev/detect-verify` directly.
+  - Add both cases to `run_ai`.
+  - (T-AI-2) Normalise the LLM output to ASCII before posting: smart quotes → `'`, dashes → `-`.
+- **Owner:** specialist (+ T-AI-2).
+
+**G3a-R2-02 · MAJOR (small fix) · `tt_httpd` truncates long accepted verdicts to 1099 bytes and still returns HTTP 200**
+- **File:** `tt_httpd.c:1206` (`char verdict[1100]`), while `tt_detect`'s `VERDICT_CAP` is 2048.
+- **Evidence:** an accepted insight of "{F1.count}" followed by 480 escaped quotes gave:
+  ```
+  accepted quote-heavy: HTTP 200 bytes=1099 ... tail=\"","verified":"numbers-and-receipts","synthetic":
+  ```
+  The JSON is invalid and cut off **before `synthetic` and `evidence`**. A lenient client would show an accepted insight with no labels.
+- **Correction:**
+  - Size the buffer `verdict[2048 + 1]` and read in a loop until EOF.
+  - If the verdict fills the buffer, answer 500 instead of 200.
+  - Add a `run_ai` case: a long accepted insight whose POST response parses as JSON with `synthetic` present.
+- **Owner:** specialist.
+
+**G3a-R2-03 · MAJOR (honesty) · One live overnight cloud receipt strips the synthetic label from the whole F1 fact and its insights**
+- **File:** `detect.c:252`: `f1_synthetic = count_synthetic > 0 && count_live == 0`. The R1 template switches to the unlabelled wording when this is false (`refresh_facts`).
+- **Evidence (code reading; not reproduced on target):**
+  - Live disclosures are `cloud|exact` rows; I counted 210 `cloud|exact` rows on C. `scan_ledger` counts them when the real local time is 00:00–05:00.
+  - So the 84 synthetic receipts plus one real one at, say, 00:30 AEDT give F1 = 85 with `synthetic:false`, and R1 and every insight lose "(synthetic demo week)".
+  - The team works and may record after midnight AEDT.
+  - Not reproduced, because that would need a guest clock change or waiting until 13:00Z.
+- **Correction:**
+  - Make `synthetic` true when **any** counted receipt is synthetic, and add `"mixed":true` when `count_live > 0`.
+  - Have R1 say "(synthetic demo week{, plus N live})", rendering `{F1.count_live}` as a typed count.
+  - Or scope F1 to the synthetic rows of the current demo session, and report live overnight receipts as their own fact.
+  - Add a `run_ai` case that inserts a live overnight receipt (simulated time via a test hook, or skip with a note).
+- **Owner:** specialist.
+
+**G3a-R2-04 · MINOR · The deny-lists are incomplete for other number forms and accusations**
+- **File:** `detect.c:489-506`, `:551`.
+- **Evidence:** the 200s in the table above: Roman numerals, concatenated or misspelled cardinals, "tens", the ordinals thirteenth to nineteenth, "pair/single/double/triple", spaced-out letters; "spying", "abuser", "tracking you", "definitely", homoglyphs, "Rule  based", "Rulebased", "Rules-based".
+- **Correction (cheap, deterministic):**
+  1. Match number **stems** as prefixes (`twent`, `thirt`, `fort`, `fourt`, `fift`, `sixt`, `sevent`, `eight`, `ninet`, `hundred`, `thousand`, `million`) on the letters-only token.
+  2. Add `tens`, `teens`, `-teenth` and `-tieth` endings, plus `pair`, `single`, `double`, `triple`, `quadruple`, `dozen*`.
+  3. Reject all-uppercase tokens of 2 or more characters that match the Roman numeral pattern `^[IVXLCDM]+$`.
+  4. Normalise the text before the "rule" check (letters only, lower case, so "rulebased" and "rulesbased" are caught).
+  5. Add `spy`, `abus`, `harass`, `definitely`, `certainly`, `confirm` to the interpretation prefixes.
+
+  State plainly that the referee is a deterministic filter that covers digits, number words and listed phrases, not semantics. The UI keeps the "numbers and receipts, not interpretations" line. Spaced-out letters and homoglyphs are out of reach of any deny-list; accept that residual in writing.
+- **Owner:** specialist.
+
+**G3a-R2-05 · MINOR (cosmetic) · A receipt citation or hour followed by a unit word is accepted**
+- **File:** `detect.c` (citation branch sets `after_value = false`; `PH_HOUR` is not a value kind).
+- **Evidence:** "#105 times", "Read #4 nights in a row", "5 am times". The "#" keeps it readable as an id, so the risk is low.
+- **Correction:** set `after_value = true` after a citation and after `PH_HOUR`, and skip punctuation when checking for the unit ("84 signed receipts, times over").
+- **Owner:** specialist.
+
+**G3a-R2-06 · MINOR · F1 is not scoped to the current demo session**
+- **File:** `detect.c` `scan_ledger` (the whole verified ledger); `locd.c` (demo-reset allows a re-seed).
+- **Evidence (code reading):**
+  - A demo-reset on another calendar day, followed by a seed, shifts the 7 simulated nights by a day. The deduplication (by `syn@` time) then reports **8 nights** and 96 receipts for a "7-night" week.
+  - On C, the same-day re-seed correctly stayed at 84 / 7.
+  - The cross-day case is **not verified** on target (it needs a date change).
+- **Correction:** count F1's synthetic rows only after the last `guardian|seed-synthetic` receipt, which `ledger.c` already tracks for `proof.seeded`.
+- **Owner:** specialist.
+
+## Judge's view, round 2
+
+- **Ready now:**
+  - The core demo works on QNX: "47 times" and "forty-seven" are refused with reasons.
+  - The placeholder version is accepted as "84 signed receipts on 7 nights (from receipt #4)", with `synthetic:true` and receipts #4–#105 as provenance.
+  - Re-seeding cannot inflate the count.
+  - The verifier runs under its own uid.
+
+  This is a credible "QNX referees the AI" moment for T-WEB-5.
+- **Risk:** a judge pastes text from a phone keyboard with smart punctuation, or tries "XLVII" or "٤٧", and sees "verified". R2-01 closes the cheapest of these; R2-04 narrows the rest.
+
+## Top actions for round 2 (before T-AI-2 connects)
+
+| # | Action | Effort |
+|---|---|---|
+| 1 | R2-01: reject non-ASCII in `tt_httpd` and in `referee()`; T-AI-2 normalises to ASCII | 15 min |
+| 2 | R2-02: a 2 KiB+ verdict buffer, read to EOF, 500 on overflow; a `run_ai` case | 15 min |
+| 3 | R2-03: `synthetic` = any synthetic receipt, plus a `mixed`/live count in R1 | 30 min |
+| 4 | R2-04 + R2-05: number stems, Roman numerals, normalised "rule" check, more interpretation prefixes; units after citations and hours | 45 min |
+| 5 | R2-06: scope F1 to rows after the last seed | 30 min |
