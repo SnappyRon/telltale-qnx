@@ -52,3 +52,10 @@
 - [ ] W21: no trademarks or PII; honest-scope wording; synthetic data only
 
 **Rules:** PORT=9095 for the mock (never 9090–9094). Commit after each step. Real output in HANDOFF.md. Never fabricate results. Quota is limited (shared account 1), so work at medium effort, avoid re-reading large files, and commit early.
+
+## Added Dec 5, 18:58 (from the G1 integration results)
+- [ ] **W22, live-demo robustness.** QEMU user-mode port forwarding resets connections when a browser fires 5–6 requests at once: about 70% of page loads lose one (see `tt/httpd:telltale/qnx/test/M2_RESULTS.md`, "Root causes").
+  - Ship the dashboard with as few requests as possible: inline the CSS and JS into a single `index.html` at build time (an MIT plugin, or a small post-build script), with the fonts preloaded.
+  - Wrap every `fetch` in a bounded retry with backoff (max 3; never retry non-idempotent POSTs blindly: POST retries only on a connection error before any response).
+  - The SSE client reconnects with `Last-Event-ID`.
+  - Verify with 10 consecutive page loads against `http://localhost:9091`: 10/10 must render.
