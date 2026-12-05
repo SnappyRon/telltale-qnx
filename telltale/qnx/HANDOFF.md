@@ -204,3 +204,55 @@ Implements G1 condition 2 (Captain decisions C1, C2 and D6; D0-F02 and F03) on t
 | Priority of the expiry pulse and the `tt_super` write | Message-driven priority inheritance | [Priority inheritance and messages](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Priority_inheritance_messages.html) |
 
 - **Correction for an older comment:** `locd.c:crash_loop()` says it pins to CPU 0 "per QNX 8.0 SMP ClockCycles() guidance". [ClockCycles()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/clockcycles.html) says the counter is synchronized across CPUs, so you "don't have to call ThreadCtl(_NTO_TCTL_RUNMASK, …)". The pin is harmless, but that reason is wrong. Left for the owner of that line to reword.
+
+---
+
+## G1 integration (Dec 5, `tt-qnx-principal-claude`; merge `af1546c`)
+
+Results: `test/M2_RESULTS.md`.
+
+### What was merged and decided
+
+- **Merged `tt/core` 37bb02c** into `tt/httpd`. Per the Captain's ruling, `tt/httpd`'s C1/C2/D6 is canonical: `locd.c`, `ledger.*`, `ttctl.c`, and the `tt_super` C2 edit.
+  - The primary's duplicate C1 (bdac185) was dropped: `TT_CONSOLE` and its second `TT_CONFIRM`.
+  - The primary's non-C1 F10 bit from 6544f96 was kept: `proof.since_ts_ms` and the `proof_meta since_ts_ms=` line.
+- **Kept the primary's G1 work as-is:**
+  - `tt_httpd` NDJSON state (F6), the G0-04 gate, D4/D5, and the async worker (C8/B-5);
+  - the direct `/dev/obd` write (C4);
+  - `deploy.sh` Part E, A-m1, `run_m2.sh` and `tt_m2_probe`.
+- **`reset_demo` (Captain, Dec 5): a reset never loosens privacy.**
+  - `tt_super` no longer unblocks the OBD dongle; `unblock_obd_direct` was removed.
+  - It writes only `reset demo` to `locd`, and `locd` holds "back to sharing" for the uid-205 confirm.
+  - The crash-latch unlink moved from `tt_super` into `locd:reset_demo()`, so `locd` is the only writer of its files.
+
+### `tt_httpd` changes (minimal)
+
+- `cancel_request` → writes `cancel\n` to `/dev/location-ctl`. Its ENOENT (nothing held) → `409 {"ok":false,"error":"No pending request"}`.
+- After `unfollow_off`, `unfollow_discreet` or `reset_demo`, the response is `{"ok":true,"pending":true}` when `/dev/location-ctl` shows a held request. This is D0-F02(a)/D6 (`loosening_held()`).
+- `state.pending` was already parsed from the trailing `pending …` line, and `mode_request` was already in the SSE type allowlist. Both match §C1.
+
+### Contract and web (additive)
+
+- From the primary's WIP (`tt-core-wip-stash`, `tt-core-wip-0805`):
+  - `cancel_request` in the request enum;
+  - `state.pending`;
+  - `mode_request.schema.json`;
+  - the `CONTRACT_URL` / `VERIFY_URL` live-target knobs, which send the G0-04 headers.
+- Added `pending: true` to the success branch of `control-response`.
+- `verify-criteria.ts`, live target only:
+  - `confirmIfHeld()` does the in-car confirm via `ttctl confirm` over ssh (never HTTP). Before running, `source tools/qemu/target-b.env` so ssh reaches B.
+  - A bounded, logged retry of the first page load.
+  - W12 compares the DOM against two bracketing API reads, because live counters move.
+
+### Tests changed
+
+- `run_m2.sh`: `reset_sharing` helper; the C2 check now expects `demo-reset` plus a held request, then the uid-205 confirm.
+- `deploy.sh` also ships `run_c1.sh`.
+
+### Known issues (not fixed)
+
+- **QEMU user-mode port forwarding resets about 6% of connections in parallel bursts.**
+  - Evidence: 7/120 from the Mac vs 0/120 inside the guest. A lingering close in `tt_httpd` did not help (12/120) and was reverted.
+  - `npm run verify` therefore fails intermittently at varying steps. Fix with a tap/bridged network for the demo machine, or with retries in the dashboard's fetch layer (Web).
+- **Use `http://127.0.0.1:9091`.** The forward binds IPv4 only.
+- **SOS under load (paused):** with one FIFO-34 hog, `e2e_latency_us` rises to a 94 ms median, while the FIFO-40 release stays at about 50 µs. See `test/SOS_LOAD_RESULTS.md`; this is the next item to resume.

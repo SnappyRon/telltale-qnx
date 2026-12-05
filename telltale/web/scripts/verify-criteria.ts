@@ -84,6 +84,19 @@ async function assertRawHttp403(
   }
 }
 
+// C1/C2 on a live QNX target: locd holds any loosening (including reset_demo's
+// return to sharing) until the in-car console (uid 205) confirms. The verifier
+// plays the driver in the car by running `ttctl confirm` on the QNX console
+// over ssh (tools/qemu/ssh.sh; source tools/qemu/target-b.env first for B).
+// It never confirms through HTTP.
+async function confirmIfHeld(baseUrl: string): Promise<void> {
+  const st = (await (await fetch(`${baseUrl}/api/state`)).json()) as { pending?: { mode?: string } };
+  if (st.pending?.mode) {
+    const sshScript = path.resolve(WEB_ROOT, '..', '..', 'tools', 'qemu', 'ssh.sh');
+    execFileSync(sshScript, ['/data/telltale/ttctl confirm'], { stdio: 'ignore' });
+  }
+}
+
 async function main() {
   const targetUrl = process.env.VERIFY_URL?.replace(/\/+$/, '');
   const externalTarget = Boolean(targetUrl);
@@ -197,9 +210,23 @@ async function main() {
         },
         body: JSON.stringify({ action: 'reset_demo' }),
       });
+      await confirmIfHeld(baseUrl);
     }
-    await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('.cockpit-shell');
+    // Live QNX target behind QEMU user-mode port forwarding: under bursts of
+    // parallel connections the host-side forwarder resets ~6% of them (the
+    // same burst inside the guest: 0/120; see qnx/test/M2_RESULTS.md). A reset
+    // of the module script leaves an empty page, so retry the initial load
+    // (bounded, and logged), never the assertions themselves.
+    for (let attempt = 1; ; ++attempt) {
+      await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+      try {
+        await page.waitForSelector('.cockpit-shell', { timeout: externalTarget ? 8000 : 30000 });
+        break;
+      } catch (e) {
+        if (!externalTarget || attempt >= 3) throw e;
+        console.log(`[load] attempt ${attempt}: dashboard shell not rendered (transport reset); reloading`);
+      }
+    }
     staticLoaded = true;
 
     // Fetch /api/state and /api/history directly to verify D4 & W8 & W12 initial state
@@ -354,24 +381,38 @@ async function main() {
     if (!unfollowState.proof || !unfollowState.proof.verified || unfollowState.proof.cloud_disclosures !== 0) {
       throw new Error(`W12 FAIL: Unexpected /api/state proof: ${JSON.stringify(unfollowState.proof)}`);
     }
-    // Wait briefly so 1.5s state poll aligns DOM with latest API proof count
-    await new Promise((r) => setTimeout(r, 1600));
-    const latestState = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
-      proof?: { refused: number; cloud_disclosures: number };
+    // The DOM follows /api/state on a 1.5 s poll. On a live QNX target the
+    // refused counter keeps moving (noncompliant cloud retries), so bracket the
+    // DOM read between two API reads: the card must show a value inside that
+    // window (it may lag by one poll), and cloud disclosures must match exactly.
+    type ProofNow = { proof?: { refused: number; cloud_disclosures: number } };
+    let lastSample = '';
+    let matched = false;
+    let statePolls = 0; // page-side /api/state responses during this check
+    const countPoll = (r: { url(): string }) => {
+      if (r.url().endsWith('/api/state')) statePolls++;
     };
-    const domRefused = Number(await page.textContent('[data-testid="proof-refused-count"]'));
-    const domCloud = Number(await page.textContent('[data-testid="proof-cloud-disclosures"]'));
-    if (
-      !latestState.proof ||
-      Math.abs(domRefused - latestState.proof.refused) > 2 ||
-      domCloud !== latestState.proof.cloud_disclosures
-    ) {
-      throw new Error(
-        `W12 FAIL: ProofCard mismatch DOM(refused=${domRefused}, cloud=${domCloud}) vs API(${JSON.stringify(latestState.proof)})`,
-      );
+    page.on('response', countPoll);
+    for (let attempt = 0; attempt < 4 && !matched; ++attempt) {
+      await new Promise((r) => setTimeout(r, 1600));
+      const before = (await (await fetch(`${baseUrl}/api/state`)).json()) as ProofNow;
+      const domRefused = Number(await page.textContent('[data-testid="proof-refused-count"]'));
+      const domCloud = Number(await page.textContent('[data-testid="proof-cloud-disclosures"]'));
+      const after = (await (await fetch(`${baseUrl}/api/state`)).json()) as ProofNow;
+      lastSample = `DOM(refused=${domRefused}, cloud=${domCloud}) vs API before=${JSON.stringify(before.proof)} after=${JSON.stringify(after.proof)}; page state polls so far=${statePolls}`;
+      if (before.proof && after.proof) {
+        // One 1.5 s poll of lag at the live refusal rate (~4/s on target B).
+        const lo = Math.min(before.proof.refused, after.proof.refused) - 10;
+        const hi = Math.max(before.proof.refused, after.proof.refused);
+        matched = domRefused >= lo && domRefused <= hi && domCloud === after.proof.cloud_disclosures;
+      }
+    }
+    page.off('response', countPoll);
+    if (!matched) {
+      throw new Error(`W12 FAIL: ProofCard mismatch ${lastSample}`);
     }
     console.log(
-      `[W12] Proof card intact verified ✓ (refused=${domRefused}, cloud_disclosures=${domCloud})`,
+      `[W12] Proof card intact verified ✓ (${lastSample})`,
     );
 
     // W9a: Verify 403 enforcement on POST /api/control against mock/server
@@ -469,14 +510,7 @@ async function main() {
     await page.mouse.up();
     if (externalTarget) {
       await new Promise((r) => setTimeout(r, 400));
-      const heldState = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
-        mode?: string;
-        pending?: { mode?: string };
-      };
-      if (heldState.pending?.mode === 'sharing') {
-        const sshScript = path.resolve(WEB_ROOT, '..', '..', 'tools', 'qemu', 'ssh.sh');
-        execFileSync(sshScript, ['/data/telltale/ttctl confirm'], { stdio: 'ignore' });
-      }
+      await confirmIfHeld(baseUrl);
     }
     await page.waitForFunction(
       () =>
