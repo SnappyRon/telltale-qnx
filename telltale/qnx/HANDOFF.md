@@ -312,3 +312,72 @@ Results and evidence: `test/SOS_LOAD_RESULTS.md`. Driver: `test/run_sos_load.sh`
   - through QEMU NAT: 19–20/22 connected (transport errors only), and every connected client got the event.
   - So there is no `tt_httpd` change for N2; the limit is QEMU's user-mode network.
   - Note: the SSE cap is 24, so a burst that starts while an earlier test's clients are still connected correctly gets 503s.
+
+---
+
+## T-AI-1: "QNX referees the AI" (Dec 5, `tt-qnx-principal-claude`)
+
+Results: `test/AI_RESULTS.md`; tests: `test/run_ai.sh`. Implements the T-AI-1 card plus the Captain's G1 decisions D-AI-01/02/03, the minors, G1-C5 and G1-C6.
+
+### Processes and paths
+
+- **Synthetic week (C7, D-AI-01).** `locd` seeds it itself on `seed week N` written to `/dev/location-ctl`.
+  - Accepted from **uid 0 (the console) only**, and only in demo builds (`-DTT_DEMO_BUILD`). Rate-limited to once an hour.
+  - `ttctl seed-week [N]` is the console command.
+  - Each simulated poll becomes a `cloud|exact|syn@<sim_ts>:<lat>,<lon>` receipt signed at the **real** time. A `guardian|seed-synthetic|nights:N` receipt marks each seeding.
+  - No client can add history or choose a receipt time. The earlier uid-220 replay tick was removed.
+- **`tt_detect`.** Supervised by `tt_super`.
+  - Starts as root. Opens the key, the ledger (read-only) and the event log, and attaches `/dev/detect`, `/dev/detect-insights` and `/dev/detect-verify`.
+  - **Forks a verifier child** that keeps the HMAC key and answers "verify the chain" over a pipe. The parent, which parses untrusted text, wipes its own copy of the key.
+  - Both processes drop to **uid 290** and deny all abilities. Their logs go to `detect.log` and `/dev/null`, never `super.log` (A-m1).
+  - Facts are computed on demand (no polling), counts only:
+    - **F1** overnight cloud polling from the **verified** ledger prefix: count of signed receipts, nights, receipt seq range, `synthetic`. `evidence: signed-receipts`.
+    - **F2** from `/dev/ble` and **F3** from `/dev/obd`. uid 290 has read-only access (marked `T-AI-1` in `ble_sim.c` and `obd_gw.c`). `evidence: simulator-counter`, and the rule text says so (D-AI-02).
+- **Referee (`/dev/detect-verify`, uid 200/root).** A writer submits `source=ai\n<template>`; `source=rules` is rejected (D-AI-03).
+  - The template may carry numbers **only** via `{F1.count}` placeholders and `[#seq]` or `[#{F1.seq_from}]` receipt citations.
+  - Rejections:
+    - unknown fact ids;
+    - **any digit outside a placeholder** (so coordinates or invented numbers can never appear);
+    - a receipt outside a fact's range of the verified chain;
+    - a ledger that fails verification;
+    - an insight that cites no fact.
+  - **QNX renders the numbers itself.** Accepted insights are listed with `"verified":"numbers-and-receipts"`.
+  - **Scope, stated honestly:** the referee verifies every number and receipt, **not interpretations** (e.g. "you are being stalked").
+  - Rules insights (R1–R3) are generated on QNX from the same facts, through the same referee.
+- **Events:**
+  - `fact` (on change);
+  - `insight` (on accept);
+  - `refusal` with `client:"ai", reason:"insight-rejected"` (on reject; also logged in `detect.log`).
+- **G1-C6.** `obd_unblock` is a loosening.
+  - `tt_httpd` writes `obd unblock 271` to `/dev/location-ctl`. `locd` signs `driver|obd-unblock-request|uid-271`, holds it for 15 s and shows `pending obd_unblock uid=271 …`.
+  - On the uid-205 confirm (`ttctl confirm`) it signs `in-car|obd-unblock-confirm` and performs the unblock as root.
+  - `obd_gw` now accepts `unblock` **only from root**; blocking stays immediate for uid 200.
+  - Events: `obd_request {action, device_uid, status, seq, ts_ms}`.
+- **G1-C5.** `tt_httpd` supports HTTP/1.1 keep-alive (`timeout=5, max=100`). There is no pipelining (extra buffered bytes close the connection), and errors always close.
+
+### D7: contract additions (PROPOSED, for Captain approval; all additive)
+
+| Item | Shape |
+|---|---|
+| `GET /api/facts` | `{"facts":[{id:"F1"\|"F2"\|"F3", kind, source:"ledger"\|"ble"\|"obd", evidence:"signed-receipts"\|"simulator-counter", …counts…}]}`. Counts only, never coordinates. F1 adds `count, nights, window_start_h, window_end_h, first_ts_ms, last_ts_ms, seq_from, seq_to, synthetic, chain_verified` |
+| `GET /api/insights` | `{"insights":[{id, source:"ai"\|"rules", facts:"F1,…", text, verified:"numbers-and-receipts", ts_ms}]}`. Accepted only |
+| `POST /api/insights` | Request `{"text":"<template>"}` (ASCII, ≤ 600 chars; G0-04 gate: Origin, JSON, `X-Telltale-Driver`). Response **200** `{"accepted":true,"insight":{…}}` or **422** `{"accepted":false,"reasons":[…]}` |
+| SSE | `fact {id, …, ts_ms}`, `insight {id, source, facts, text, ts_ms}`, `obd_request {action, device_uid, status, seq, ts_ms}` |
+| `/api/history` | Now derived from ledger cloud receipts. Each record gains `synthetic: bool`; the top-level `synthetic: true` stays (schema const) |
+| `/api/control obd_unblock` | Now `{"ok":true,"pending":true}`. The unblock happens only after the in-car confirm (G1-C6) |
+
+- Schemas: `telltale/contract/{facts,insights,insight-request,insight-response,fact,insight,obd_request}.schema.json`.
+- `validate-contract.ts` checks `/api/facts`, `/api/insights` and both POST outcomes against a live target.
+- The mock and Web follow-up is T-WEB-5 (out of scope here).
+
+### QNX doc citations (T-AI-1)
+
+- `resmgr_attach()` / `iofunc_open()` / `iofunc_write_verify()` / `resmgr_msgget()`: the same pages as §C1.
+- [procmgr_ability()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/procmgr_ability.html): dropping all abilities after `setuid` in both `tt_detect` processes.
+- [ConnectClientInfo()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/connectclientinfo.html): the kernel-verified uid on every `/dev/detect*` open, read and write.
+
+### Known limits
+
+- F2 and F3 rest on simulator counters (labelled as such).
+- An OBD unblock held when `locd` dies is lost with no signed outcome. That fails closed: the device stays blocked.
+- `/api/facts` waits for a full chain verification on each read, which can take seconds on QEMU. It runs on the worker thread (C8).
