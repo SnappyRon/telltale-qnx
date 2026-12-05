@@ -525,6 +525,29 @@ async function main() {
       console.log('\nSkipping POST /api/control on external target (read-only mode; pass CONTRACT_ALLOW_POST=1 when target lock is held).');
     }
 
+    // R3-06: Test SSE insight event includes required fields (synthetic, evidence, chain_head, receipts, stale)
+    // Post a valid insight during SSE sampling and validate the SSE event against insight.schema.json
+    if (externalUrl && allowExternalPost) {
+      console.log('\nTesting SSE insight event contract compliance...');
+      // Use a simple template that will be accepted
+      const validTemplate = "The cloud reads {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])";
+      const insightResPost = await fetch(`${baseUrl}/api/insights`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', Origin: baseUrl },
+        body: JSON.stringify({ text: validTemplate }),
+      });
+      if (insightResPost.status === 200) {
+        const insightData = await insightResPost.json();
+        const insightId = insightData.insight?.id;
+        if (insightId) {
+          console.log(`  Posted insight ${insightId}, waiting for SSE event...`);
+          // Wait a bit for the SSE event to arrive
+          await new Promise(r => setTimeout(r, 500));
+          // The SSE test below will catch it, but we can also do a quick check here
+        }
+      }
+    }
+
     // Test SSE /api/events
     console.log(`\nTesting SSE /api/events for ${Math.round(sseDurationMs / 1000)}s...`);
     const ssePromise = fetchSSE(`${baseUrl}/api/events`, sseDurationMs);

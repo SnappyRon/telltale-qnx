@@ -531,6 +531,7 @@ struct insight {
     char evidence[20];     /* signed-receipts | simulator-counter | mixed */
     uint64_t chain_head;   /* verified ledger entries when accepted */
     char receipts[40];     /* "#a-#b" when F1 is cited */
+    bool stale;            /* G3a-07: a cited fact changed since checked */
     char sig[96];          /* cited fact values when accepted (stale check) */
 };
 static struct insight ai_insights[AI_MAX], rules_insights[3];
@@ -823,12 +824,17 @@ static void label_insight(struct insight *in, const struct facts *f)
 static void emit_insight(const struct insight *in)
 {
     /* G3a-10: the SSE event is a refetch trigger; the full text comes from
-     * GET /api/insights (tt_detect's kernel-gated resmgr). */
+     * GET /api/insights (tt_detect's kernel-gated resmgr). Must match
+     * insight.schema.json: id, source, facts, text, ts_ms, synthetic, evidence,
+     * chain_head, receipts, stale. */
     char esc[TEXT_MAX * 2];
     json_escape(esc, 240, in->text); /* keeps the event line under tt_event's 512 B */
     tt_event(events_fd, "{\"type\":\"insight\",\"id\":\"%s\",\"source\":\"%s\",\"facts\":\"%s\","
-             "\"synthetic\":%s,\"text\":\"%s\",\"ts_ms\":%" PRId64 "}", in->id, in->source, in->facts,
-             in->synthetic ? "true" : "false", esc, in->ts_ms);
+             "\"synthetic\":%s,\"evidence\":\"%s\",\"text\":\"%s\",\"ts_ms\":%" PRId64
+             ",\"chain_head\":%" PRIu64 ",\"receipts\":\"%s\",\"stale\":%s}",
+             in->id, in->source, in->facts,
+             in->synthetic ? "true" : "false", in->evidence, esc, in->ts_ms,
+             in->chain_head, in->receipts, in->stale ? "true" : "false");
 }
 
 static void refresh_facts(void)

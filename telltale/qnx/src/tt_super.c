@@ -178,7 +178,8 @@ static int init_storage(void)
     return 0;
 }
 
-static void exec_child(const struct child *child, int notify_fd)
+static void exec_child(const struct child *child, int notify_fd,
+                       const char *path, const char *descriptor, const char *option)
 {
     sigset_t empty;
     if (sigemptyset(&empty) == -1 || sigprocmask(SIG_SETMASK, &empty, NULL) == -1 ||
@@ -230,18 +231,8 @@ static void exec_child(const struct child *child, int notify_fd)
             _exit(EXIT_FAILURE);
     }
 
-    char path[128], descriptor[32];
-    int len = snprintf(path, sizeof path, "%s/%s", TT_HOME, child->program);
-    if (len < 0 || (size_t)len >= sizeof path)
-        _exit(EXIT_FAILURE);
-    if (notify_fd >= 0) {
-        len = snprintf(descriptor, sizeof descriptor, "%d", notify_fd);
-        if (len < 0 || (size_t)len >= sizeof descriptor)
-            _exit(EXIT_FAILURE);
-    }
-    const char *option = child->uid == TT_CLOUD && cloud_noncompliant ? "--noncompliant" : NULL;
     char *const args[] = {
-        path, (char *)(notify_fd >= 0 ? descriptor : child->role), (char *)option, NULL
+        (char *)path, (char *)(notify_fd >= 0 ? descriptor : child->role), (char *)option, NULL
     };
     execv(path, args);
     if (err_log_fd != -1)
@@ -258,7 +249,7 @@ static void close_ready(void)
     ready_fd = -1;
 }
 
-static pid_t spawn_child(struct child *child)
+static pid_t spawn_child(struct child *child, int notify_fd)
 {
     int pipe_fds[2] = {-1, -1};
     bool guardian = child == &children[0];
@@ -282,13 +273,28 @@ static pid_t spawn_child(struct child *child)
         if (ble_ev_fd == -1)
             return -1;
     }
+
+    /* C5-01: prepare strings before fork; only async-signal-safe calls between fork and execv. */
+    char path[128];
+    int len = snprintf(path, sizeof path, "%s/%s", TT_HOME, child->program);
+    if (len < 0 || (size_t)len >= sizeof path)
+        return -1;
+    char descriptor[32];
+    int child_notify_fd = guardian ? pipe_fds[1] : (child->uid == TT_BLE ? ble_ev_fd : -1);
+    if (child_notify_fd >= 0) {
+        len = snprintf(descriptor, sizeof descriptor, "%d", child_notify_fd);
+        if (len < 0 || (size_t)len >= sizeof descriptor)
+            return -1;
+    }
+    const char *option = child->uid == TT_CLOUD && cloud_noncompliant ? "--noncompliant" : NULL;
+
     pid_t pid = fork();
     if (pid == 0) {
         if (guardian && close(pipe_fds[0]) == -1) {
             perror("close child readiness reader");
             _exit(EXIT_FAILURE);
         }
-        exec_child(child, guardian ? pipe_fds[1] : ble_ev_fd);
+        exec_child(child, child_notify_fd, path, descriptor, option);
     }
     if (ble_ev_fd != -1) { /* T-CORE-2 Part C/D */
         int error = errno;
@@ -646,10 +652,11 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
         perror("reply supervisor control");
 }
 
-/* G1-02: the web channel. name_attach() creates an ordinary channel (no
+/* G1-02 / C5-lite: the web channel. name_attach() creates an ordinary channel (no
  * _NTO_CHF_FIXED_PRIORITY), so QNX message-driven priority inheritance runs
  * this thread at the priority of the client it is serving - tt_httpd's 10 -
- * below locd (25), instead of the supervisor's FIFO 30. */
+ * below locd (25), instead of the supervisor's FIFO 30. C5-02: sup_lock guards
+ * web thread's event-log writes (tt_event). */
 static void *web_loop(void *arg)
 {
     name_attach_t *web = arg;
@@ -672,6 +679,15 @@ static void *web_loop(void *arg)
         }
         int64_t now = tt_ms(CLOCK_MONOTONIC);
         handle_super_msg(rcvid, &input.req, &info, now < 0 ? boot_ms : now);
+
+        /* C5-03: check pthread_mutex_lock return; log on failure. */
+        int status = pthread_mutex_lock(&sup_lock);
+        if (status != EOK)
+            fprintf(stderr, "tt_super: web thread lock failed: %s\n", strerror(status));
+        maybe_rotate_events();
+        status = pthread_mutex_unlock(&sup_lock);
+        if (status != EOK)
+            fprintf(stderr, "tt_super: web thread unlock failed: %s\n", strerror(status));
     }
     return NULL;
 }
@@ -694,9 +710,14 @@ static int start_web_thread(name_attach_t *web)
     (void)sigaddset(&block, SIGTERM);
     (void)sigaddset(&block, SIGINT);
     pthread_t tid;
-    if (status == EOK && (status = pthread_sigmask(SIG_BLOCK, &block, &old)) == EOK) {
+    status = pthread_sigmask(SIG_BLOCK, &block, &old);
+    if (status != EOK) {
+        fprintf(stderr, "tt_super: pthread_sigmask failed: %s\n", strerror(status));
+    } else {
         status = pthread_create(&tid, &attr, web_loop, web);
-        (void)pthread_sigmask(SIG_SETMASK, &old, NULL);
+        int unmask_status = pthread_sigmask(SIG_SETMASK, &old, NULL);
+        if (unmask_status != EOK)
+            fprintf(stderr, "tt_super: pthread_sigmask unmask failed: %s\n", strerror(unmask_status));
     }
     (void)pthread_attr_destroy(&attr);
     return status;
@@ -794,7 +815,9 @@ int main(int argc, char **argv)
             result = EXIT_FAILURE;
             break;
         }
-        (void)pthread_mutex_lock(&sup_lock);
+        int status = pthread_mutex_lock(&sup_lock);
+        if (status != EOK)
+            fprintf(stderr, "tt_super: main loop lock failed: %s\n", strerror(status));
         maybe_rotate_events();
         read_ready();
         reap_children(now);
@@ -807,7 +830,7 @@ int main(int argc, char **argv)
                 pending = true;
                 continue;
             }
-            child->pid = spawn_child(child);
+            child->pid = spawn_child(child, i == 0 ? ready_fd : (child->uid == TT_BLE ? events_fd : -1));
             if (child->pid == -1) {
                 perror(child->program);
                 defer(child, now);
@@ -820,7 +843,9 @@ int main(int argc, char **argv)
                 }
             }
         }
-        (void)pthread_mutex_unlock(&sup_lock);
+        status = pthread_mutex_unlock(&sup_lock);
+        if (status != EOK)
+            fprintf(stderr, "tt_super: main loop unlock failed: %s\n", strerror(status));
         if (stop_requested)
             break;
 
