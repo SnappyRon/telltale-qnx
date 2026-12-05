@@ -1,114 +1,144 @@
-# G1-02 / C5-lite results (IN PROGRESS: paused for the T-AI-1 merge prep)
+# G1-02 / C5-lite results: web work below locd, FIFO 30 only supervises
 
 All numbers are **emulated** (QEMU TCG, 2 vCPU, target B, guarded); A/B comparison only.
 
-**Change** (`tt_super.c`, branch `tt/c5`):
-- Web actions move to their own thread on the named channel `telltale_super`. It is created **without** `_NTO_CHF_FIXED_PRIORITY`, so it runs at the **sender's** priority by message-driven inheritance.
-- The FIFO-30 main thread only supervises. It waits on a private channel for `PROCMGR_EVENT_PROCESS_DEATH` pulses (startup line: "death pulses on").
-- A priority-inheritance mutex guards child state and is never held across blocking web operations.
+- **AFTER** = `tt/c5` `0978d18` (main merged in). Build: exit=0 **0 diagnostics** cmds=31 git=0978d18.
+- **BEFORE** = the old single-thread `tt_super` at `74da580`, same harness.
 
-**Status:** the after-runs below are done. **Still to do:** regressions on `tt/c5` (`run_c1`, `run_m2`, `run_ai`, `run_g1_actions`, contract), the HANDOFF section with doc citations, then review.
+## What changed (`tt_super.c`; design and doc citations in `HANDOFF.md` "G1-02 / C5-lite")
 
-## Guardian restart time, measured from outside (`tt_c5_probe`: SIGKILL locd → a new locd answers)
+- uid-200 web actions are served on the named channel by **their own thread at the sender's priority** (no `_NTO_CHF_FIXED_PRIORITY`).
+- The **FIFO-30 thread only supervises**, woken by `PROCMGR_EVENT_PROCESS_DEATH` pulses on a private channel.
+- A `PTHREAD_PRIO_INHERIT` mutex guards child state and is never held across a blocking web operation.
 
-| Condition (10 restarts) | BEFORE: old single-thread `tt_super` (`74da580`), median / max ms | AFTER (`74c575d`), median / max ms |
-|---|---|---|
-| idle | 142.5 / 156 | **39.0 / 72** |
-| HTTP flood (2 × verify, POST crash, state at OTHER 10) | 171.0 / 211 | **32.5 / 38** |
-| `TT_SUP_CRASH` in flight at the death | **1 229.5 / 1 246** | **53.5 / 77** |
-| `TT_SUP_VERIFY_LEDGER` in flight at the death | 222.0 / 283 | **70.0 / 78** |
-
-## `tt_super` threads under the HTTP flood
-
-- **BEFORE:** one thread, `30f`, RUNNING or READY while serving web work, which is above locd's 25.
-- **AFTER:** tid 1 `30f RECEIVE` (supervisor, idle) and tid 2 `10o` (web, at the sender's priority).
-
-## SOS under load, now with the HTTP-flood row (AFTER, `74c575d`; 20 crashes per row; µs)
+Startup and threads on target (AFTER):
 ```text
-idle                   latency_us     n=20 min=33 median=36.0 p95=47 max=98
-idle                   e2e_latency_us n=20 min=122 median=142.5 p95=232 max=394
-loaded_hog34x1         latency_us     n=20 min=38 median=42.0 p95=48 max=56
-loaded_hog34x1         e2e_latency_us n=20 min=1036 median=54107.0 p95=58610 max=62285
-saturated_hog34x2      latency_us     n=20 min=40 median=48.5 p95=58 max=59
-saturated_hog34x2      e2e_latency_us n=20 min=170 median=22333.0 p95=58623 max=61664
-http_flood             latency_us     n=20 min=33 median=39.5 p95=51 max=52
-http_flood             e2e_latency_us n=20 min=110 median=195.0 p95=1012 max=2870
-burst_hog37x2          latency_us     n=20 min=38 median=44.5 p95=52 max=58
-burst_hog37x2          e2e_latency_us n=20 min=971404 median=1054765.5 p95=1117057 max=1290358
+tt_super: ready pid=953565204 supervisor=FIFO 30 (restarts only), web=sender priority, death pulses on
+953565204   1 data/telltale/tt_super                                                            30f RECEIVE       
+953565204   2 data/telltale/tt_super                                                            10o RECEIVE       
 ```
+
+## Guardian restart: `tt_c5_probe` (SIGKILL locd → a new locd answers), 10 restarts each, median / max ms
+
+| Condition | BEFORE `74da580` | AFTER `0978d18` |
+|---|---|---|
+| idle | 142.5 / 156
+142.5 / 156 | **71.5 / 80
+71.5 / 80** |
+| HTTP flood (2 × verify, POST crash, state, at OTHER 10) | 171.0 / 211
+171.0 / 211 | **38.0 / 45
+38.0 / 45** |
+| `TT_SUP_CRASH` in flight at the death | **1229.5 / 1246
+1229.5 / 1246** | **73.5 / 80
+73.5 / 80** |
+| `TT_SUP_VERIFY_LEDGER` in flight at the death | 222.0 / 283
+222.0 / 283 | **79.0 / 85
+79.0 / 85** |
+
+**`tt_super` threads under the HTTP flood:**
+- **BEFORE:** one thread at `30f`, RUNNING or READY while serving web work, which is above locd's 25.
+- **AFTER:** the supervisor sits at `30f RECEIVE`; the web thread runs at `10o` (the sender's priority).
+
+## SOS under load, now with the HTTP-flood row (AFTER; 20 crashes per row; µs)
+```text
+idle                   latency_us     n=20 min=34 median=37.0 p95=60 max=111
+idle                   e2e_latency_us n=20 min=120 median=140.5 p95=316 max=336
+loaded_hog34x1         latency_us     n=20 min=37 median=44.5 p95=76 max=135
+loaded_hog34x1         e2e_latency_us n=20 min=56630 median=58632.5 p95=65086 max=74394
+saturated_hog34x2      latency_us     n=20 min=40 median=44.0 p95=56 max=85
+saturated_hog34x2      e2e_latency_us n=20 min=873 median=4330.0 p95=66332 max=75726
+http_flood             latency_us     n=20 min=36 median=39.0 p95=77 max=126
+http_flood             e2e_latency_us n=20 min=114 median=238.5 p95=1027 max=3098
+burst_hog37x2          latency_us     n=20 min=42 median=45.5 p95=64 max=86
+burst_hog37x2          e2e_latency_us n=20 min=920076 median=1028893.5 p95=1090096 max=1102408
+```
+- **HTTP flood:** 5 API loops at `tt_httpd`'s priority (state, ledger, ledger/verify served by `tt_super`, history, facts). The FIFO-40 release stays at a 39 µs median, and SOS end-to-end is a 238.5 µs median (max 3.1 ms).
+- **Loaded/saturated rows:** see `SOS_LOAD_RESULTS.md` for the cross-vCPU wake-up explanation of the ~60 ms tail. That is an emulator effect, unchanged by C5.
+
+## Regressions on `0978d18`
+
+| Suite | Exit |
+|---|---|
+| `run_c5.sh` | exit=0 |
+| `run_sos_load.sh 20` | exit=0 |
+| `run_g1_actions.sh` | exit=0 |
+| `run_c1.sh` (C1 → CORE3 → M1 → M2 devices) | exit=0 |
+| `run_m2.sh` | exit=0 |
+| contract, live B (`CONTRACT_ALLOW_POST=1`) | exit=0 (Total: 21 passed, 0 failed) |
+| `run_ai.sh` on the ledger left by the R2 run | exit=1: **ledger pollution, not C5** (see below) |
+| `run_ai.sh` on a clean ledger, same commit | **exit=0** (A1–A6 PASS) |
+
+**Why `run_ai` failed once:** the R2 suite (`tt/r2`) deliberately leaves a live overnight receipt and a next-day seeding on target B. `tt/c5` does not have the R2 fixes (session-scoped F1, `mixed`), so on that ledger its F1 read 97 receipts / 8 nights. That is the exact bug R2-03/R2-06 fix. On a clean ledger (archived first), the same commit passes. Once `tt/r2` and `tt/c5` both land on main, a single run covers both.
 
 ## Raw output
 ```text
-tt_super: ready pid=708780052 supervisor=FIFO 30 (restarts only), web=sender priority, death pulses on
-708780052   1 data/telltale/tt_super                                                            30f RECEIVE       
-708780052   2 data/telltale/tt_super                                                            10o RECEIVE       
-
---- AFTER run_c5 ---
-### suite=run_c5 branch tt/c5 git 74c575d clean; target B (ssh 2223); 2026-12-05T10:59:13Z
+--- AFTER run_c5 (0978d18) ---
+### suite=run_c5 branch tt/c5 git 0978d18 clean; target B (ssh 2223); 2026-12-05T12:21:01Z
 Telltale G1-02 / C5-lite: guardian restart vs HTTP flood (EMULATED: QEMU TCG, A/B only)
 QNX qnx-cockpit-b 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
 tt_super threads (pid tid name prio state):
-708780052   1 data/telltale/tt_super                                                            30f RECEIVE       
-708780052   2 data/telltale/tt_super                                                            10o RECEIVE       
+953565204   1 data/telltale/tt_super                                                            30f RECEIVE       
+953565204   2 data/telltale/tt_super                                                            10o RECEIVE       
 ===== IDLE =====
-trial  1: restart_ms=31
-trial  2: restart_ms=72
-trial  3: restart_ms=36
-trial  4: restart_ms=67
-trial  5: restart_ms=29
-trial  6: restart_ms=33
-trial  7: restart_ms=32
-trial  8: restart_ms=42
-trial  9: restart_ms=66
-trial 10: restart_ms=57
-idle             restart_ms n=10 min=29 median=39.0 p95=72 max=72
+trial  1: restart_ms=34
+trial  2: restart_ms=80
+trial  3: restart_ms=61
+trial  4: restart_ms=74
+trial  5: restart_ms=59
+trial  6: restart_ms=70
+trial  7: restart_ms=71
+trial  8: restart_ms=74
+trial  9: restart_ms=74
+trial 10: restart_ms=72
+idle             restart_ms n=10 min=34 median=71.5 p95=80 max=80
 ===== HTTP FLOOD (2 x /api/ledger/verify, 1 x POST crash, 1 x /api/state loops at OTHER 10) =====
 tt_super threads under the flood (pid tid name prio state), sampled 5 times:
-      5 708780052   1 data/telltale/tt_super                                                            30f RECEIVE       
-      1 708780052   2 data/telltale/tt_super                                                            10o READY         
-      4 708780052   2 data/telltale/tt_super                                                            10o RECEIVE       
+      5 953565204   1 data/telltale/tt_super                                                            30f RECEIVE       
+      2 953565204   2 data/telltale/tt_super                                                            10o READY         
+      3 953565204   2 data/telltale/tt_super                                                            10o RECEIVE       
 locd dispatch thread under the flood:
-709103633   1 data/telltale/locd                                                                10f RECEIVE       
-trial  1: restart_ms=29
-trial  2: restart_ms=32
-trial  3: restart_ms=32
-trial  4: restart_ms=31
-trial  5: restart_ms=32
-trial  6: restart_ms=36
-trial  7: restart_ms=33
-trial  8: restart_ms=35
-trial  9: restart_ms=38
-trial 10: restart_ms=36
-http_flood       restart_ms n=10 min=29 median=32.5 p95=38 max=38
-===== WEB REQUEST IN FLIGHT AT THE DEATH: TT_SUP_CRASH (crashd retries while locd is gone) =====
-trial  1: restart_ms=37
-trial  2: restart_ms=57
-trial  3: restart_ms=40
-trial  4: restart_ms=73
-trial  5: restart_ms=50
-trial  6: restart_ms=77
-trial  7: restart_ms=71
-trial  8: restart_ms=38
+953888785   1 data/telltale/locd                                                                10f RECEIVE       
+trial  1: restart_ms=36
+trial  2: restart_ms=38
+trial  3: restart_ms=37
+trial  4: restart_ms=35
+trial  5: restart_ms=45
+trial  6: restart_ms=38
+trial  7: restart_ms=38
+trial  8: restart_ms=41
+trial  9: (guardian became ready 7 ms after the 6 s gap)
 trial  9: restart_ms=41
-trial 10: restart_ms=61
-crash_in_flight  restart_ms n=10 min=37 median=53.5 p95=77 max=77
+trial 10: restart_ms=41
+http_flood       restart_ms n=10 min=35 median=38.0 p95=45 max=45
+===== WEB REQUEST IN FLIGHT AT THE DEATH: TT_SUP_CRASH (crashd retries while locd is gone) =====
+trial  1: restart_ms=46
+trial  2: restart_ms=53
+trial  3: restart_ms=78
+trial  4: restart_ms=77
+trial  5: restart_ms=77
+trial  6: restart_ms=66
+trial  7: restart_ms=80
+trial  8: restart_ms=74
+trial  9: restart_ms=73
+trial 10: restart_ms=58
+crash_in_flight  restart_ms n=10 min=46 median=73.5 p95=80 max=80
 ===== WEB REQUEST IN FLIGHT AT THE DEATH: TT_SUP_VERIFY_LEDGER (full chain verify) =====
-trial  1: restart_ms=40
-trial  2: restart_ms=66
-trial  3: restart_ms=71
-trial  4: restart_ms=76
-trial  5: restart_ms=69
-trial  6: restart_ms=72
-trial  7: restart_ms=47
-trial  8: restart_ms=78
-trial  9: restart_ms=75
-trial 10: restart_ms=63
-verify_in_flight restart_ms n=10 min=40 median=70.0 p95=78 max=78
+trial  1: restart_ms=45
+trial  2: restart_ms=78
+trial  3: restart_ms=72
+trial  4: restart_ms=85
+trial  5: restart_ms=85
+trial  6: restart_ms=80
+trial  7: restart_ms=78
+trial  8: restart_ms=55
+trial  9: restart_ms=82
+trial 10: restart_ms=82
+verify_in_flight restart_ms n=10 min=45 median=79.0 p95=85 max=85
 ===== SUMMARY (emulated, QEMU TCG, A/B only) =====
-idle             restart_ms n=10 min=29 median=39.0 p95=72 max=72
-http_flood       restart_ms n=10 min=29 median=32.5 p95=38 max=38
-crash_in_flight  restart_ms n=10 min=37 median=53.5 p95=77 max=77
-verify_in_flight restart_ms n=10 min=40 median=70.0 p95=78 max=78
+idle             restart_ms n=10 min=34 median=71.5 p95=80 max=80
+http_flood       restart_ms n=10 min=35 median=38.0 p95=45 max=45
+crash_in_flight  restart_ms n=10 min=46 median=73.5 p95=80 max=80
+verify_in_flight restart_ms n=10 min=45 median=79.0 p95=85 max=85
 C5 study complete.
 ### exit=0
 
