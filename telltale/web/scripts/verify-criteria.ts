@@ -832,6 +832,15 @@ async function main() {
       if (JSON.stringify(uiReasons) !== JSON.stringify(badBody.reasons)) {
         throw new Error(`W24 FAIL: UI reasons ${JSON.stringify(uiReasons)} != referee reasons ${JSON.stringify(badBody.reasons)}`);
       }
+      // Visual r1 F-1: every referee reason (and the struck text) is fully readable at 1920x1080.
+      const clipped = await page.evaluate(() =>
+        [...document.querySelectorAll('[data-testid="rejected-reason"], [data-testid="rejected-text"]')]
+          .filter((e) => e.scrollWidth > e.clientWidth + 1 || getComputedStyle(e).textOverflow === 'ellipsis')
+          .map((e) => e.textContent),
+      );
+      if (clipped.length > 0) {
+        throw new Error(`W24/F-1 FAIL: referee reasons truncated at 1920: ${JSON.stringify(clipped)}`);
+      }
       const afterInsights = (await getJson<{ insights: ApiInsight[] }>('/api/insights')).insights;
       if (afterInsights.some((i) => i.text.includes('52'))) {
         throw new Error('W24 FAIL: the rejected answer must never appear in /api/insights');
@@ -839,7 +848,7 @@ async function main() {
       if (refereeRejection422s < 1) {
         throw new Error('W24 FAIL: expected the 422 network verdict for the bad AI answer');
       }
-      console.log(`[W24] Rejected live: "${struck}" struck through with ${uiReasons.length} referee reasons (${uiReasons.join(' | ')}).`);
+      console.log(`[W24] Rejected live: "${struck}" struck through with ${uiReasons.length} referee reasons (${uiReasons.join(' | ')}); none truncated (F-1).`);
 
       // ---- R3-05: insight and reason strings render as text, never as HTML ----
       const markup = 'Check <b>x</b> and <a href="#">y</a> stay text.';

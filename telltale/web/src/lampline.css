@@ -3258,3 +3258,72 @@ html, body {
   text-align: center;
   color: var(--ll-green);
 }
+
+/* T-WEB-5 visual r1: F-1 every referee reason fully readable (wrap, never ellipsize); F-3 struck line */
+.ll-ai-body {
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+}
+
+.ll-ai-reasons {
+  white-space: normal;
+  overflow: visible;
+}
+
+.ll-ai-reasons li {
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.ll-ai-struck {
+  color: var(--ll-text-1);
+  font-weight: 500;
+  text-decoration-thickness: 2.5px;
+}
+
+.ll-ai-reject-meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* F-2 (visual r1): accepted rows expand to the full referee text */
+button.ll-ai-text {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ll-text-1);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+button.ll-ai-text:focus-visible {
+  outline: 2px solid var(--ll-cyan);
+  outline-offset: 2px;
+}
+
+.ll-ai-row.is-open {
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: start;
+}
+
+.ll-ai-row.is-open button.ll-ai-text {
+  grid-column: 2;
+  white-space: normal;
+  overflow: visible;
+  line-height: 1.35;
+}
+
+.ll-ai-band.has-open .ll-ai-flow {
+  display: none;
+}
+
+.ll-ai-row.is-open {
+  gap: 2px 10px;
+}

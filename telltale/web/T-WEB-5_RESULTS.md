@@ -250,3 +250,21 @@ Failed to load resource: net::ERR_CONNECTION_RESET
 3. **The 1920 X-ray legend was traded for the referee band** (the legend was already hidden at laptop sizes). The ledger strip shows 5 tickets with the ticket header on one line.
 4. **Allow-list wording.** On screen it says "fixed vocabulary check" (the approved line). It is now true on `main` (`vocab.h`, ADR-0021), and the mock reads the same `vocab.h`.
 5. **OBD unblock commit path.** The mock has no console, so a held unblock expires after 15 s there. On QNX, `ttctl confirm` (uid 205) commits it. W26 checks the held state, not the commit.
+
+## Visual review r1 fixes (`telltale/reviews/T-WEB-5-visual-r1.md`)
+
+| Finding | Fix |
+|---|---|
+| **F-1** (MUST): rejection reasons truncated mid-word | The rejected column is wider (body 1.25fr / 1fr). Reasons wrap and are never ellipsized; fonts are unchanged (13 px mono, the spec minimum). At 1920 all three reasons and the struck text fit on single lines. **W24 now also fails if any reason or the struck text is clipped.** The X-ray stays 1080 px tall |
+| **F-2** (SHOULD): accepted texts end in "…" | Four full referee texts (150–185 characters each) do not fit beside the flow at 1920. So each accepted row's text is now a button (`aria-expanded`) that expands to the **full** text. While a rejection card is shown, the newest AI row expands by itself, because that column already has the card's height. Expanding a row in the other states folds the pipeline row, so the page stays 1080 px tall (probed: R1, R2, R3 and I1 expanded each give `scrollHeight 1080`). Provenance (ids, receipts, head) was already shown in full |
+| **F-3** (INFO): faint struck line | The struck text is now text-1 at weight 500 with a 2.5 px red strike |
+
+### `npm run verify` (in-process mock) after the fixes → exit 0
+Trimmed to the T-WEB-5 lines; every other line is unchanged from the run above.
+```text
+[W24] Rejected live: "Your car was checked 52 times overnight, on four nights." struck through with 3 referee reasons (number '52' is not from a fact (use a placeholder) | word 'times' is not in the allowed vocabulary | word 'four' is not in the allowed vocabulary); none truncated (F-1).
+[R3-05] "<b>x</b>" insight text shown literally in X-ray and Driver; 0 elements injected; no innerHTML in src/.
+[W3/W10] 0 console errors and 0 page errors across full scenario + controls.
+=== ALL ACCEPTANCE CRITERIA (W1–W27) PASSED ===
+```
+The bundle is now 34.27 KB gzipped (single file). The screenshots were regenerated with 0 console errors and copied to `telltale/design/screens/build/` in this worktree and in the main repo. This was a layout-only change, so there was no live QNX re-run.

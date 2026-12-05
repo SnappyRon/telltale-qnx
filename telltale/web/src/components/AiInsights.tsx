@@ -182,9 +182,19 @@ export function XrayRefereeBand({
 }) {
   const ordered = xrayInsightOrder(insights);
   const shown = ordered.slice(0, compact ? 2 : 4);
+  // F-2 (visual r1): any row expands to its full referee text. While a rejection card is shown the
+  // accepted column has its height to spare, so the newest AI row opens by itself.
+  const [openId, setOpenId] = useState<string | null>(null);
+  const autoOpen = lastRejection ? shown.find((i) => i.source === 'ai')?.id ?? null : null;
+  // '' = the reader collapsed everything (overrides the auto-open); null = no choice made yet.
+  const expandedId = openId ?? autoOpen;
   const aiCount = insights.filter((i) => i.source === 'ai').length;
   return (
-    <section class={`ll-ai-band ${compact ? 'is-compact' : ''}`} data-testid="xray-ai-referee" aria-labelledby="ai-band-h">
+    <section
+      class={`ll-ai-band ${compact ? 'is-compact' : ''} ${openId && !lastRejection ? 'has-open' : ''}`}
+      data-testid="xray-ai-referee"
+      aria-labelledby="ai-band-h"
+    >
       <div class="ll-ai-head">
         <span class="ll-eyebrow" id="ai-band-h">
           AI referee · /dev/detect-verify
@@ -228,16 +238,27 @@ export function XrayRefereeBand({
           ) : (
             <ul class="ll-ai-list">
               {shown.map((ins) => (
-                <li key={ins.id} class="ll-ai-row" data-testid="xray-insight-row" data-insight-id={ins.id}>
+                <li
+                  key={ins.id}
+                  class={`ll-ai-row ${expandedId === ins.id ? 'is-open' : ''}`}
+                  data-testid="xray-insight-row"
+                  data-insight-id={ins.id}
+                >
                   <span class={`ll-ai-src ${ins.source === 'ai' ? 'is-ai' : ''}`}>
                     {ins.source === 'ai' ? 'AI' : 'RULES'}
                   </span>
                   <span class="ll-ai-prov" data-testid="insight-provenance">
                     {ins.id} · {provenanceText(ins)}
                   </span>
-                  <span class="ll-ai-text" title={ins.text}>
+                  <button
+                    type="button"
+                    class="ll-ai-text"
+                    aria-expanded={expandedId === ins.id}
+                    title={expandedId === ins.id ? 'Collapse' : 'Show the full text'}
+                    onClick={() => setOpenId(expandedId === ins.id ? '' : ins.id)}
+                  >
                     {ins.text}
-                  </span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -269,7 +290,7 @@ export function XrayRefereeBand({
                 <p class="ll-muted-sm">The referee logs its reasons on QNX (detect.log).</p>
               )}
               <span class="ll-ai-reject-meta">
-                referee verdict {hms(lastRejection.tsMs)}
+                verdict {hms(lastRejection.tsMs)}
                 {lastRejection.text ? ' · POST /api/insights → 422' : ' · refusal event'}
               </span>
             </div>
