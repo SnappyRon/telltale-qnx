@@ -111,7 +111,7 @@
 - **Rule (unchanged):** anything arriving over the network can only *ask* to re-enable tracking; only an in-car control (uid 205, the QNX console in the demo) can grant it. Only the two loosenings are held (back towards Sharing, and `obd_unblock`). Tightening and blocking are instant; navigation is never gated.
 - **Web changes (about 1 h):**
   - toggle "Driver | QNX X-ray" → "Screen | QNX X-ray", with the footer note "the driver's display or phone (simulated in a browser)";
-  - pending sub-line: "Turning tracking back on needs the in-car button, so it can't be done from a phone or the internet.";
+  - pending sub-line: "Turning tracking back on needs the in-car button, so it can't be done through the car's app or web service.";
   - pending body: "Press the in-car confirm button…", with the small line "Demo: the QNX console stands in for the in-car button."
 - **Video:** a 6–8 s split screen: tap → requested → `ttctl confirm` → flips.
 - **Never claim:**

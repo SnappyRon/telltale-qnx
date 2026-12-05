@@ -128,3 +128,19 @@ Run `ttctl reset`, then `ttctl mode unfollow`, then wait 16 s. Refusal receipts 
 | M-1 | The mock dead-ends | §3: a mock-only in-car button strip + a `/mock/in-car-confirm` route + the guard test | Web | S |
 | V-1 | The video layout | §2 layout and pre-flight in `docs/` demo script; a rehearsal on target C | Captain | S |
 | R-1 | README | A "How to confirm in the car" section with the exact commands and the never-claim list | Captain | XS |
+
+---
+## Errata from the Principal Auditor's claims check (Dec 6; `docs/audits/AUDIT-confirm-workflow.md`), binding
+- **§1.4 corrected:** if `locd` restarts while a **mode** request is held, it signs `guardian|mode-expired` and emits `mode_request expired` (locd.c:1802-1828). "No outcome receipt" is true only for a held **OBD unblock**.
+- **Reset between takes:** `ttctl reset` as root fails (tt_super accepts reset only from uid 200, tt_super.c:529). Use `/data/telltale/ttctl as 200 /data/telltale/ttctl reset`. Always use full paths.
+- **Wording (replaces D8's "phone or the internet"):** "Turning tracking back on needs the in-car button, so it can't be done through the car's app or web service." Add **"root access"** to the never-claim list: root (e.g. SSH as root) is trusted and can confirm.
+- **Narration:** not "QNX checks in the kernel", but "QNX's kernel vouches for who is asking; the guardian refuses anyone but the in-car control."
+- **Video timing:** feasible. The confirm lands about 6.5 s after the click; fix the "8 s plus 6 s" heading so it matches the table. Risks: QEMU connection reset, window switches.
+- **Console notice constraints (added to tt/r3 item 7):**
+  - one bounded `write()`, no stdio;
+  - the same non-blocking path for the expiry line (priority-25 timer pulse);
+  - "after the reply" needs a real mechanism, or else state that a single non-blocking write before returning is acceptable;
+  - rate-limited;
+  - never coordinates;
+  - slog2 registered before dropping privileges;
+  - O_NONBLOCK on the QEMU console must be verified on target.
