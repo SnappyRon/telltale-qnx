@@ -34,10 +34,11 @@
     {
       "required": ["ok"],
       "properties": {
-        "ok": { "const": true }
+        "ok": { "const": true },
+        "pending": { "type": "boolean" }
       },
       "additionalProperties": false,
-      "description": "Success response for non-tamper_demo actions: {ok:true}"
+      "description": "Success response for non-tamper_demo actions: {ok:true} or {ok:true, pending:true} per D6/C1"
     }
   ]
 }

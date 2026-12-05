@@ -97,6 +97,17 @@
         "verified": { "type": "boolean" }
       },
       "description": "Present only when mode === 'unfollow' per D5"
+    },
+    "pending": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["mode", "since_ts_ms", "seq"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["sharing", "discreet"] },
+        "since_ts_ms": { "type": "integer", "minimum": 0 },
+        "seq": { "type": "integer", "minimum": 0 }
+      },
+      "description": "Present only while a privacy loosening request is held in locd awaiting in-car console confirmation per D6/C1"
     }
   }
 }

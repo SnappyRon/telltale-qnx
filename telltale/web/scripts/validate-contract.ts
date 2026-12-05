@@ -289,6 +289,7 @@ async function main() {
     'disclosure.schema.json',
     'refusal.schema.json',
     'mode.schema.json',
+    'mode_request.schema.json',
     'crash.schema.json',
     'guardian_restart.schema.json',
     'obd.schema.json',
@@ -312,15 +313,22 @@ async function main() {
     }
   }
 
-  // Start mock server on PORT=9195
-  const PORT = 9195;
-  const baseUrl = `http://127.0.0.1:${PORT}`;
+  const externalUrl = process.env.CONTRACT_URL?.replace(/\/+$/, '');
+  const PORT = Number(process.env.PORT ?? 9195);
+  const baseUrl = externalUrl || `http://127.0.0.1:${PORT}`;
+  const sseDurationMs = Number(process.env.SSE_DURATION_MS ?? (externalUrl ? 12000 : 20000));
 
-  console.log('\nStarting mock server on port', PORT, '...');
-  const { createMockServer } = await import('../mock/server.ts');
-  const mock = createMockServer({ autoplay: true, paceScale: 0.5 });
-  mock.server.listen(PORT, '127.0.0.1');
-  await new Promise(resolve => setTimeout(resolve, 500));
+  let mock: { server: { close: () => void }; closeAll: () => void } | null = null;
+  if (!externalUrl) {
+    console.log('\nStarting mock server on port', PORT, '...');
+    const { createMockServer } = await import('../mock/server.ts');
+    const instance = createMockServer({ autoplay: true, paceScale: 0.5 });
+    instance.server.listen(PORT, '127.0.0.1');
+    mock = instance;
+    await new Promise(resolve => setTimeout(resolve, 500));
+  } else {
+    console.log('\nValidating external target:', baseUrl);
+  }
 
   const results: Array<{ endpoint: string; passed: boolean; errors: ValidationError[] }> = [];
 
@@ -402,17 +410,27 @@ async function main() {
     const controlRequestSchema = validator.schemas.get('https://telltale.qnx/contract/control-request.schema.json')!;
     const controlResponseSchema = validator.schemas.get('https://telltale.qnx/contract/control-response.schema.json')!;
 
-    const validActions = [
-      'unfollow_on',
-      'unfollow_discreet',
-      'crash',
-      'kill_guardian',
-      'cloud_noncompliant_on',
-      'obd_block',
-      'obd_unblock',
-      'tamper_demo',
-      'reset_demo'
-    ];
+    const validActions = externalUrl
+      ? [
+          'unfollow_on',
+          'unfollow_off',
+          'cancel_request',
+          'tamper_demo',
+        ]
+      : [
+          'unfollow_on',
+          'unfollow_off',
+          'cancel_request',
+          'unfollow_discreet',
+          'cancel_request',
+          'crash',
+          'kill_guardian',
+          'cloud_noncompliant_on',
+          'obd_block',
+          'obd_unblock',
+          'tamper_demo',
+          'reset_demo'
+        ];
 
     for (const action of validActions) {
       console.log(`  Testing action: ${action}...`);
@@ -458,9 +476,9 @@ async function main() {
       }
     }
 
-    // Test SSE /api/events for ~30 seconds
-    console.log('\nTesting SSE /api/events for 30s...');
-    const sseResult = await fetchSSE(`${baseUrl}/api/events`, 30000);
+    // Test SSE /api/events
+    console.log(`\nTesting SSE /api/events for ${Math.round(sseDurationMs / 1000)}s...`);
+    const sseResult = await fetchSSE(`${baseUrl}/api/events`, sseDurationMs);
     console.log(`  Received ${sseResult.events.length} events`);
 
     // Validate each SSE event
@@ -468,6 +486,7 @@ async function main() {
       disclosure: validator.schemas.get('https://telltale.qnx/contract/disclosure.schema.json')!,
       refusal: validator.schemas.get('https://telltale.qnx/contract/refusal.schema.json')!,
       mode: validator.schemas.get('https://telltale.qnx/contract/mode.schema.json')!,
+      mode_request: validator.schemas.get('https://telltale.qnx/contract/mode_request.schema.json')!,
       crash: validator.schemas.get('https://telltale.qnx/contract/crash.schema.json')!,
       guardian_restart: validator.schemas.get('https://telltale.qnx/contract/guardian_restart.schema.json')!,
       obd: validator.schemas.get('https://telltale.qnx/contract/obd.schema.json')!,
@@ -483,6 +502,16 @@ async function main() {
       const schema = sseSchemas[event.type];
       if (!schema) {
         sseErrors.push({ path: event.type, message: `Unknown SSE event type: ${event.type}` });
+        sseFailed++;
+        continue;
+      }
+      if (
+        event.type === 'disclosure' &&
+        typeof event.data === 'object' &&
+        event.data !== null &&
+        (event.data as { client?: string }).client === 'navigation'
+      ) {
+        sseErrors.push({ path: 'disclosure.client', message: 'S2 violation: navigation must not emit disclosure SSE events' });
         sseFailed++;
         continue;
       }
@@ -525,15 +554,19 @@ async function main() {
     }
     console.log(`\nTotal: ${passed} passed, ${failed} failed`);
 
-    // Write results to README.md
-    await writeReadme(results);
+    // Write results to README.md when validating mock (default)
+    if (!externalUrl) {
+      await writeReadme(results);
+    }
 
     if (failed > 0) {
       process.exit(1);
     }
   } finally {
-    mock.closeAll();
-    mock.server.close();
+    if (mock) {
+      mock.closeAll();
+      mock.server.close();
+    }
   }
 }
 
@@ -570,17 +603,12 @@ async function writeReadme(results: Array<{ endpoint: string; passed: boolean; e
   content += `The following mismatches were identified between the mock server and the contract schemas:\n\n`;
 
   const mismatches: string[] = [
-    "**SSE `guardian_restart.mode_restored`**: Contract requires mode string (`\"sharing\"|\"discreet\"|\"unfollow\"`) per R2; mock returns boolean `true` (see `mock/server.ts:407`).",
-    "**SSE `crash`**: Contract allows optional `latency_us` and `e2e_latency_us`; mock always includes both with hardcoded placeholder values (38, 112) marked as mock (see `mock/server.ts:386-391`).",
-    "**GET `/api/state.source`**: Contract defines optional `source` enum `[\"mock\",\"qnx\"]` per D4; mock returns `\"mock\"` (correct).",
-    "**GET `/api/state.proof`**: Contract defines optional `proof` object present only in `unfollow` mode per D5; mock implements correctly (see `mock/server.ts:607-615`).",
-    "**GET `/api/history.synthetic`**: Contract requires `synthetic: true` per R6; mock returns `synthetic: true` (correct).",
-    "**POST `/api/control` request**: Contract requires exact `action` enum (10 actions); mock also accepts `discover_demo` (extra action not in §4).",
-    "**POST `/api/control` response for `tamper_demo`**: Contract expects `{ok:true, verify:{...}}` per R1; mock implements correctly (see `mock/server.ts:744-747`).",
-    "**SSE `disclosure`**: Contract enum for `client` is `[\"navigation\",\"cloud\",\"insurer\",\"sos\"]`; mock emits `navigation` disclosures which QNX does not (INTERFACES.md S2).",
-    "**SSE `refusal.client`**: Contract allows any string; mock only emits the 4 enum values but QNX also emits `unknown`, `uid-N`, `obd-uid-N` (INTERFACES.md S3).",
-    "**GET `/api/ledger` entries**: Contract allows any number of entries; mock caps at 256 and emits one per disclosure (QNX uses 30-s leases, INTERFACES.md H7).",
-    "**SSE `ledger_verify.entries`**: Contract defines `entries` as integer; mock/QNX semantics differ (valid prefix vs total count, INTERFACES.md H8)."
+    "**SSE `guardian_restart.mode_restored`**: Fixed in T-WEB-4 (R2) — mock now emits mode string (`\"sharing\"|\"discreet\"|\"unfollow\"`).",
+    "**SSE `disclosure` for navigation**: Fixed in T-WEB-4 (INTERFACES.md S2) — mock no longer emits `disclosure` SSE events for `navigation`.",
+    "**D6 pending loosening**: Added in T-WEB-4 — `state.pending`, `mode_request` SSE events (`held|committed|expired|cancelled`), and `cancel_request` control action.",
+    "**GET `/api/ledger` lease model**: Updated in T-WEB-4 (ADR-0006) — mock writes one receipt per off-car recipient per 30 s, plus `driver|mode`, `driver|mode-request`, and coalesced `guardian|refused|cloud:<n>` summaries.",
+    "**SSE `crash`**: Contract allows optional `latency_us` and `e2e_latency_us`; mock includes placeholder mock values (38, 112).",
+    "**POST `/api/control` request**: Contract defines 11 actions (including `cancel_request`); mock also accepts internal test helper `discover_demo`."
   ];
 
   for (const m of mismatches) {

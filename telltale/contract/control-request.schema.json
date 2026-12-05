@@ -12,6 +12,7 @@
         "unfollow_on",
         "unfollow_discreet",
         "unfollow_off",
+        "cancel_request",
         "crash",
         "kill_guardian",
         "cloud_noncompliant_on",

@@ -6,6 +6,7 @@ const ALL_EVENT_TYPES: ReadonlyArray<SSEEventType> = [
   'disclosure',
   'refusal',
   'mode',
+  'mode_request',
   'crash',
   'guardian_restart',
   'obd',

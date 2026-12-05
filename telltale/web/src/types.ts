@@ -53,6 +53,12 @@ export interface ProofSummary {
   verified: boolean;
 }
 
+export interface PendingLoosening {
+  mode: 'sharing' | 'discreet';
+  since_ts_ms: number;
+  seq: number;
+}
+
 export interface TelltaleState {
   source?: TelemetrySource;
   mode: PrivacyMode;
@@ -64,6 +70,7 @@ export interface TelltaleState {
   obd: ObdDeviceState[];
   ble: BleSightingState[];
   proof?: ProofSummary;
+  pending?: PendingLoosening;
 }
 
 export interface LedgerEntry {
@@ -102,6 +109,7 @@ export type ControlAction =
   | 'unfollow_on'
   | 'unfollow_discreet'
   | 'unfollow_off'
+  | 'cancel_request'
   | 'crash'
   | 'kill_guardian'
   | 'cloud_noncompliant_on'
@@ -112,6 +120,7 @@ export type ControlAction =
 
 export interface ControlResponse {
   ok: boolean;
+  pending?: boolean;
   error?: string;
   entries?: number;
   bad_entry?: number | null;
@@ -135,6 +144,13 @@ export interface ModeEvent {
   mode: PrivacyMode;
 }
 
+export interface ModeRequestEvent {
+  mode: 'sharing' | 'discreet';
+  status: 'held' | 'committed' | 'expired' | 'cancelled';
+  seq: number;
+  ts_ms: number;
+}
+
 export interface CrashEvent {
   latency_us?: number;
   e2e_latency_us?: number;
@@ -144,7 +160,7 @@ export interface CrashEvent {
 export interface GuardianRestartEvent {
   pid: number;
   downtime_ms: number;
-  mode_restored: boolean | PrivacyMode;
+  mode_restored: PrivacyMode;
 }
 
 export interface ObdEvent {
@@ -163,6 +179,7 @@ export interface SSEEventMap {
   disclosure: DisclosureEvent;
   refusal: RefusalEvent;
   mode: ModeEvent;
+  mode_request: ModeRequestEvent;
   crash: CrashEvent;
   guardian_restart: GuardianRestartEvent;
   obd: ObdEvent;
