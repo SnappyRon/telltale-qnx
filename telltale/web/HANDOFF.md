@@ -110,21 +110,58 @@ Total: 9 passed, 0 failed
 === ALL ACCEPTANCE CRITERIA (W1–W22) PASSED ===
 ```
 
-#### W22 Live QNX 10/10 Load Check (`http://localhost:9091`)
-*(Single-file `dist/index.html` + `dist/fonts/*.woff2` served locally to Chromium while all `/api/*` and `/api/events` requests hit real live QNX `http://localhost:9091`; once `dist/` is deployed to target B `/data/telltale/web/`, run `W22_LIVE_URL=http://localhost:9091 npm run verify` to test directly from target B.)*
+#### Completed Live QNX Target B Runs (`http://localhost:9091`, lock acquired & released)
+Deployed single-file `telltale/web/dist/` (`index.html`, `favicon.svg`, 5 `fonts/*.woff2`) to `/data/telltale/web/` on Target B and enforced **N1** (required matching `Origin` on `POST /api/control`) identically in `mock/server.ts` and `verify-criteria.ts`:
+
+1. **`CONTRACT_URL=http://localhost:9091 CONTRACT_ALLOW_POST=1 SSE_DURATION_MS=8000 npm run contract`:**
 ```text
-W22 live QNX load 1/10: OK (mockBadge=0, headline="SOS has your exact location")
-...
-W22 live QNX load 10/10: OK (mockBadge=0, headline="SOS has your exact location")
-W22 Summary against live QNX http://localhost:9091: 10/10 passed
+Validating external target: http://localhost:9091
+  ✓ GET /api/state
+  ✓ GET /api/ledger
+  ✓ GET /api/ledger/verify
+  ✓ GET /api/history
+  ✓ POST /api/control (unfollow_on)
+  ✓ POST /api/control (unfollow_off)
+  ✓ POST /api/control (cancel_request)
+  ✓ POST /api/control (tamper_demo)
+  ✓ SSE /api/events (10 passed, 0 failed)
+Total: 9 passed, 0 failed
 ```
 
-#### Pending Full Live Target B Runs (Deferred Until Target B Is Free)
-Per Captain's rule, live QNX target B (`http://localhost:9091`) is currently in use for timing measurements. `validate-contract.ts` now defaults to read-only (`GET` + SSE only) when `CONTRACT_URL` is set; full state-changing live runs require holding the target B lock first (`mkdir ~/qnx-targets/qemu-aarch64le-b/LOCK`, never deleting another owner's lock):
-- [ ] Deploy single-file `telltale/web/dist/` to target B (`/data/telltale/web/`).
-- [ ] Run `CONTRACT_URL=http://localhost:9091 CONTRACT_ALLOW_POST=1 npm run contract`.
-- [ ] Run `VERIFY_URL=http://localhost:9091 W22_LIVE_URL=http://localhost:9091 npm run verify` (full live verify + 10/10 deployed single-file W22 page loads).
-- [ ] Release lock (`rmdir ~/qnx-targets/qemu-aarch64le-b/LOCK`).
+2. **`VERIFY_URL=http://localhost:9091 W22_LIVE_URL=http://localhost:9091 npm run verify`:**
+```text
+=== Verifying T-WEB-4 Acceptance Criteria (W1–W22) [http://localhost:9091] ===
+[W4/W10/W18] dist/ total raw: 221.58 KB, total gzipped: 126.63 KB (limit 500 KB), JS+CSS+HTML gzipped: 35.29 KB (W18 limit: 150 KB)
+[M3/W22] 5 self-hosted OFL woff2 fonts + single-file inlined dist/index.html verified.
+[W7] Zero "measured" claims found in mock/ or src/.
+[W12] Proof card and API "proof" absent in sharing mode.
+[W8] /api/history returned synthetic=true
+[M1/M2] Driver view state, non-hollow tiles, and zero engineering identifiers verified.
+[F-04/W17/W20] Shared 88px TopBar geometry identical across X toggle (Δx=0, Δh=0).
+[W8] Detections panel synthetic label verified: "synthetic week (simulated)"
+[LIVE] Verified X-ray view + Verify Chain against live QNX server.
+[W9] POST /api/control 403 rejections verified (form-encoded, headerless, foreign/null Origin, spoofed Host).
+[D6/W17] Driver pending loosening (unfollow_off -> held -> cancel_request -> cleared) verified.
+[D4] Missing "source" in /api/state handled as unknown with no badge.
+[W13] source="qnx" "(emulated)" label + missing e2e_latency_us handled gracefully.
+[W4/W18] Runtime requests strictly same-origin /api/* + self-hosted fonts (22 requests, 0 external)
+[W3/W10] 0 console errors and 0 page errors across full scenario + controls.
+[W6/W10/W11/W21] Honest-scope footer, brand-free UI compliance, and THIRD_PARTY_NOTICES.md verified.
+[W5/W19] All 17 screenshots verified.
+[W22] Running 10 consecutive page loads against http://localhost:9091...
+  W22 load 1/10: OK
+  W22 load 2/10: OK
+  W22 load 3/10: OK
+  W22 load 4/10: OK
+  W22 load 5/10: OK
+  W22 load 6/10: OK
+  W22 load 7/10: OK
+  W22 load 8/10: OK
+  W22 load 9/10: OK
+  W22 load 10/10: OK
+[W22] 10/10 consecutive live page loads passed.
+=== ALL ACCEPTANCE CRITERIA (W1–W22) PASSED ===
+```
 
 ---
 

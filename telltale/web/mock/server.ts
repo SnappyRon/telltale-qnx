@@ -743,23 +743,27 @@ export function createMockServer(options?: {
     }
 
     const rawOrigin = req.headers.origin;
-    if (rawOrigin !== undefined) {
-      const originStr = (Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin).trim();
-      try {
-        const originUrl = new URL(originStr);
-        if (originUrl.protocol !== 'http:') {
-          return `Disallowed Origin scheme: ${originUrl.protocol}`;
-        }
-        const normalizedOrigin = originUrl.origin.toLowerCase();
-        if (!allowedOrigins.has(normalizedOrigin)) {
-          return `Foreign Origin rejected (${originUrl.origin})`;
-        }
-        if (originUrl.host.toLowerCase() !== normalizedHost) {
-          return `Origin/Host mismatch (${originUrl.host} !== ${hostHeader})`;
-        }
-      } catch {
-        return `Invalid Origin header: ${originStr}`;
+    if (rawOrigin === undefined) {
+      return 'Missing Origin header (N1)';
+    }
+    const originStr = (Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin).trim();
+    if (!originStr) {
+      return 'Empty Origin header (N1)';
+    }
+    try {
+      const originUrl = new URL(originStr);
+      if (originUrl.protocol !== 'http:') {
+        return `Disallowed Origin scheme: ${originUrl.protocol}`;
       }
+      const normalizedOrigin = originUrl.origin.toLowerCase();
+      if (!allowedOrigins.has(normalizedOrigin)) {
+        return `Foreign Origin rejected (${originUrl.origin})`;
+      }
+      if (originUrl.host.toLowerCase() !== normalizedHost) {
+        return `Origin/Host mismatch (${originUrl.host} !== ${hostHeader})`;
+      }
+    } catch {
+      return `Invalid Origin header: ${originStr}`;
     }
 
     const rawCt = req.headers['content-type'];

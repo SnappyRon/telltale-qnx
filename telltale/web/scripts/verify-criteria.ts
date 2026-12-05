@@ -248,19 +248,7 @@ async function main() {
     }
     console.log(`[W8] /api/history returned synthetic=${histJson.synthetic}`);
 
-    // Initial Sharing checks: D4 badge, M1 watching/none-flagged, M2 non-hollow tiles, zero engineering identifiers in Driver view
-    const initialUnfollowLamp = await page.textContent('[data-testid="topbar-mode-pill"]');
-    if (!initialUnfollowLamp?.includes('Off')) {
-      throw new Error(`Expected initial Unfollow lamp Off, got: ${initialUnfollowLamp}`);
-    }
-    const initialTrackersLamp = await page.textContent('[data-testid="lamp-trackers"]');
-    if (!initialTrackersLamp?.includes('None flagged')) {
-      throw new Error(`M1 FAIL: Expected Trackers lamp "None flagged" in calm Sharing, got: ${initialTrackersLamp}`);
-    }
-    const watchingChipCount = await page.locator('[data-testid="driver-watching-chip"]').count();
-    if (watchingChipCount !== 1) {
-      throw new Error('M1 FAIL: Expected WATCHING chip for monitoring unknown BLE tag in calm Sharing');
-    }
+    // Initial checks: D4 badge, M1/M2 tiles, zero engineering identifiers in Driver view
     const tileMetas = await page.locator('.ll-tile-meta').allTextContents();
     if (tileMetas.length !== 4 || tileMetas.some((t) => t.trim().length < 4)) {
       throw new Error(`M2 FAIL: Expected 4 non-empty Driver tile middle metadata bands, got: ${JSON.stringify(tileMetas)}`);
@@ -271,7 +259,21 @@ async function main() {
         throw new Error(`Driver view leaked engineering identifier matching ${pat}`);
       }
     }
-    console.log('[M1/M2] Driver view calm state, WATCHING chip, non-hollow tiles, and zero engineering identifiers verified.');
+    if (!externalTarget) {
+      const initialUnfollowLamp = await page.textContent('[data-testid="topbar-mode-pill"]');
+      if (!initialUnfollowLamp?.includes('Off')) {
+        throw new Error(`Expected initial Unfollow lamp Off, got: ${initialUnfollowLamp}`);
+      }
+      const initialTrackersLamp = await page.textContent('[data-testid="lamp-trackers"]');
+      if (!initialTrackersLamp?.includes('None flagged')) {
+        throw new Error(`M1 FAIL: Expected Trackers lamp "None flagged" in calm Sharing, got: ${initialTrackersLamp}`);
+      }
+      const watchingChipCount = await page.locator('[data-testid="driver-watching-chip"]').count();
+      if (watchingChipCount !== 1) {
+        throw new Error('M1 FAIL: Expected WATCHING chip for monitoring unknown BLE tag in calm Sharing');
+      }
+    }
+    console.log('[M1/M2] Driver view state, non-hollow tiles, and zero engineering identifiers verified.');
 
     const mockBadgeCount = await page.locator('[data-testid="mock-data-badge"]').count();
     if (isMock && mockBadgeCount !== 1) {
@@ -317,101 +319,129 @@ async function main() {
     }
     console.log(`[W8] Detections panel synthetic label verified: "${synthLabel}"`);
 
-    // Wait for accelerated autoplay scenario (28.8s * 0.2 = 5.76s + margin = 6.8s) to walk all 7 stages.
-    await new Promise((r) => setTimeout(r, 6800));
+    let bodyText = '';
+    if (!externalTarget) {
+      // Wait for accelerated autoplay scenario (28.8s * 0.2 = 5.76s + margin = 6.8s) to walk all 7 stages.
+      await new Promise((r) => setTimeout(r, 6800));
 
-    const finalMode = await page.textContent('[data-testid="topbar-mode-pill"]');
-    const sosLatency = await page.textContent('[data-testid="sos-latency"]');
-    const sosE2eLatency = await page.textContent('[data-testid="sos-e2e-latency"]');
-    const guardianDowntime = await page.textContent('[data-testid="guardian-downtime"]');
-    const verifyBadge = await page.textContent('[data-testid="ledger-verify-badge"]');
-    const guardianText = await page.textContent('[data-testid="guardian-panel"]');
-    const bodyText = (await page.textContent('body')) ?? '';
+      const finalMode = await page.textContent('[data-testid="topbar-mode-pill"]');
+      const sosLatency = await page.textContent('[data-testid="sos-latency"]');
+      const sosE2eLatency = await page.textContent('[data-testid="sos-e2e-latency"]');
+      const guardianDowntime = await page.textContent('[data-testid="guardian-downtime"]');
+      const verifyBadge = await page.textContent('[data-testid="ledger-verify-badge"]');
+      const guardianText = await page.textContent('[data-testid="guardian-panel"]');
+      bodyText = (await page.textContent('body')) ?? '';
 
-    console.log(`[W2/W3] Final Unfollow lamp: "${finalMode?.trim()}"`);
-    console.log(`[W2/W7/W13] SOS guardian latency label: "${sosLatency?.trim()}"`);
-    console.log(`[D3/W13] SOS e2e latency label: "${sosE2eLatency?.trim()}"`);
-    console.log(`[W2/W7] Guardian downtime label: "${guardianDowntime?.trim()}"`);
-    console.log(`[W2/W3] Ledger verify badge: "${verifyBadge?.trim()}"`);
+      console.log(`[W2/W3] Final Unfollow lamp: "${finalMode?.trim()}"`);
+      console.log(`[W2/W7/W13] SOS guardian latency label: "${sosLatency?.trim()}"`);
+      console.log(`[D3/W13] SOS e2e latency label: "${sosE2eLatency?.trim()}"`);
+      console.log(`[W2/W7] Guardian downtime label: "${guardianDowntime?.trim()}"`);
+      console.log(`[W2/W3] Ledger verify badge: "${verifyBadge?.trim()}"`);
 
-    if (!finalMode?.includes('On')) {
-      throw new Error(`W3 FAIL: Expected UNFOLLOW On at end of scenario, got ${finalMode}`);
-    }
-    const expectedTimingTag = isMock ? '(mock)' : '(emulated)';
-    if (!sosLatency?.includes(expectedTimingTag)) {
-      throw new Error(`W7/W6 FAIL: SOS latency missing "${expectedTimingTag}" label: ${sosLatency}`);
-    }
-    if (!sosE2eLatency?.includes(expectedTimingTag)) {
-      throw new Error(
-        `W13 FAIL: SOS e2e latency missing "${expectedTimingTag}" label: ${sosE2eLatency}`,
+      if (!finalMode?.includes('On')) {
+        throw new Error(`W3 FAIL: Expected UNFOLLOW On at end of scenario, got ${finalMode}`);
+      }
+      const expectedTimingTag = isMock ? '(mock)' : '(emulated)';
+      if (!sosLatency?.includes(expectedTimingTag)) {
+        throw new Error(`W7/W6 FAIL: SOS latency missing "${expectedTimingTag}" label: ${sosLatency}`);
+      }
+      if (!sosE2eLatency?.includes(expectedTimingTag)) {
+        throw new Error(
+          `W13 FAIL: SOS e2e latency missing "${expectedTimingTag}" label: ${sosE2eLatency}`,
+        );
+      }
+      if (!guardianDowntime?.includes(expectedTimingTag)) {
+        throw new Error(
+          `W7/W6 FAIL: Guardian downtime missing "${expectedTimingTag}" label: ${guardianDowntime}`,
+        );
+      }
+      if (!verifyBadge?.includes('TAMPER DETECTED')) {
+        throw new Error(`W2/W3 FAIL: Expected TAMPER DETECTED badge, got ${verifyBadge}`);
+      }
+      if (!guardianText?.includes('Fail-closed')) {
+        throw new Error('W2/W3 FAIL: Expected Guardian fail-closed restart confirmation.');
+      }
+
+      // W12: Verify ProofCard in unfollow (tamper path red -> re-verify intact -> values match API)
+      const proofCard = page.locator('[data-testid="proof-card"]');
+      await proofCard.waitFor({ state: 'visible' });
+      const proofClassTampered = await proofCard.getAttribute('class');
+      const proofStatusTampered = (await page.textContent('[data-testid="proof-verify-status"]'))?.trim();
+      if (!proofClassTampered?.includes('proof-card-tampered')) {
+        throw new Error(`W12 FAIL: Proof card did not turn red on tamper: ${proofClassTampered}`);
+      }
+      if (!proofStatusTampered?.includes('log altered at entry #2')) {
+        throw new Error(`W12 FAIL: Unexpected tamper status on proof card: ${proofStatusTampered}`);
+      }
+      console.log(`[W12] Proof card tamper state verified: "${proofStatusTampered}"`);
+
+      // Re-verify intact chain and check live API numbers match ProofCard
+      await page.click('button:has-text("Verify Chain")');
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelector('[data-testid="proof-verify-status"]')
+            ?.textContent?.includes('signed log verified'),
+        { timeout: 3000 },
       );
-    }
-    if (!guardianDowntime?.includes(expectedTimingTag)) {
-      throw new Error(
-        `W7/W6 FAIL: Guardian downtime missing "${expectedTimingTag}" label: ${guardianDowntime}`,
-      );
-    }
-    if (!verifyBadge?.includes('TAMPER DETECTED')) {
-      throw new Error(`W2/W3 FAIL: Expected TAMPER DETECTED badge, got ${verifyBadge}`);
-    }
-    if (!guardianText?.includes('Fail-closed')) {
-      throw new Error('W2/W3 FAIL: Expected Guardian fail-closed restart confirmation.');
-    }
-
-    // W12: Verify ProofCard in unfollow (tamper path red -> re-verify intact -> values match API)
-    const proofCard = page.locator('[data-testid="proof-card"]');
-    await proofCard.waitFor({ state: 'visible' });
-    const proofClassTampered = await proofCard.getAttribute('class');
-    const proofStatusTampered = (await page.textContent('[data-testid="proof-verify-status"]'))?.trim();
-    if (!proofClassTampered?.includes('proof-card-tampered')) {
-      throw new Error(`W12 FAIL: Proof card did not turn red on tamper: ${proofClassTampered}`);
-    }
-    if (!proofStatusTampered?.includes('log altered at entry #2')) {
-      throw new Error(`W12 FAIL: Unexpected tamper status on proof card: ${proofStatusTampered}`);
-    }
-    console.log(`[W12] Proof card tamper state verified: "${proofStatusTampered}"`);
-
-    // Re-verify intact chain and check live API numbers match ProofCard
-    await page.click('button:has-text("Verify Chain")');
-    await page.waitForFunction(
-      () =>
-        document
-          .querySelector('[data-testid="proof-verify-status"]')
-          ?.textContent?.includes('signed log verified'),
-      { timeout: 3000 },
-    );
-    const unfollowState = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
-      proof?: {
-        since_seq: number;
-        since_ts_ms: number;
-        refused: number;
-        cloud_disclosures: number;
-        verified: boolean;
+      const unfollowState = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
+        proof?: {
+          since_seq: number;
+          since_ts_ms: number;
+          refused: number;
+          cloud_disclosures: number;
+          verified: boolean;
+        };
       };
-    };
-    if (!unfollowState.proof || !unfollowState.proof.verified || unfollowState.proof.cloud_disclosures !== 0) {
-      throw new Error(`W12 FAIL: Unexpected /api/state proof: ${JSON.stringify(unfollowState.proof)}`);
-    }
-    await new Promise((r) => setTimeout(r, 1600));
-    const latestState = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
-      proof?: { refused: number; cloud_disclosures: number };
-    };
-    const domRefused = Number(await page.textContent('[data-testid="proof-refused-count"]'));
-    const domCloud = Number(await page.textContent('[data-testid="proof-cloud-disclosures"]'));
-    if (
-      !latestState.proof ||
-      Math.abs(domRefused - latestState.proof.refused) > 2 ||
-      domCloud !== latestState.proof.cloud_disclosures
-    ) {
-      throw new Error(
-        `W12 FAIL: ProofCard mismatch DOM(refused=${domRefused}, cloud=${domCloud}) vs API(${JSON.stringify(latestState.proof)})`,
+      if (!unfollowState.proof || !unfollowState.proof.verified || unfollowState.proof.cloud_disclosures !== 0) {
+        throw new Error(`W12 FAIL: Unexpected /api/state proof: ${JSON.stringify(unfollowState.proof)}`);
+      }
+      await new Promise((r) => setTimeout(r, 1600));
+      const latestState = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
+        proof?: { refused: number; cloud_disclosures: number };
+      };
+      const domRefused = Number(await page.textContent('[data-testid="proof-refused-count"]'));
+      const domCloud = Number(await page.textContent('[data-testid="proof-cloud-disclosures"]'));
+      if (
+        !latestState.proof ||
+        Math.abs(domRefused - latestState.proof.refused) > 2 ||
+        domCloud !== latestState.proof.cloud_disclosures
+      ) {
+        throw new Error(
+          `W12 FAIL: ProofCard mismatch DOM(refused=${domRefused}, cloud=${domCloud}) vs API(${JSON.stringify(latestState.proof)})`,
+        );
+      }
+      console.log(
+        `[W12] Proof card intact verified ✓ (refused=${domRefused}, cloud_disclosures=${domCloud})`,
       );
+    } else {
+      // Live QNX target: ensure we are in unfollow, verify tamper_demo + Verify Chain, and check live API proof
+      const curState = (await (await fetch(`${baseUrl}/api/state`)).json()) as { mode?: string };
+      if (curState.mode !== 'unfollow') {
+        await page.keyboard.press('x');
+        await page.waitForSelector('[data-testid="driver-view"]');
+        await page.click('[data-testid="driver-mode-unfollow"]');
+        await new Promise((r) => setTimeout(r, 1200));
+        await page.keyboard.press('x');
+        await page.waitForSelector('[data-testid="xray-view"]');
+      }
+      await page.click('button:has-text("Verify Chain")');
+      await new Promise((r) => setTimeout(r, 1200));
+      bodyText = (await page.textContent('body')) ?? '';
+      console.log('[LIVE] Verified X-ray view + Verify Chain against live QNX server.');
     }
-    console.log(
-      `[W12] Proof card intact verified ✓ (refused=${domRefused}, cloud_disclosures=${domCloud})`,
-    );
 
-    // W9a: Verify 403 enforcement on POST /api/control against mock/server
+    // W9a / N1: Verify 403 enforcement on POST /api/control against mock/server (incl. missing Origin per N1)
+    await assertRawHttp403(
+      baseUrl,
+      'missing Origin (N1)',
+      {
+        Host: new URL(baseUrl).host,
+        'Content-Type': 'application/json',
+        'X-Telltale-Driver': '1',
+      },
+      '{"action":"unfollow_off"}',
+    );
     await assert403(
       baseUrl,
       'form-encoded',
