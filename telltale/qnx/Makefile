@@ -1,0 +1,33 @@
+CC := qcc
+TARGET := -Vgcc_ntoaarch64le
+CPPFLAGS := -D_QNX_SOURCE -Iinclude
+CFLAGS := -std=gnu17 -O2 -Wall -Wextra -Werror
+BUILD := build
+PROGRAMS := locd gnss_sim tt_client crashd tt_super ttctl
+
+.PHONY: all clean
+all: $(addprefix $(BUILD)/,$(PROGRAMS))
+
+$(BUILD):
+	mkdir -p $@
+
+$(BUILD)/%.o: src/%.c include/telltale.h | $(BUILD)
+	$(CC) $(TARGET) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
+
+$(BUILD)/sha256.o: ../../qnx_core/src/sha256.c ../../qnx_core/include/cockpit.h | $(BUILD)
+	$(CC) $(TARGET) $(CPPFLAGS) -I../../qnx_core/include $(CFLAGS) -c $< -o $@
+
+$(BUILD)/locd: $(addprefix $(BUILD)/,locd.o common.o ipc.o events.o ledger.o sha256.o)
+$(BUILD)/gnss_sim: $(addprefix $(BUILD)/,gnss_sim.o common.o ipc.o)
+$(BUILD)/tt_client: $(addprefix $(BUILD)/,clients.o common.o)
+$(BUILD)/crashd: $(addprefix $(BUILD)/,crashd.o common.o ipc.o)
+$(BUILD)/tt_super: $(addprefix $(BUILD)/,tt_super.o common.o events.o)
+$(BUILD)/ttctl: $(addprefix $(BUILD)/,ttctl.o common.o ipc.o ledger.o sha256.o)
+
+$(addprefix $(BUILD)/,$(PROGRAMS)):
+	$(CC) $(TARGET) $^ -o $@
+
+-include $(wildcard $(BUILD)/*.d)
+
+clean:
+	rm -rf $(BUILD)

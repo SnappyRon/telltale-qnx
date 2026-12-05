@@ -1,0 +1,26 @@
+# ADR-0007: Event pipeline = append-only `events.jsonl`, tailed by `tt_httpd`
+
+- **Status:** Accepted (T-CORE-1 scope 3; R3, R5).
+- **Context:** every process must publish §4 events. `tt_httpd` must stream them with replay.
+- **Decision:**
+  - Each producer `open(O_APPEND)`s `events.jsonl` (or gets a dup'd fd) and writes one line per event.
+  - `tt_super` rotates the file at 1 MB.
+  - `tt_httpd` polls it with `pread` every ≤100 ms and assigns SSE ids from a counter.
+- **Alternatives considered at the time:** none recorded.
+- **Consequences:**
+  - The auditor already lists this as "superficial; identical on Linux" (G0-11).
+  - Events are **unsigned** and carry **no producer identity**. Any writer with file access can forge a `crash` or `guardian_restart` line, and the dashboard and the future AI will believe it. Today the writers are root or hold an fd from root, so the attack surface is small, but the *data provenance* story is absent.
+  - The "pulse → pixel" path includes up to 100 ms of polling.
+  - SSE ids are not the R3 line numbers (INTERFACES S1).
+- **Deputy: DISSENT.** Replace the transport, keep the file.
+  - **Alternative:**
+    - a small `evtd` resource manager (`/dev/telltale/events`);
+    - producers keep calling `tt_event()`, whose implementation becomes an `_IO_WRITE`/`MsgSend` to `evtd`;
+    - `evtd` stamps the **kernel-verified producer uid** (`iofunc_client_info_ext`), assigns the monotonic id, appends to `events.jsonl` (durability and replay, unchanged), and **replies to parked readers** (the same `_RESMGR_NOREPLY` pattern as ADR-0005);
+    - `tt_httpd` dedicates one thread to a blocking read, with no polling.
+  - **Evidence:**
+    - The SOS pattern (ADR-0005) already proves the team can do this.
+    - Provenance is a prerequisite for grounding the AI (ADR-0015).
+    - The QNX bonus criterion names "native message passing, resource managers".
+  - **Cost:** about 1–1.5 days for Core. The `tt_event()` signature is unchanged, so producers don't change.
+  - **Fallback:** if not adopted, at minimum add a producer field derived from a fixed per-process constant, and document the trust assumption.

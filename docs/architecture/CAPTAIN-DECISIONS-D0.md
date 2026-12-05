@@ -1,0 +1,42 @@
+# Captain's decisions on the Deputy's D0 assessment (Dec 5, 2026)
+
+- **Inputs:** `D0-ASSESSMENT.md`, `INTERFACES.md`, `RISKS.md`, `adr/` (by `QNX-DEPUTY-CAPTAIN-PRINCIPAL-ARCHITECT`).
+- **System verdict:** ENDORSE WITH CONDITIONS.
+- **Verification:** the Captain checked F03 (`tt_super.c:557-575`: `reset_demo` writes the mode file directly), F09 (`tt_httpd.c:823`: hard-coded `{11,12,12,12}`) and F14 (`crashd.c:17`: the e2e stamp is taken in `crashd` before `MsgSendPulsePtr`) in the code on `tt/httpd` 2b59fca. **All confirmed.**
+
+## Decisions on the Deputy's challenges
+
+| # | Challenge | Decision | Reason / schedule |
+|---|---|---|---|
+| C1 | The browser 2 s hold is not in-car confirmation; `locd` should hold any loosening as *pending* until an in-car uid (205) confirms from the QNX console | **ACCEPT** | Turns a UI gesture into a kernel-enforced rule: a stronger QNX story and true to our claim. Core, G1 condition |
+| C2 | `reset_demo` must go through `locd` (signed) or be console-only | **ACCEPT** | A privacy loosening without a receipt breaks "proof it's off". G1 condition (F03) |
+| C3 | The mock must not be the behavioural reference; use JSON schemas plus QNX recordings | **ACCEPT** | Schemas become the contract now (G1 condition: a skeleton); QNX recordings replayed by the mock after G2 |
+| C4 | `tt_httpd` (uid 200) should write `block 271` straight to `/dev/obd`; drop the root hop through `telltale_obd` | **ACCEPT (reverses the Captain's earlier routing)** | Least privilege, one writer, no swallowed error; `obd_gw` already authorizes uid 200. The `telltale_obd` channel is retired |
+| C5 | Split `tt_super`: one FIFO-30 thread only restarts (deaths as pulses via `procmgr_event_notify`); web actions on a second channel that inherits the sender's priority | **ACCEPT, phased** | Real-time correctness (network-triggered work must not run above `locd`). After the G1 conditions, in T-CORE-4 with the "SOS under attack" measurement |
+| C6 | Replace `events.jsonl` polling with an `evtd` resource manager that stamps the producer uid | **ACCEPT AS STRETCH** | Valuable QNX depth, but the first item to cut if Core runs short. Not before G2 |
+| C7 | The synthetic week flows through `locd` as real signed receipts, not a literal in `tt_httpd` | **ACCEPT** | Part of the AI card (the detectors need real receipts) |
+| C8 | B-5 (event loop blocked up to 7 s) is MAJOR | **ACCEPT** | The live panels freeze in the crash and restart scenes, the most important part of the video |
+| C9 | Integrate before building the redesigned frontend; the design continues on the canvas | **ACCEPT** | Integration is the critical path; the canvas design keeps going in parallel |
+| C10 | Withdraw review finding T-CORE-3-r1 F3 | **ACCEPT** | Verified: the stamp is in `crashd`. F3 is withdrawn, and the current wording stays |
+
+## AI detective (F07)
+- **ACCEPT the Deputy's "QNX referees the AI" design:**
+  - detectors in C on QNX emit **counts-only facts** with receipt numbers (no raw coordinates leave the car);
+  - the LLM fills placeholders by fact id;
+  - QNX refuses any insight it cannot verify;
+  - when there is no key or no network, rule-worded text is the default.
+- The fact schema starts now; the build runs Dec 8–11.
+
+## G1 entry conditions (binding)
+1. F01 items 1–4: `tt_httpd` emits OBD/BLE JSON, the G0-04 request checks, the `source`/`proof` fields, and `deploy.sh` ships `tt_httpd`.
+2. F03 + C1 + C2: loosening needs console confirmation through `locd`, and `reset_demo` goes through `locd` with a signed receipt.
+3. C4: the `/dev/obd` direct write from `tt_httpd`, with errors propagated.
+4. C8/B-5: no blocking of the event loop beyond 100 ms on control actions.
+5. A contract schema skeleton (`telltale/contract/*.schema.json` for `/api/state`, every SSE event and the control requests), with a test that validates the mock against it.
+
+## D6 (Dec 5, from design round 2): pending loosening in the API (ACCEPTED, additive)
+- `GET /api/state` gains the optional `"pending": {"mode":"sharing|discreet","since_ts_ms":…,"seq":…}`, present only while a loosening is held in `locd` (C1).
+- New SSE event `mode_request`: `{mode, status: "held|committed|expired|cancelled", seq, ts_ms}`.
+- New control action `cancel_request`.
+- The confirmation itself happens only on the QNX console (uid 205), never through HTTP.
+- Owner: Core (with C1). The Web department adds it to the contract schemas.
