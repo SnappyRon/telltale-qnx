@@ -2024,7 +2024,7 @@ body {
   position: absolute;
   top: 0;
   bottom: 0;
-  right: 192px;
+  right: 184px;
   border-left: 1.5px dashed var(--ll-line-3);
   pointer-events: none;
 }
@@ -2033,7 +2033,7 @@ body {
   position: absolute;
   top: 0;
   left: 10px;
-  width: 180px;
+  width: 174px;
   display: flex;
   flex-direction: column;
   line-height: 1.25;
@@ -2052,9 +2052,9 @@ body {
 }
 
 .ll-flow-row {
-  min-height: 60px;
+  min-height: 64px;
   display: grid;
-  grid-template-columns: minmax(140px, 1fr) 128px 46px 180px;
+  grid-template-columns: minmax(130px, 1fr) 118px 104px 180px;
   align-items: center;
   gap: 8px;
 }
@@ -2062,8 +2062,32 @@ body {
 .ll-lane {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
+}
+
+.ll-retry-chip {
+  align-self: flex-start;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(82, 217, 143, 0.55);
+  background: rgba(82, 217, 143, 0.12);
+  font-family: var(--ll-font-cond);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--ll-green);
+  white-space: nowrap;
+}
+
+.ll-lane-stopbar {
+  position: absolute;
+  left: 0;
+  top: -6px;
+  width: 4px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--ll-green);
 }
 
 .ll-lane-label {
@@ -2119,7 +2143,7 @@ body {
 
 .ll-burst-ticks {
   position: absolute;
-  left: 0;
+  left: 8px;
   top: -5px;
   display: inline-flex;
   gap: 4px;
@@ -2138,12 +2162,6 @@ body {
   to { opacity: 1; transform: scaleY(1); }
 }
 
-.ll-retrying-note {
-  font-family: var(--ll-font-mono);
-  font-size: 13px;
-  color: var(--ll-green);
-}
-
 .ll-client-card {
   border-radius: 10px;
   border: 1px solid var(--ll-line-2);
@@ -2155,12 +2173,22 @@ body {
 }
 
 .ll-client-card--nav {
-  grid-column: 2 / span 2;
   border-color: rgba(108, 200, 245, 0.55);
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+}
+
+.ll-nav-incar-recip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 12px;
+  line-height: 1.25;
+}
+
+.ll-nav-recip-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ll-text-1);
+  white-space: nowrap;
 }
 
 .ll-client-card.is-red-border {
@@ -2638,12 +2666,16 @@ body {
   }
 
   .ll-boundary-line {
-    right: 154px;
+    right: 150px;
   }
 
   .ll-flow-row {
-    grid-template-columns: minmax(110px, 1fr) 114px 32px 146px;
+    grid-template-columns: minmax(105px, 1fr) 104px 86px 146px;
     gap: 6px;
+  }
+
+  .ll-nav-recip-title {
+    font-size: 13px;
   }
 
   .ll-receipts-strip {

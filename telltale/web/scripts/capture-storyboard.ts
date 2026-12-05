@@ -155,17 +155,22 @@ async function main() {
     console.log('Captured Driver-Discreet.png + Xray-Discreet.png + 03-discreet-mode.png');
 
     await postControl(baseUrl, 'unfollow_on');
-    await postControl(baseUrl, 'cloud_noncompliant_on');
-    await sleep(1600);
+    await sleep(1200);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Unfollow.png') });
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '04-unfollow-cutoff.png') });
 
-    // Capture Xray-Unfollow at 1920, 1440, and 1280 + Driver-Unfollow at 1440 and 1280
+    // Capture clean Xray-Unfollow at 1920, 1440, and 1280 + Driver-Unfollow at 1440 and 1280
     await page.keyboard.press('x');
     await page.waitForSelector('[data-testid="xray-view"]');
     await sleep(350);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Xray-Unfollow.png') });
+
+    // Trigger non-compliant cloud retry storm and capture Xray-Noncompliant (1920x1080)
+    await postControl(baseUrl, 'cloud_noncompliant_on');
+    await sleep(1900);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Xray-Noncompliant.png') });
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '05-noncompliant-refused.png') });
+    console.log('Captured Xray-Unfollow.png + Xray-Noncompliant.png + 05-noncompliant-refused.png');
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await sleep(300);

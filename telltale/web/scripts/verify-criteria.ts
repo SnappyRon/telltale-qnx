@@ -655,6 +655,7 @@ async function main() {
       'Xray-Sharing.png',
       'Xray-Discreet.png',
       'Xray-Unfollow.png',
+      'Xray-Noncompliant.png',
       'Xray-Unfollow-1440.png',
       'Xray-Unfollow-1280.png',
       'Xray-Pending.png',

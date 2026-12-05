@@ -21,23 +21,28 @@
 4. **Laptop Layouts (1440×900 & 1280×800):**
    - Left rail collapses cleanly into a top summary strip (live 3-way mode control │ `/dev/obd` + `Block uid 271` │ `/dev/ble` + M1 chip), yielding a 2-column body (schematic │ right rail), 4 receipt tickets, legend hidden, zero horizontal scroll.
 
+### Phase 2 Visual Review Fixes (`T-WEB-4-visual-r1.md`)
+- **MUST-1 (Nav card vs `VEHICLE BOUNDARY`):** Separated the `nav` client card (`nav · uid 210`) and the in-cabin recipient label (`Driver display · served N`) into dedicated in-car columns strictly left of the dashed `VEHICLE BOUNDARY` line at all three sizes (`1920×1080`, `1440×900`, `1280×800`).
+- **MUST-2 (`Xray-Noncompliant` state + retry chip):** Added the non-compliant retry storm state (`The carmaker app keeps retrying. Every read is refused.`), relocated `RETRYING · N IN 10 S` into a dedicated pill chip above `FD REVOKED · EACCES` and the green stop-bar + burst ticks (zero overlap), and captured `Xray-Noncompliant.png`.
+- **SHOULD-3 (M1 BLE rationale):** Added per-row status rationale on `unknown-1` in `/dev/ble` (`flagged (≥3 trips, not known)` vs `watching (<3 trips, not known)`).
+
 ### Phase 2 Verification Outputs (Unedited)
-- **`npm run build`:** `dist/index.html  123.44 kB │ gzip: 30.02 kB` (dropped from 35.85 KB after removing legacy X-ray components; 20% of W18 150 KB limit; 0 TypeScript errors).
+- **`npm run build`:** `dist/index.html  124.19 kB │ gzip: 30.34 kB` (20% of W18 150 KB limit; 0 TypeScript errors).
 - **`npm run screenshots && npm run verify`:**
 ```text
-[W4/W10/W18] dist/ total raw: 212.23 KB, total gzipped: 120.93 KB (limit 500 KB), JS+CSS+HTML gzipped: 29.59 KB (W18 limit: 150 KB)
+[W4/W10/W18] dist/ total raw: 212.97 KB, total gzipped: 121.25 KB (limit 500 KB), JS+CSS+HTML gzipped: 29.91 KB (W18 limit: 150 KB)
 [M3/W22] 5 self-hosted OFL woff2 fonts + single-file inlined dist/index.html verified.
 [F-04/W17/W20] Shared 88px TopBar geometry identical across X toggle (Δx=0, Δh=0).
 [F-12/W12] Copy-test caught at #2 while live Receipts lamp stayed Verified.
 [W9] POST /api/control 403 rejections verified (form-encoded, headerless, foreign/null Origin, spoofed Host).
 [D6/W17] Driver pending loosening (unfollow_off -> held -> cancel_request -> cleared) verified.
 [W3/W10] 0 console errors and 0 page errors across full scenario + controls.
-[W5/W19] All 25 screenshots verified.
+[W5/W19] All 26 screenshots verified.
 === ALL ACCEPTANCE CRITERIA (W1–W22) PASSED ===
 ```
 
 ### Phase 2 X-ray Screenshots (`telltale/web/screenshots/`)
-- `Xray-Sharing.png`, `Xray-Discreet.png`, `Xray-Unfollow.png`, `Xray-Pending.png`, `Xray-CrashSOS.png`, `Xray-GuardianRestart.png`, `Xray-Tamper.png` (all 1920×1080)
+- `Xray-Sharing.png`, `Xray-Discreet.png`, `Xray-Unfollow.png`, `Xray-Noncompliant.png`, `Xray-Pending.png`, `Xray-CrashSOS.png`, `Xray-GuardianRestart.png`, `Xray-Tamper.png` (all 1920×1080)
 - `Xray-Unfollow-1440.png` (1440×900) and `Xray-Unfollow-1280.png` (1280×800)
 
 ---

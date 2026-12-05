@@ -151,6 +151,9 @@ export function XrayView({
   } else if (state.pending) {
     headline = `Resume ${state.pending.mode} is held at the gate until the car confirms.`;
     subline = `locd keeps ${modeLabel(state.mode)} in force. Only uid 205, the in-car button, can confirm through /dev/location-confirm.`;
+  } else if (state.mode === 'unfollow' && recentRefusals10s.length >= 4) {
+    headline = 'The carmaker app keeps retrying. Every read is refused.';
+    subline = 'Each attempt arrives with kernel uid 220 and gets EACCES from locd. Refusals are signed in 30 s summaries.';
   } else if (state.mode === 'unfollow') {
     headline = 'The cloud is cut off. Only the insurer gets speed.';
     subline = "Unfollow bumped the generation counter: the cloud's already-open handle now gets EACCES on every read.";
@@ -429,7 +432,10 @@ export function XrayView({
                           )}
                         </div>
                         <div class="ll-mono-muted">
-                          trips {tag.trips_seen} · days {tag.days} · not known
+                          trips {tag.trips_seen} · days {tag.days} ·{' '}
+                          {tag.status === 'flagged'
+                            ? 'flagged (≥3 trips, not known)'
+                            : 'watching (<3 trips, not known)'}
                         </div>
                       </div>
                     </div>
@@ -645,29 +651,31 @@ export function XrayView({
                 </div>
               </div>
 
-              {/* Row 1: Navigation (stays LEFT of vehicle boundary; no packet on nav lane) */}
+              {/* Row 1: Navigation (card AND Driver display recipient strictly LEFT of vehicle boundary; no packet) */}
               <div class="ll-flow-row">
                 <div class="ll-lane">
                   <span class="ll-lane-label is-cyan">EXACT</span>
                   <div class="ll-lane-track ll-lane-track--cyan" aria-hidden="true" />
                 </div>
                 <div class="ll-client-card ll-client-card--nav">
-                  <div>
-                    <span class="ll-mono-strong">nav</span>
-                    <div class="ll-mono-muted">🛡 uid 210</div>
-                  </div>
-                  <div class="ll-nav-endpoint">
-                    <strong>Driver display</strong>
-                    <span class="ll-mono-muted">served {navFlow.served}</span>
-                  </div>
+                  <span class="ll-mono-strong">nav</span>
+                  <span class="ll-mono-muted">🛡 uid 210</span>
                 </div>
-                <div class="ll-lane-out" aria-hidden="true" />
+                <div class="ll-nav-incar-recip">
+                  <strong class="ll-nav-recip-title">Driver display</strong>
+                  <span class="ll-mono-muted">served {navFlow.served}</span>
+                </div>
                 <div class="ll-recip" />
               </div>
 
               {/* Row 2: Cloud */}
               <div class="ll-flow-row">
                 <div class="ll-lane">
+                  {cloudFlow.precision === 'none' && recentRefusals10s.length > 0 && (
+                    <span class="ll-retry-chip" data-testid="xray-retrying-chip">
+                      RETRYING · {recentRefusals10s.length} IN 10 S
+                    </span>
+                  )}
                   <span
                     class={`ll-lane-label ${
                       cloudFlow.precision === 'none' ? 'is-green' : 'is-amber'
@@ -689,6 +697,7 @@ export function XrayView({
                     }`}
                     aria-hidden="true"
                   >
+                    {cloudFlow.precision === 'none' && <span class="ll-lane-stopbar" />}
                     {cloudFlow.precision !== 'none' && lastDisclosureByClient.cloud && (
                       <span
                         key={`pkt-cloud-${lastDisclosureByClient.cloud.seq}`}
@@ -707,11 +716,6 @@ export function XrayView({
                       </span>
                     )}
                   </div>
-                  {cloudFlow.precision === 'none' && recentRefusals10s.length > 0 && (
-                    <span class="ll-retrying-note">
-                      Retrying · {recentRefusals10s.length} in 10 s
-                    </span>
-                  )}
                 </div>
                 <div class="ll-client-card">
                   <span class="ll-mono-strong">cloud</span>
