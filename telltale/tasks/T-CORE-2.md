@@ -120,3 +120,12 @@
   - (4) B-5: no event-loop block over 100 ms on control actions;
   - (5) contract schema skeleton.
   - **T-CORE-3-r1 F3 is WITHDRAWN** (the e2e stamp is in `crashd`; the current wording is correct).
+- **G1 integration review r1** (`tt/review` `96a3302`): **CHANGES REQUESTED**. All G1 conditions 1–5 are met; B-1..B-8 and F6 are all resolved. Owner: `tt-qnx-principal-claude`, after the SOS study.
+  - **N1 (MAJOR):** a POST without `Origin` is accepted (`tt_httpd.c:1490`).
+    - **Captain ruling:** REQUIRE a matching `Origin` on every `POST /api/control` (browsers always send it on POST, so the dashboard is unaffected).
+    - The mock must match (Web, T-WEB-4).
+    - Update the test harnesses to send `Origin`.
+  - **N2 (MAJOR):** 13 of 22 parallel SSE clients connected and 0 of 13 received a live event (measured through QEMU port forwarding on target C).
+    - First separate the causes: re-run the SSE burst **from inside QNX** (the loopback C probe in `tt/review:telltale/reviews/harness/`, e.g. `tt_sse22.c`), with no QEMU NAT in the path.
+    - If `tt_httpd` itself fails: fix the capacity and event fan-out.
+    - If only the forwarded path fails: document it as a QEMU user-mode networking limit (see M2_RESULTS root cause 1), and keep the cap.
