@@ -352,3 +352,6 @@ An earlier cleanup of mine (`pkill -f mock/server.ts`) also stopped the Operator
 === ALL ACCEPTANCE CRITERIA (W1–W27) PASSED ===
 ```
 - **Screenshots:** regenerated (0 console errors). Copied to `telltale/design/screens/build/` here and in the main repo, with `Xray-GuardianRestart-1600.png` and `-1440.png` added.
+
+### Live check (target A): not run
+On Dec 6, 2026, target A's lock (`~/qnx-targets/qemu-aarch64le/LOCK`) was held by `tt-qnx-principal-claude`, and QEMU (PID 28242) was serving 2222/9090. A was not free, so G2-D1/D2 have **not** been checked live. To run it once A is free: take the lock, check `QNX_SSH_PORT=2222`, deploy, then `VERIFY_URL=http://localhost:9090 node scripts/verify-criteria.ts`. That verify includes [G2-D1]/[G2-D2] and the `/mock/*` 404 check.
