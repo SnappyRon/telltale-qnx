@@ -560,7 +560,7 @@ export function DriverView({
         )}
 
         {/* PROOF IT IS OFF CARD (in Unfollow mode) */}
-        {state.proof && (
+        {state.mode === 'unfollow' && state.proof && (
           state.sos_released ? (
             <section
               class={`ll-proof-compact ${liveVerifyFailed ? 'proof-card-tampered' : ''}`}

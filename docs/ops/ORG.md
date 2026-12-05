@@ -175,3 +175,29 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - **Decision:** the specialist's C1 is canonical. **G1 integration** (merge `tt/core` into `tt/httpd`, align `tt_httpd` to the C1 interface, run all suites plus the contract/verify run against real QNX on target B) is assigned to `tt-qnx-principal-claude`. Its SOS load study is paused.
   - The UI/UX r2 review was interrupted by the quota stop (no file yet).
   - **Lesson:** a rescope message queued behind a long-running Agy turn arrives too late. For future rescopes, interrupt (Esc) first, or assign only non-overlapping files.
+- **Dec 5, ~19:00 AEDT. G1 integration DONE** by `tt-qnx-principal-claude` (`tt/httpd` `bea0880`).
+  - All QNX suites PASS: M1, M2 devices, CORE3, C1, M2 (incl. G0-04, C8, C4).
+  - Contract 16/16 against the real `tt_httpd`; **the dashboard data is live from QNX** (target B :9091, `source:"qnx"`).
+  - Verify is intermittent because QEMU user-mode networking resets parallel connections. Added to T-WEB-4 as W22 (single-file bundle + retries).
+  - **Real-time weakness found:** under saturation below priority 35, the SOS client's e2e path collapses, while the FIFO-40 release holds. The specialist has resumed the SOS load study to root-cause and fix it.
+  - G1 departmental review → `tt-core-httpd-rev-kilo` (Nemotron Ultra, target C); then the Auditor + Deputy.
+  - `tt-web-impl-agy` (account 1; 24% weekly left) is building Lampline (T-WEB-4 phase 1).
+- **Dec 5, ~19:20 AEDT. SOS-under-attack study done** (`cb07f0b`).
+  - Root causes: re-wakes on every GNSS fix; a filesystem (devb, fixed priority 21) wait on the re-arm path; CPU-0 pinning.
+  - Fix: SOS parks on the FIFO-40 crash channel.
+  - **Claim:** below priority 35, the SOS client has coordinates ≤ 62 ms (emulated; median 5.8 ms saturated); the FIFO-40 release stays ≤ 103 µs; above 35 it's delayed (~1 s), as QNX priorities dictate.
+  - Open: the ~57 ms loaded-median question (time-boxed); the UI event path via devb lags under extreme load (C6/evtd stretch).
+  - G1 review r1: CHANGES REQUESTED (N1 Origin, N2 SSE burst) → specialist.
+- **Dec 5, ~19:50 AEDT.**
+  - **T-WEB-4 phase 1** (new Lampline dashboard: Driver view, shell, toggle, M1–M3, W22) **passes against live QNX**: contract (with POSTs and SSE) all valid, verify W1–W22 all PASS (incl. N1 403 checks, the D6 pending flow, Δx = 0 on the X toggle), and **10/10 page loads** (the single-file build fixes the QEMU NAT drops).
+  - **G1 departmental review r2: APPROVE** (`d66cff8`).
+  - **Principal Auditor G1 gate launched** on `tt/httpd` @ `938706d`; the Deputy follows.
+  - Specialist: T-AI-1 (QNX referees the AI).
+  - Web: phase 2 (X-ray view).
+- **Dec 5, ~20:30 AEDT. M2 MERGED TO MAIN (`6845fe5`) through the full G1 chain.**
+  - Departmental reviews: T-CORE-2 A/CD, T-CORE-3, C1, G1 r1→r2→r3 APPROVE.
+  - Principal Auditor: PASS WITH ACTIONS.
+  - Deputy: ENDORSE WITH CONDITIONS; M-1 (G1-01), M-2 (evidence on the exact commit `942e95f`, all suites exit 0) and M-3 (no T-AI-1 WIP) all met.
+  - Captain: final check, and a main build with 0 warnings.
+  - Open from the gate (tracked): G1-02 (C5-lite), the Auditor's minors, the Deputy's G1-C5 (keep-alive) and G1-C6 (`obd_unblock` confirm).
+  - Next: T-WEB-4 merge after the visual review; T-AI-1 completion; G2 integration gate.

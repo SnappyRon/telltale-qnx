@@ -33,3 +33,33 @@ The Deputy reviews this register at every gate (G1–G4).
 | R-20 | Integration | Three QEMU targets drift (deployed binaries and persisted `obd_blocked` state differ), so evidence isn't reproducible | 3 | 2 | 6 | Core | `deploy.sh --reset-state`; record the git SHA in every results file | A results file without a SHA |
 | R-21 | Security | `GET /api/ledger` exposes the disclosed-location history to any peer that reaches :9090 (G0-04 evidence). The QEMU forward is localhost-only | 2 | 3 | 6 | Core | Document it; optional token for GETs of the ledger | — |
 | R-22 | Real-time | A torn `last_crash` read across threads (`locd.c:870` vs `:840`) gives a wrong `cycles` → bad e2e or a duplicate wake | 1 | 2 | 2 | Core | Publish `last_crash` under `sos_lock`, or as a seqlock | An outlier e2e around the time of a crash and a fix arriving together |
+
+## G1 re-rating (Dec 5 evening, `938706d`; T-AI-1 WIP at `bfc42c7`)
+
+| ID | D0 score | G1 L×I | G1 score | Change and reason | Next trigger |
+|---|---|---|---|---|---|
+| R-01 Live integration | 20 | 2×5 | **10** | `tt_httpd` meets the contract. Lampline phase 1 and 2 pass live on target B (`tt/web` HANDOFF). The full `npm run verify` against the M2 tree still exited 1, a transport failure (`M2_RESULTS.md:22`) | G2 without a green live verify on target C with the merge SHA |
+| R-02 Seam mismatches | 15 | 3×3 | 9 | The schemas exist and caught S5. Producer-side QNX tests and fixtures are still missing (G1D-04). New seams: `super.state`, the `/dev/detect*` paths | Any new MISMATCH row in `INTERFACES.md` §0 |
+| R-03 In-car rule not enforced | 16 | 1×4 | **4** | C1 implemented and independently re-run (Auditor). Residual: `obd_unblock` without a confirm (G1-06), and "root is trusted" wording | Copy that claims "nobody but the driver" without the qualifier |
+| R-04 G0-04 missing | 12 | 2×4 | 8 | POST is fixed. GET is ungated (G1-01): exact position is readable by DNS rebinding | Merge without M-1 |
+| R-05 FIFO-30 network work | 12 | 3×3 | 9 | Unchanged in code (G1-02). Impact is lower because SOS moved to 40/35 and no longer depends on the supervisor | C5-lite not done by Dec 10 |
+| R-06 Event loop blocks | 12 | 1×3 | 3 | Worker thread; 14–19 ms measured. Residual: the 5 s job deadline is shorter than the 6.5–7 s IPC (G1D-03) | A "failed" toast while the action succeeded |
+| R-07 AI ungrounded | 20 | 3×5 | **15** | F1 is now grounded in the signed ledger and the referee is in C. But F2/F3 relay simulator counters (D-AI-02), and the synthetic week enters through the adversary's uid (D-AI-01) | A G3 review finds facts without an evidence label |
+| R-08 AI privacy | 12 | 1×4 | 4 | Facts are counts-only by schema and code | Any coordinate in `/api/facts` or an LLM request |
+| R-09 Key and API ops | 9 | 3×3 | 9 | Unchanged. The rules fallback now exists in `tt_detect` | No key by Dec 10 |
+| R-10 `reset_demo` corruption | 12 | 1×3 | 3 | C2 implemented; the ledger is the source of truth (`reconcile_mode`) | — |
+| R-12 SSE id renumbering | 6 | 2×3 | 6 | Unchanged (S1). The web adds `Last-Event-ID` reconnect (W22), which makes the collision path more likely after a `tt_httpd` restart | Missing events after a restart |
+| R-13 Numbers vs results | 15 | 3×5 | **15** | The SOS-load numbers came from an uncommitted tree (G1-03) | Any quoted number without a SHA-pinned results line |
+| R-16 Repo coherence | 15 | 5×3 | 15 | Unchanged: `README.md:1`; `Makefile` pulls `qnx_core/src/sha256.c` | Dec 12 |
+| R-18/R-19 Schedule and Core load | 16 | 3×4 | 12 | Better: the Principal QNX Specialist carries the integration and T-AI-1. Still a single critical lane | Two Core cards open beyond Dec 9 |
+
+**New risks**
+
+| ID | Area | Risk | L | I | Score | Owner | Mitigation | Trigger |
+|---|---|---|---|---|---|---|---|---|
+| R-23 | Security / integrity | **D-AI-01:** the cloud uid can hide live disclosures and label signed history `syn@…`; the unleased receipts let it grow the ledger without bound | 4 | 4 | **16** | Core (Specialist) | Seed the history through `locd` from root or console only, demo build only | T-AI-1 review with `replay_tick` still accepting uid 220 |
+| R-24 | Reliability / AI | **G1-04 extended:** `fact`, `insight` and `ble` events silently stop after the first rotation (about 45–60 min of demo traffic) | 4 | 4 | **16** | Core | Rotate in place (truncate), or re-pass fds | Long-lived target; Discovery or insight panel stops updating |
+| R-25 | Process | The merge carries the unreviewed T-AI-1 WIP into `main` | 3 | 3 | 9 | Captain | Merge `938706d` plus the G1-01 fix only (M-3) | `git log main` shows `5b9d056` |
+| R-26 | Process / ops | **Target misuse:** a target was used by accident during an audit, and there are 4 agents × 3 targets | 3 | 3 | 9 | Captain | The target-selection guard (ADR-0020); add a guest-side owner check in `deploy.sh` | Any deploy where `LOCK/owner` ≠ the caller |
+| R-27 | Demo / judges | Judges running QEMU hit the same user-mode NAT resets; the single file reduces this but does not remove it | 3 | 3 | 9 | Core + Web | Keep-alive (ADR-0019); README note; the W22 retry | A first page load that fails |
+| R-28 | AI honesty | `source=rules` can be asserted by an external submitter (D-AI-03); the referee does not check claims or tone (D-AI-06) | 3 | 3 | 9 | Core | Writers may only submit `ai`; a phrase deny-list | An LLM text labelled "Rule-based summary" |

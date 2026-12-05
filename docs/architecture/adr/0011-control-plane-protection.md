@@ -19,3 +19,6 @@
     3. The dashboard shows "Press the in-car button to confirm" with a countdown.
     4. `reset_demo` is routed through the same path, or allowed only from the console.
   - Narrative: "Re-enabling tracking cannot be done remotely — not even by the dashboard." Evidence: G0-04 correction text (the auditor proposed `ttctl confirm`); the product brief; SB 1394.
+
+## G1 update
+**Superseded by ADR-0017** (C1 accepted and implemented). The header, Origin and Host checks remain for POST. GET has no Host check (G1-01, merge condition M-1).

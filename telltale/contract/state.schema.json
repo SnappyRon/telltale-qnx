@@ -107,7 +107,7 @@
         "since_ts_ms": { "type": "integer", "minimum": 0 },
         "seq": { "type": "integer", "minimum": 0 }
       },
-      "description": "Present only while a privacy loosening request is held in locd awaiting in-car console confirmation per D6/C1"
+      "description": "Present only while a privacy loosening request is held in locd awaiting in-car console confirmation (C1/D6)"
     }
   }
 }

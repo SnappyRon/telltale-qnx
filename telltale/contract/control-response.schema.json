@@ -35,10 +35,10 @@
       "required": ["ok"],
       "properties": {
         "ok": { "const": true },
-        "pending": { "type": "boolean" }
+        "pending": { "const": true }
       },
       "additionalProperties": false,
-      "description": "Success response for non-tamper_demo actions: {ok:true} or {ok:true, pending:true} per D6/C1"
+      "description": "Success response for non-tamper_demo actions: {ok:true}, or {ok:true,pending:true} when locd holds a loosening for the in-car confirm (C1/D6, D0-F02a)"
     }
   ]
 }

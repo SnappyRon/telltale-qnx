@@ -40,3 +40,31 @@
 - New control action `cancel_request`.
 - The confirmation itself happens only on the QNX console (uid 205), never through HTTP.
 - Owner: Core (with C1). The Web department adds it to the contract schemas.
+
+## G1 decisions (Dec 5, ~20:10): on the Deputy's G1 verdict (ENDORSE WITH CONDITIONS) and the Auditor's G1 report (PASS WITH ACTIONS)
+
+| # | Challenge or condition | Decision |
+|---|---|---|
+| M-1 | G1-01: Host allowlist on every request, incl. GET | ACCEPT (fixed in `80dbe5f`, pending review) |
+| M-2 | G1-03: evidence on the **exact merge commit**, every suite exiting 0 | ACCEPT. The evidence run in progress on `80dbe5f` (which includes T-AI-1 WIP) does NOT count; repeat it on the merge candidate |
+| M-3 / G1-C1 | Merge `938706d` + the G1-01/G1-04 fixes only, not the unreviewed T-AI-1 WIP | ACCEPT. The specialist builds branch `tt/g1-merge` = `938706d` + the G1-01/G1-04 fix (cherry-picked or re-applied) |
+| **G1-C4** | "POST was also open to rebinding" (Captain's routing note) is wrong: `check_g0_04` checks Host first (`tt_httpd.c:1482`) | **ACCEPT, the Captain was wrong** (misread: saw the Origin comparison, missed the Host check before it). Fix = reuse that Host check for GET |
+| G1-C2 / D-AI-01 | The replay tick from uid 220 (the adversary) can hide disclosures, choose timestamps and grow the ledger | ACCEPT. The guardian seeds the synthetic history itself on a root/console command, demo builds only; uid 220 never gets this capability |
+| G1-C3 | G1-04 (rotation) also drops `tt_detect` events; fix before accepting T-AI-1 and before the video | ACCEPT (fixed in `80dbe5f`; must be verified on target in a long run) |
+| G1-C5 | Add HTTP keep-alive (QEMU forwarder churn) and re-measure | ACCEPT (cheap; the single-file bundle stays) |
+| G1-C6 | `obd_unblock` loosens without confirmation | ACCEPT: route it through the same uid-205 console-confirm pattern as mode loosening |
+| D-AI-02 | Only F1 is grounded in signed receipts; F2/F3 copy simulator counters | ACCEPT: add an `evidence` field per fact (`signed-receipts`, `simulator-counter`); word F2/F3 honestly |
+| D-AI-03 | Submitters can self-declare `source=rules` | ACCEPT: writers may only submit `ai`; `rules` text is produced by QNX itself |
+| Minors | Receipts vs "times" wording; `tt_detect` holding the HMAC key while parsing input; the referee checks numbers, not claims | ACCEPT: fix the wording; split key use from the parser if feasible; state the referee's scope honestly ("verifies every number and receipt, not interpretations") |
+| Judges | A visible trust anchor: one live rejected hallucination in the X-ray, receipt provenance on each insight, a counts-only flow diagram | ACCEPT: Web + specialist, in T-AI-1/T-WEB-5 |
+
+## D7 (Dec 5, ~20:40): AI detective contract (APPROVED, additive)
+- As proposed in `tt/httpd:telltale/qnx/HANDOFF.md` §D7:
+  - `GET /api/facts` (counts only; `evidence` per fact);
+  - `GET /api/insights` (accepted only; `source: ai|rules`; `verified: numbers-and-receipts`);
+  - `POST /api/insights` (text template only, so writers can only produce `ai`; G0-04 gate);
+  - SSE `fact`, `insight`, `obd_request`;
+  - `/api/history` derived from ledger receipts with a per-record `synthetic`;
+  - `obd_unblock` → `{"ok":true,"pending":true}` until the uid-205 confirm.
+- **Captain note:** cache the chain verification behind `/api/facts`: re-verify only when the ledger head changes, so reads stay fast on QEMU. Owner: specialist, in T-AI-1.
+- Web follow-up: **T-WEB-5** (insights UI with a visible live rejection of a hallucination, receipt provenance per insight, and a counts-only flow diagram in the X-ray).

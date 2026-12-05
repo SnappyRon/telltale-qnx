@@ -120,3 +120,22 @@
   - (4) B-5: no event-loop block over 100 ms on control actions;
   - (5) contract schema skeleton.
   - **T-CORE-3-r1 F3 is WITHDRAWN** (the e2e stamp is in `crashd`; the current wording is correct).
+- **G1 integration review r1** (`tt/review` `96a3302`): **CHANGES REQUESTED**. All G1 conditions 1–5 are met; B-1..B-8 and F6 are all resolved. Owner: `tt-qnx-principal-claude`, after the SOS study.
+  - **N1 (MAJOR):** a POST without `Origin` is accepted (`tt_httpd.c:1490`).
+    - **Captain ruling:** REQUIRE a matching `Origin` on every `POST /api/control` (browsers always send it on POST, so the dashboard is unaffected).
+    - The mock must match (Web, T-WEB-4).
+    - Update the test harnesses to send `Origin`.
+  - **N2 (MAJOR):** 13 of 22 parallel SSE clients connected and 0 of 13 received a live event (measured through QEMU port forwarding on target C).
+    - First separate the causes: re-run the SSE burst **from inside QNX** (the loopback C probe in `tt/review:telltale/reviews/harness/`, e.g. `tt_sse22.c`), with no QEMU NAT in the path.
+    - If `tt_httpd` itself fails: fix the capacity and event fan-out.
+    - If only the forwarded path fails: document it as a QEMU user-mode networking limit (see M2_RESULTS root cause 1), and keep the cap.
+- **AUDIT-G1-M2: PASS WITH ACTIONS** (no blockers). Owner `tt-qnx-principal-claude`. **Captain:** M2 merges to main after G1-01 + G1-03; G1-02/G1-04 are tracked.
+  - **G1-01 (MAJOR, security). Captain-verified, and it also affects POST:** the Origin check compares against the request's own Host, so DNS rebinding (Host = Origin = evil.example) passes; GET requests have no check at all.
+    - Fix: a fixed **Host allowlist on EVERY request** (`localhost:<port>`, `127.0.0.1:<port>`, plus an optional configured name); Origin on POST must be in the same allowlist (mirrors the mock's bound allowlist, `4b81a11`).
+    - 403 + log otherwise.
+    - Add tests.
+  - **G1-03 (MAJOR, evidence):** re-run `run_sos_load`, `run_c1` and `run_m2` on the **committed merge commit**, on target C or B (guard rule), paste the output, and add the QEMU caveat to the headline claim wording.
+    - The suites that "exit with FAIL" must be green, or explained.
+  - **G1-04 (MAJOR):** BLE events are lost after `events.jsonl` rotation (`ble_sim` uid 280 can't reopen the 0640 root:200 file). Fix: rotate in place (truncate) or fix perms/ownership; verify on target.
+  - **G1-02 (MAJOR, real-time):** network-triggered work runs at FIFO 30 above locd (`ledger_verify`, `TT_SUP_CRASH` blocking up to 6.5 s). **C5-lite:** a second channel for web actions at the sender's priority, plus an "HTTP flood" row in the SOS study. After T-AI-1.
+  - Minors (8): see `docs/audits/AUDIT-G1-M2.md`.

@@ -3,7 +3,7 @@ TARGET := -Vgcc_ntoaarch64le
 CPPFLAGS := -D_QNX_SOURCE -Iinclude
 CFLAGS := -std=gnu17 -O2 -Wall -Wextra -Werror
 BUILD := build
-PROGRAMS := locd gnss_sim tt_client crashd tt_super ttctl
+PROGRAMS := locd gnss_sim tt_client crashd tt_super ttctl tt_httpd obd_gw obd_sim ble_sim tt_m2_probe # T-CORE-2 Part C/D/E
 
 .PHONY: all clean
 all: $(addprefix $(BUILD)/,$(PROGRAMS))
@@ -21,11 +21,18 @@ $(BUILD)/locd: $(addprefix $(BUILD)/,locd.o common.o ipc.o events.o ledger.o sha
 $(BUILD)/gnss_sim: $(addprefix $(BUILD)/,gnss_sim.o common.o ipc.o)
 $(BUILD)/tt_client: $(addprefix $(BUILD)/,clients.o common.o)
 $(BUILD)/crashd: $(addprefix $(BUILD)/,crashd.o common.o ipc.o)
-$(BUILD)/tt_super: $(addprefix $(BUILD)/,tt_super.o common.o events.o)
+$(BUILD)/tt_super: $(addprefix $(BUILD)/,tt_super.o common.o ipc.o events.o ledger.o sha256.o)
 $(BUILD)/ttctl: $(addprefix $(BUILD)/,ttctl.o common.o ipc.o ledger.o sha256.o)
+$(BUILD)/tt_httpd: $(addprefix $(BUILD)/,tt_httpd.o common.o ipc.o)
+$(BUILD)/tt_httpd: LDLIBS := -lsocket
+$(BUILD)/obd_gw: $(addprefix $(BUILD)/,obd_gw.o common.o events.o) # T-CORE-2 Part C/D
+$(BUILD)/obd_sim: $(addprefix $(BUILD)/,obd_sim.o common.o) # T-CORE-2 Part C/D
+$(BUILD)/ble_sim: $(addprefix $(BUILD)/,ble_sim.o common.o events.o) # T-CORE-2 Part C/D
+$(BUILD)/tt_m2_probe: $(addprefix $(BUILD)/,m2_probe.o common.o ipc.o)
+$(BUILD)/tt_m2_probe: LDLIBS := -lsocket
 
 $(addprefix $(BUILD)/,$(PROGRAMS)):
-	$(CC) $(TARGET) $^ -o $@
+	$(CC) $(TARGET) $^ $(LDLIBS) -o $@
 
 -include $(wildcard $(BUILD)/*.d)
 

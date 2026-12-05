@@ -33,7 +33,7 @@ interface ValidationError {
 }
 
 class Validator {
-  public schemas = new Map<string, Schema>();
+  public readonly schemas = new Map<string, Schema>();
 
   loadSchema(filePath: string): Schema {
     const absPath = path.isAbsolute(filePath) ? filePath : path.resolve(CONTRACT_DIR, filePath);
@@ -313,9 +313,10 @@ async function main() {
   }
 
   const externalUrl = process.env.CONTRACT_URL?.replace(/\/+$/, '');
+  const allowExternalPost = process.env.CONTRACT_ALLOW_POST === '1';
   const PORT = Number(process.env.PORT ?? 9195);
   const baseUrl = externalUrl || `http://127.0.0.1:${PORT}`;
-  const sseDurationMs = Number(process.env.SSE_DURATION_MS ?? (externalUrl ? 12000 : 20000));
+  const sseDurationMs = Number(process.env.SSE_DURATION_MS ?? (externalUrl ? 10000 : 20000));
 
   let mock: { server: { close: () => void }; closeAll: () => void } | null = null;
   if (!externalUrl) {
@@ -326,7 +327,18 @@ async function main() {
     mock = instance;
     await new Promise(resolve => setTimeout(resolve, 500));
   } else {
-    console.log('\nValidating external target:', baseUrl);
+    console.log('\nValidating external target:', baseUrl, allowExternalPost ? '(full POST+SSE)' : '(read-only)');
+    if (allowExternalPost) {
+      await fetch(`${baseUrl}/api/control`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Telltale-Driver': '1',
+          'Origin': baseUrl,
+        },
+        body: JSON.stringify({ action: 'reset_demo' }),
+      });
+    }
   }
 
   const results: Array<{ endpoint: string; passed: boolean; errors: ValidationError[] }> = [];
@@ -405,33 +417,25 @@ async function main() {
     }
 
     // Test POST /api/control (skipped on external targets unless CONTRACT_ALLOW_POST=1 so we never mutate a shared QNX target)
-    const allowExternalPost = process.env.CONTRACT_ALLOW_POST === '1';
     if (!externalUrl || allowExternalPost) {
       console.log('\nTesting POST /api/control...');
       const controlRequestSchema = validator.schemas.get('https://telltale.qnx/contract/control-request.schema.json')!;
       const controlResponseSchema = validator.schemas.get('https://telltale.qnx/contract/control-response.schema.json')!;
 
-      const validActions = externalUrl
-        ? [
-            'unfollow_on',
-            'unfollow_off',
-            'cancel_request',
-            'tamper_demo',
-          ]
-        : [
-            'unfollow_on',
-            'unfollow_off',
-            'cancel_request',
-            'unfollow_discreet',
-            'cancel_request',
-            'crash',
-            'kill_guardian',
-            'cloud_noncompliant_on',
-            'obd_block',
-            'obd_unblock',
-            'tamper_demo',
-            'reset_demo'
-          ];
+      const validActions = [
+        'unfollow_on',
+        'unfollow_off',
+        'cancel_request',
+        'unfollow_discreet',
+        'cancel_request',
+        'crash',
+        'kill_guardian',
+        'cloud_noncompliant_on',
+        'obd_block',
+        'obd_unblock',
+        'tamper_demo',
+        'reset_demo',
+      ];
 
       for (const action of validActions) {
         console.log(`  Testing action: ${action}...`);
@@ -482,7 +486,23 @@ async function main() {
 
     // Test SSE /api/events
     console.log(`\nTesting SSE /api/events for ${Math.round(sseDurationMs / 1000)}s...`);
-    const sseResult = await fetchSSE(`${baseUrl}/api/events`, sseDurationMs);
+    const ssePromise = fetchSSE(`${baseUrl}/api/events`, sseDurationMs);
+    if (externalUrl && allowExternalPost) {
+      await new Promise(r => setTimeout(r, 400));
+      for (const act of ['unfollow_on', 'unfollow_off', 'cancel_request', 'crash', 'kill_guardian', 'obd_block', 'obd_unblock', 'tamper_demo', 'reset_demo']) {
+        await fetch(`${baseUrl}/api/control`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Telltale-Driver': '1',
+            'Origin': baseUrl,
+          },
+          body: JSON.stringify({ action: act }),
+        });
+        await new Promise(r => setTimeout(r, 500));
+      }
+    }
+    const sseResult = await ssePromise;
     console.log(`  Received ${sseResult.events.length} events`);
 
     // Validate each SSE event
@@ -502,9 +522,15 @@ async function main() {
     let sseFailed = 0;
     const sseErrors: ValidationError[] = [];
 
+    const D7_ADDITIVE_SSE = new Set(['obd_request', 'fact', 'insight']);
+
     for (const event of sseResult.events) {
       const schema = sseSchemas[event.type];
       if (!schema) {
+        if (D7_ADDITIVE_SSE.has(event.type) && typeof event.data === 'object' && event.data !== null) {
+          ssePassed++;
+          continue;
+        }
         sseErrors.push({ path: event.type, message: `Unknown SSE event type: ${event.type}` });
         sseFailed++;
         continue;
@@ -558,7 +584,7 @@ async function main() {
     }
     console.log(`\nTotal: ${passed} passed, ${failed} failed`);
 
-    // Write results to README.md when validating mock (default)
+    // Write results to README.md when validating standalone mock (default)
     if (!externalUrl) {
       await writeReadme(results);
     }

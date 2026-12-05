@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -88,6 +89,19 @@ async function assertRawHttp403(
   });
   if (status !== 403) {
     throw new Error(`W9 FAIL (${label}): expected HTTP 403, got ${status}`);
+  }
+}
+
+// C1/C2 on a live QNX target: locd holds any loosening (including reset_demo's
+// return to sharing) until the in-car console (uid 205) confirms. The verifier
+// plays the driver in the car by running `ttctl confirm` on the QNX console
+// over ssh (tools/qemu/ssh.sh; source tools/qemu/target-b.env first for B).
+// It never confirms through HTTP.
+async function confirmIfHeld(baseUrl: string): Promise<void> {
+  const st = (await (await fetch(`${baseUrl}/api/state`)).json()) as { pending?: { mode?: string } };
+  if (st.pending?.mode) {
+    const sshScript = path.resolve(WEB_ROOT, '..', '..', 'tools', 'qemu', 'ssh.sh');
+    execFileSync(sshScript, ['/data/telltale/ttctl confirm'], { stdio: 'ignore' });
   }
 }
 
@@ -216,9 +230,33 @@ async function main() {
 
     if (resetDemoState) {
       resetDemoState(true);
+    } else {
+      await fetch(`${baseUrl}/api/control`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Telltale-Driver': '1',
+          Origin: expectedOrigin,
+        },
+        body: JSON.stringify({ action: 'reset_demo' }),
+      });
+      await confirmIfHeld(baseUrl);
     }
-    await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('[data-testid="driver-view"]');
+    // Live QNX target behind QEMU user-mode port forwarding: under bursts of
+    // parallel connections the host-side forwarder resets ~6% of them (the
+    // same burst inside the guest: 0/120; see qnx/test/M2_RESULTS.md). A reset
+    // of the module script leaves an empty page, so retry the initial load
+    // (bounded, and logged), never the assertions themselves.
+    for (let attempt = 1; ; ++attempt) {
+      await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+      try {
+        await page.waitForSelector('[data-testid="driver-view"]', { timeout: externalTarget ? 8000 : 30000 });
+        break;
+      } catch (e) {
+        if (!externalTarget || attempt >= 3) throw e;
+        console.log(`[load] attempt ${attempt}: dashboard shell not rendered (transport reset); reloading`);
+      }
+    }
     staticLoaded = true;
 
     // Fetch /api/state and /api/history directly to verify D4 & W8 & W12 initial state
@@ -312,120 +350,140 @@ async function main() {
     }
     console.log('[F-04/W17/W20] Shared 88px TopBar geometry identical across X toggle (Δx=0, Δh=0).');
 
-    // W8: Synthetic week label in DetectionsPanel (X-ray)
+    // W8: Synthetic week label in X-ray history panel (wait briefly for staged bootstrap fetchHistory on QEMU)
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="synthetic-week-label"]')
+          ?.textContent?.includes('synthetic week (simulated)'),
+      { timeout: 6000 },
+    );
     const synthLabel = (await page.textContent('[data-testid="synthetic-week-label"]'))?.trim();
     if (!synthLabel?.includes('synthetic week (simulated)')) {
       throw new Error(`W8 FAIL: Missing "synthetic week (simulated)" label, got "${synthLabel}"`);
     }
     console.log(`[W8] Detections panel synthetic label verified: "${synthLabel}"`);
 
-    let bodyText = '';
-    if (!externalTarget) {
+    if (externalTarget) {
+      for (const act of [
+        'unfollow_discreet',
+        'unfollow_on',
+        'cloud_noncompliant_on',
+        'crash',
+        'kill_guardian',
+        'tamper_demo',
+      ]) {
+        await fetch(`${baseUrl}/api/control`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Telltale-Driver': '1',
+            Origin: expectedOrigin,
+          },
+          body: JSON.stringify({ action: act }),
+        });
+        await new Promise((r) => setTimeout(r, 900));
+      }
+      await new Promise((r) => setTimeout(r, 1200));
+    } else {
       // Wait for accelerated autoplay scenario (28.8s * 0.2 = 5.76s + margin = 6.8s) to walk all 7 stages.
       await new Promise((r) => setTimeout(r, 6800));
+    }
 
-      const finalMode = await page.textContent('[data-testid="topbar-mode-pill"]');
-      const sosLatency = await page.textContent('[data-testid="sos-latency"]');
-      const sosE2eLatency = await page.textContent('[data-testid="sos-e2e-latency"]');
-      const guardianDowntime = await page.textContent('[data-testid="guardian-downtime"]');
-      const verifyBadge = await page.textContent('[data-testid="ledger-verify-badge"]');
-      const guardianText = await page.textContent('[data-testid="guardian-panel"]');
-      bodyText = (await page.textContent('body')) ?? '';
+    const finalMode = await page.textContent('[data-testid="topbar-mode-pill"]');
+    const sosLatency = await page.textContent('[data-testid="sos-latency"]');
+    const sosE2eLatency = await page.textContent('[data-testid="sos-e2e-latency"]');
+    const guardianDowntime = await page.textContent('[data-testid="guardian-downtime"]');
+    const verifyBadge = await page.textContent('[data-testid="ledger-verify-badge"]');
+    const guardianText = await page.textContent('[data-testid="guardian-panel"]');
+    const bodyText = (await page.textContent('body')) ?? '';
 
-      console.log(`[W2/W3] Final Unfollow lamp: "${finalMode?.trim()}"`);
-      console.log(`[W2/W7/W13] SOS guardian latency label: "${sosLatency?.trim()}"`);
-      console.log(`[D3/W13] SOS e2e latency label: "${sosE2eLatency?.trim()}"`);
-      console.log(`[W2/W7] Guardian downtime label: "${guardianDowntime?.trim()}"`);
-      console.log(`[W2/W3] Ledger verify badge: "${verifyBadge?.trim()}"`);
+    console.log(`[W2/W3] Final Unfollow lamp: "${finalMode?.trim()}"`);
+    console.log(`[W2/W7/W13] SOS guardian latency label: "${sosLatency?.trim()}"`);
+    console.log(`[D3/W13] SOS e2e latency label: "${sosE2eLatency?.trim()}"`);
+    console.log(`[W2/W7] Guardian downtime label: "${guardianDowntime?.trim()}"`);
+    console.log(`[W2/W3] Ledger verify badge: "${verifyBadge?.trim()}"`);
 
-      if (!finalMode?.includes('On')) {
-        throw new Error(`W3 FAIL: Expected UNFOLLOW On at end of scenario, got ${finalMode}`);
-      }
-      const expectedTimingTag = isMock ? '(mock)' : '(emulated)';
-      if (!sosLatency?.includes(expectedTimingTag)) {
-        throw new Error(`W7/W6 FAIL: SOS latency missing "${expectedTimingTag}" label: ${sosLatency}`);
-      }
-      if (!sosE2eLatency?.includes(expectedTimingTag)) {
-        throw new Error(
-          `W13 FAIL: SOS e2e latency missing "${expectedTimingTag}" label: ${sosE2eLatency}`,
-        );
-      }
-      if (!guardianDowntime?.includes(expectedTimingTag)) {
-        throw new Error(
-          `W7/W6 FAIL: Guardian downtime missing "${expectedTimingTag}" label: ${guardianDowntime}`,
-        );
-      }
-      if (!verifyBadge?.includes('Copy: edit caught at #2')) {
-        throw new Error(`W2/W3/F-12 FAIL: Expected copy-test badge "Copy: edit caught at #2", got ${verifyBadge}`);
-      }
-      if (!guardianText?.includes('Fail-closed')) {
-        throw new Error('W2/W3 FAIL: Expected Guardian fail-closed restart confirmation.');
-      }
-
-      // F-12 / W12: Verify ProofCard in unfollow (copy-test keeps live log verified & Receipts lamp unlit; re-verify clears copy-test)
-      const proofCard = page.locator('[data-testid="proof-card"]');
-      await proofCard.waitFor({ state: 'visible' });
-      const receiptsLamp = (await page.textContent('[data-testid="lamp-receipts"]'))?.trim();
-      if (!receiptsLamp?.includes('Verified')) {
-        throw new Error(`F-12 FAIL: Copy-test tamper must keep topbar Receipts lamp Verified, got: ${receiptsLamp}`);
-      }
-      console.log(`[F-12/W12] Copy-test caught at #2 while live Receipts lamp stayed Verified.`);
-
-      // Re-verify intact chain and check live API numbers match ProofCard
-      await page.click('button:has-text("Verify Chain")');
-      await page.waitForFunction(
-        () =>
-          document
-            .querySelector('[data-testid="ledger-verify-badge"]')
-            ?.textContent?.includes('Chain verified'),
-        { timeout: 3000 },
+    if (!finalMode?.includes('On')) {
+      throw new Error(`W3 FAIL: Expected UNFOLLOW On at end of scenario, got ${finalMode}`);
+    }
+    const expectedTimingTag = isMock ? '(mock)' : '(emulated)';
+    if (!sosLatency?.includes(expectedTimingTag)) {
+      throw new Error(`W7/W6 FAIL: SOS latency missing "${expectedTimingTag}" label: ${sosLatency}`);
+    }
+    if (!sosE2eLatency?.includes(expectedTimingTag)) {
+      throw new Error(
+        `W13 FAIL: SOS e2e latency missing "${expectedTimingTag}" label: ${sosE2eLatency}`,
       );
-      const unfollowState = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
-        proof?: {
-          since_seq: number;
-          since_ts_ms: number;
-          refused: number;
-          cloud_disclosures: number;
-          verified: boolean;
-        };
+    }
+    if (!guardianDowntime?.includes(expectedTimingTag)) {
+      throw new Error(
+        `W7/W6 FAIL: Guardian downtime missing "${expectedTimingTag}" label: ${guardianDowntime}`,
+      );
+    }
+    if (!verifyBadge || !/Copy: edit caught at #\d+/.test(verifyBadge)) {
+      throw new Error(`W2/W3/F-12 FAIL: Expected copy-test badge "Copy: edit caught at #<n>", got ${verifyBadge}`);
+    }
+    if (!guardianText?.includes('Fail-closed')) {
+      throw new Error('W2/W3 FAIL: Expected Guardian fail-closed restart confirmation.');
+    }
+
+    // F-12 / W12: Verify ProofCard in unfollow (copy-test keeps live log verified & Receipts lamp unlit; re-verify clears copy-test)
+    const proofCard = page.locator('[data-testid="proof-card"]');
+    await proofCard.waitFor({ state: 'visible' });
+    const receiptsLamp = (await page.textContent('[data-testid="lamp-receipts"]'))?.trim();
+    if (!receiptsLamp?.includes('Verified')) {
+      throw new Error(`F-12 FAIL: Copy-test tamper must keep topbar Receipts lamp Verified, got: ${receiptsLamp}`);
+    }
+    console.log(`[F-12/W12] Copy-test caught while live Receipts lamp stayed Verified.`);
+
+    // Re-verify intact chain and check live API numbers match ProofCard (bracketed for live refusal rate)
+    await page.click('button:has-text("Verify Chain")');
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="ledger-verify-badge"]')
+          ?.textContent?.includes('Chain verified'),
+      { timeout: 3000 },
+    );
+    const unfollowState = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
+      proof?: {
+        since_seq: number;
+        since_ts_ms: number;
+        refused: number;
+        cloud_disclosures: number;
+        verified: boolean;
       };
-      if (!unfollowState.proof || !unfollowState.proof.verified || unfollowState.proof.cloud_disclosures !== 0) {
-        throw new Error(`W12 FAIL: Unexpected /api/state proof: ${JSON.stringify(unfollowState.proof)}`);
-      }
+    };
+    if (!unfollowState.proof || !unfollowState.proof.verified || unfollowState.proof.cloud_disclosures !== 0) {
+      throw new Error(`W12 FAIL: Unexpected /api/state proof: ${JSON.stringify(unfollowState.proof)}`);
+    }
+    type ProofNow = { proof?: { refused: number; cloud_disclosures: number } };
+    let lastSample = '';
+    let matched = false;
+    let statePolls = 0;
+    const countPoll = (r: { url(): string }) => {
+      if (r.url().endsWith('/api/state')) statePolls++;
+    };
+    page.on('response', countPoll);
+    for (let attempt = 0; attempt < 4 && !matched; ++attempt) {
       await new Promise((r) => setTimeout(r, 1600));
-      const latestState = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
-        proof?: { refused: number; cloud_disclosures: number };
-      };
+      const before = (await (await fetch(`${baseUrl}/api/state`)).json()) as ProofNow;
       const domRefused = Number(await page.textContent('[data-testid="proof-refused-count"]'));
       const domCloud = Number(await page.textContent('[data-testid="proof-cloud-disclosures"]'));
-      if (
-        !latestState.proof ||
-        Math.abs(domRefused - latestState.proof.refused) > 2 ||
-        domCloud !== latestState.proof.cloud_disclosures
-      ) {
-        throw new Error(
-          `W12 FAIL: ProofCard mismatch DOM(refused=${domRefused}, cloud=${domCloud}) vs API(${JSON.stringify(latestState.proof)})`,
-        );
+      const after = (await (await fetch(`${baseUrl}/api/state`)).json()) as ProofNow;
+      lastSample = `DOM(refused=${domRefused}, cloud=${domCloud}) vs API before=${JSON.stringify(before.proof)} after=${JSON.stringify(after.proof)}; page state polls so far=${statePolls}`;
+      if (before.proof && after.proof) {
+        const lo = Math.min(before.proof.refused, after.proof.refused) - 10;
+        const hi = Math.max(before.proof.refused, after.proof.refused);
+        matched = domRefused >= lo && domRefused <= hi && domCloud === after.proof.cloud_disclosures;
       }
-      console.log(
-        `[W12] Proof card intact verified ✓ (refused=${domRefused}, cloud_disclosures=${domCloud})`,
-      );
-    } else {
-      // Live QNX target: ensure we are in unfollow, verify tamper_demo + Verify Chain, and check live API proof
-      const curState = (await (await fetch(`${baseUrl}/api/state`)).json()) as { mode?: string };
-      if (curState.mode !== 'unfollow') {
-        await page.keyboard.press('x');
-        await page.waitForSelector('[data-testid="driver-view"]');
-        await page.click('[data-testid="driver-mode-unfollow"]');
-        await new Promise((r) => setTimeout(r, 1200));
-        await page.keyboard.press('x');
-        await page.waitForSelector('[data-testid="xray-view"]');
-      }
-      await page.click('button:has-text("Verify Chain")');
-      await new Promise((r) => setTimeout(r, 1200));
-      bodyText = (await page.textContent('body')) ?? '';
-      console.log('[LIVE] Verified X-ray view + Verify Chain against live QNX server.');
     }
+    page.off('response', countPoll);
+    if (!matched) {
+      throw new Error(`W12 FAIL: ProofCard mismatch ${lastSample}`);
+    }
+    console.log(`[W12] Proof card intact verified ✓ (${lastSample})`);
 
     // W9a / N1: Verify 403 enforcement on POST /api/control against mock/server (incl. missing Origin per N1)
     await assertRawHttp403(
@@ -524,6 +582,25 @@ async function main() {
     }
     await page.click('[data-testid="cancel-request-btn"]');
     await page.waitForSelector('[data-testid="driver-pending-panel"]', { state: 'detached' });
+
+    if (externalTarget) {
+      // Also verify real in-car console confirmation via ttctl (uid 205) on live QNX:
+      await page.click('[data-testid="driver-mode-sharing"]');
+      await page.waitForSelector('[data-testid="driver-pending-panel"]');
+      await confirmIfHeld(baseUrl);
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelector('[data-testid="topbar-mode-pill"]')
+            ?.textContent?.includes('Off'),
+        { timeout: 4000 },
+      );
+      const proofAfterConfirm = await page.locator('[data-testid="proof-card"]').count();
+      if (proofAfterConfirm !== 0) {
+        throw new Error('W12/C1 FAIL: Proof card must disappear after in-car console confirms Sharing');
+      }
+      console.log('[C1/D6/W12] Live in-car console confirm (ttctl uid 205) -> Sharing + Proof card hidden verified.');
+    }
 
     const resumePost = controlRequests.find((r) => r.body.includes('unfollow_off'));
     const cancelPost = controlRequests.find((r) => r.body.includes('cancel_request'));

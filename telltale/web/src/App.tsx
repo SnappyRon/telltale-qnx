@@ -221,6 +221,7 @@ export function App() {
               ...prev,
               mode: ev.mode,
               pending: undefined,
+              proof: ev.mode === 'unfollow' ? prev.proof : undefined,
               flows: prev.flows.map((f) => ({
                 ...f,
                 precision: precisionForClientInMode(f.client, ev.mode, prev.sos_released),
