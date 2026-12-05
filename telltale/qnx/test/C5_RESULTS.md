@@ -22,18 +22,10 @@ tt_super: ready pid=953565204 supervisor=FIFO 30 (restarts only), web=sender pri
 
 | Condition | BEFORE `74da580` | AFTER `0978d18` |
 |---|---|---|
-| idle | 142.5 / 156
-142.5 / 156 | **71.5 / 80
-71.5 / 80** |
-| HTTP flood (2 × verify, POST crash, state, at OTHER 10) | 171.0 / 211
-171.0 / 211 | **38.0 / 45
-38.0 / 45** |
-| `TT_SUP_CRASH` in flight at the death | **1229.5 / 1246
-1229.5 / 1246** | **73.5 / 80
-73.5 / 80** |
-| `TT_SUP_VERIFY_LEDGER` in flight at the death | 222.0 / 283
-222.0 / 283 | **79.0 / 85
-79.0 / 85** |
+| idle | 142.5 / 156 | **71.5 / 80** |
+| HTTP flood (2 × verify, POST crash, state, at OTHER 10) | 171.0 / 211 | **38.0 / 45** |
+| `TT_SUP_CRASH` in flight at the death | 1229.5 / 1246 | **73.5 / 80** |
+| `TT_SUP_VERIFY_LEDGER` in flight at the death | 222.0 / 283 | **79.0 / 85** |
 
 **`tt_super` threads under the HTTP flood:**
 - **BEFORE:** one thread at `30f`, RUNNING or READY while serving web work, which is above locd's 25.
