@@ -23,7 +23,7 @@ check() { # EXPECTED LABEL curl-args...
 check 200 "GET /api/state, Host 127.0.0.1:9090 (allowed)"          "$URL/api/state"
 check 403 "GET /api/state, Host evil.example:9090 (rebinding)"     -H 'Host: evil.example:9090' "$URL/api/state"
 check 403 "GET / (static), Host evil.example:9090"                 -H 'Host: evil.example:9090' "$URL/"
-check 403 "GET /api/ledger, Host localhost:1 (wrong port)"         -H 'Host: localhost:1' "$URL/api/ledger"
+check 403 "GET /api/ledger, Host 127.0.0.2:9090 (not a loopback name)" -H 'Host: 127.0.0.2:9090' "$URL/api/ledger"
 check 403 "GET /api/events (SSE), Host evil.example:9090"          -m 3 -H 'Host: evil.example:9090' "$URL/api/events"
 check 403 "GET /api/state, no Host header"                         -H 'Host:' "$URL/api/state"
 J='Content-Type: application/json'; X='X-Telltale-Driver: 1'
