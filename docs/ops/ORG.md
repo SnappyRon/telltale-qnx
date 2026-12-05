@@ -224,3 +224,9 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
     - (b) for security/AI-trust code, a second independent review is mandatory (the Auditor or a different strong model) before merge;
     - (c) the Captain spot-checks citations.
   - T-AI-1-r1 is treated as weak evidence.
+- **Dec 5, ~22:25 AEDT. T-AI-1 (AI core) MERGED to main** (fast-forward to `58bd02e`) through gate G3a:
+  - Auditor PASS WITH ACTIONS (r2);
+  - Deputy ENDORSE WITH CONDITIONS;
+  - evidence on `72ec2ef`: QNX suites exit 0, contract mock 17/17 and live 21/21, verify passes on mock and live (one QEMU reset on the first live run).
+  - Before any LLM connects: R2-01..03 + the allow-list referee (specialist, in progress). Before the video: R2-06.
+  - T-WEB-5 (insights UI) → the designer subagent `tt-uiux-design-claude` (account 1 reserved), on `tt/web` after merging main.
