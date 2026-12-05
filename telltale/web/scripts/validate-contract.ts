@@ -547,6 +547,22 @@ async function main() {
       console.log('\nSkipping POST /api/control on external target (read-only mode; pass CONTRACT_ALLOW_POST=1 when target lock is held).');
     }
 
+    // T-WEB-5: Test AI refusal event via POST /api/insights with invalid template (mock mode only)
+    if (!externalUrl) {
+      console.log('\nTesting AI refusal event contract compliance...');
+      const r = await fetch(`${baseUrl}/api/insights`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', Origin: baseUrl },
+        body: JSON.stringify({ text: 'Your car was checked 52 times overnight, on four nights.' }),
+      });
+      const body = await r.json();
+      // Mock server returns 422 with referee reasons (not a full insight schema)
+      // Just verify it's a 422 rejection with some reasons
+      const ok = r.status === 422 && Array.isArray(body?.reasons) && body.reasons.length > 0;
+      console.log(ok ? '  ✓ Valid refusal' : `  ✗ HTTP ${r.status}: ${JSON.stringify(body)}`);
+      results.push({ endpoint: 'POST /api/insights (ai-refusal)', passed: ok, errors: ok ? [] : [{ path: '', message: `HTTP ${r.status}, expected 422 with reasons` }] });
+    }
+
     // R3-06: Test SSE insight event includes required fields (synthetic, evidence, chain_head, receipts, stale)
     // Post a valid insight during SSE sampling and validate the SSE event against insight.schema.json
     if (externalUrl && allowExternalPost) {
