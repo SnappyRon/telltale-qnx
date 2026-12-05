@@ -3523,3 +3523,10 @@ button.ll-ai-text:focus-visible {
   opacity: 0.42;
   filter: grayscale(1);
 }
+
+/* DQ W3: a transient notice takes the hero's second line (never floats over a headline). */
+.ll-hero-notice {
+  color: var(--ll-text-1);
+  border-left: 3px solid var(--ll-cyan);
+  padding-left: 10px;
+}

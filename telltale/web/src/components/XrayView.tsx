@@ -1,4 +1,5 @@
-import type { ObdUnblockPending, RefereeRejection } from '../App';
+import type { AppNotice, ObdUnblockPending, RefereeRejection } from '../App';
+import { isRequestReceipt, requestOutcomes } from '../requests';
 import type {
   ClientId,
   ControlAction,
@@ -64,6 +65,7 @@ interface XrayViewProps {
   lastDisclosureByClient: Partial<Record<ClientId, XrayDisclosurePulse>>;
   recentCloudRefusalTimestamps: ReadonlyArray<number>;
   nowMs: number;
+  notice: AppNotice | null;
   busyAction: ControlAction | null;
   onControl: (action: ControlAction) => Promise<void>;
   onVerify: () => Promise<void>;
@@ -109,6 +111,7 @@ export function XrayView({
   lastDisclosureByClient,
   recentCloudRefusalTimestamps,
   nowMs,
+  notice,
   busyAction,
   onControl,
   onVerify,
@@ -156,6 +159,7 @@ export function XrayView({
     .reverse()
     .find((e) => e.client === 'driver' && e.precision === 'mode');
   const headEntry = ledger.length > 0 ? ledger[ledger.length - 1] : null;
+  const outcomes = requestOutcomes(ledger);
 
   // Dynamic schematic headline & subtitle
   let headline = 'Location flows through /dev/location with kernel-verified uids.';
@@ -526,7 +530,14 @@ export function XrayView({
           <div class="ll-xhero">
             <div class="ll-eyebrow">WHO GETS YOUR LOCATION · UNDER THE HOOD</div>
             <h1 class="ll-xheadline">{headline}</h1>
-            <p class="ll-xsubline">{subline}</p>
+            {/* DQ W3: a notice takes the subline's slot for 4 s; it never covers the headline. */}
+            {notice ? (
+              <p key={notice.tsMs} class="ll-xsubline ll-hero-notice" role="status" data-testid="app-notice">
+                {notice.text}
+              </p>
+            ) : (
+              <p class="ll-xsubline">{subline}</p>
+            )}
           </div>
 
           <div class="ll-schem-headers">
@@ -1132,10 +1143,15 @@ export function XrayView({
 
         <div class="ll-receipts-body">
           <div class="ll-tickets" data-testid="xray-receipt-tickets">
+            {/* DQ W3: a request ticket is HELD only while it is the held request; otherwise it shows
+                the outcome locd signed later (confirmed, expired, cancelled). */}
             {ticketEntries.map((entry, idx) => {
               const isAnchor = state.proof && entry.seq === state.proof.since_seq;
               const isBadCopy = copyTamperCaught && tamperVerify?.bad_entry === entry.seq;
-              const isHeld = entry.client === 'driver' && entry.precision === 'mode-request';
+              const isRequest = isRequestReceipt(entry);
+              const isHeld =
+                isRequest && (state.pending?.seq === entry.seq || obdUnblockPending?.seq === entry.seq);
+              const outcome = isRequest && !isHeld ? outcomes.get(entry.seq) : undefined;
               const isModeChange = entry.client === 'driver' && entry.precision === 'mode' && !isAnchor;
               return (
                 <article
@@ -1161,7 +1177,22 @@ export function XrayView({
                         <PinIcon size={11} /> PROOF ANCHOR
                       </span>
                     ) : isHeld ? (
-                      <span class="ll-ticket-tag is-cyan">⧗ HELD · NEEDS UID 205</span>
+                      <span class="ll-ticket-tag is-cyan" data-testid="ticket-held">⧗ HELD · NEEDS UID 205</span>
+                    ) : isRequest ? (
+                      <span
+                        class={`ll-ticket-tag ${outcome?.kind === 'confirmed' ? 'is-green' : ''}`}
+                        data-testid="ticket-request-outcome"
+                      >
+                        {outcome?.kind === 'confirmed'
+                          ? `✓ CONFIRMED · UID 205 · #${outcome.seq}`
+                          : outcome?.kind === 'cancelled'
+                            ? `CANCELLED · #${outcome.seq}`
+                            : outcome?.kind === 'expired'
+                              ? outcome.onRestart
+                                ? `EXPIRED · SIGNED ON RESTART · #${outcome.seq}`
+                                : `EXPIRED · 15 S · #${outcome.seq}`
+                              : 'CLOSED · NOT CONFIRMED'}
+                      </span>
                     ) : isModeChange ? (
                       <span class="ll-ticket-tag is-green">MODE CHANGE</span>
                     ) : (

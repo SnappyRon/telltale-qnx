@@ -34,6 +34,13 @@ import type {
   TelltaleState,
 } from './types';
 import { BAD_AI_ANSWER_TEMPLATE, historyHasSynthetic } from './types';
+import { RESTART_EXPIRY_NOTICE, TIMEOUT_EXPIRY_NOTICE, expiredBeforeTimeout } from './requests';
+
+/** A short, calm notice (CONFIRM-WORKFLOW W-3): shown in the hero's second line, never over a headline. */
+export interface AppNotice {
+  text: string;
+  tsMs: number;
+}
 
 /** The latest verdict the QNX referee gave against an AI answer (shown live in the X-ray). */
 export interface RefereeRejection {
@@ -93,7 +100,11 @@ export function App() {
   const [rejectedTotal, setRejectedTotal] = useState(0);
   const [obdUnblockPending, setObdUnblockPending] = useState<ObdUnblockPending | null>(null);
   // CONFIRM-WORKFLOW W-3/W-4: a short, calm notice (no countdown, no nag); clears itself.
-  const [notice, setNotice] = useState<{ text: string; tsMs: number } | null>(null);
+  const [notice, setNotice] = useState<AppNotice | null>(null);
+  // DQ W3 (ARCH-04): name the cause when a held request ends because locd restarted.
+  const lastPendingRef = useRef<{ seq: number; since_ts_ms: number } | null>(null);
+  const lastRestartLocalMsRef = useRef(0);
+  const lastExpiryNoticeMsRef = useRef(0);
   const [mockConsoleResult, setMockConsoleResult] = useState<MockConsoleResult | null>(null);
   const [confirmRefusal, setConfirmRefusal] = useState<{ client: string; tsMs: number } | null>(null);
   const [historySynthetic, setHistorySynthetic] = useState<boolean>(false);
@@ -127,6 +138,7 @@ export function App() {
 
   const stateRef = useRef<TelltaleState | null>(null);
   stateRef.current = state;
+  if (state?.pending) lastPendingRef.current = state.pending;
   const liveVerifyRef = useRef<LedgerVerifyResult | null>(null);
   liveVerifyRef.current = liveVerify;
   const obdUnblockPendingRef = useRef<ObdUnblockPending | null>(null);
@@ -388,8 +400,13 @@ export function App() {
             }
             return { ...prev, pending: undefined };
           });
+          if (ev.status === 'held') lastPendingRef.current = { seq: ev.seq, since_ts_ms: ev.ts_ms };
           if (ev.status === 'expired') {
-            setNotice({ text: 'Request expired. Nothing changed.', tsMs: Date.now() });
+            const held = lastPendingRef.current;
+            const early = held !== null && held.seq === ev.seq && expiredBeforeTimeout(held.since_ts_ms, ev.ts_ms);
+            const restartRecent = Date.now() - lastRestartLocalMsRef.current < 2_000;
+            setNotice({ text: early || restartRecent ? RESTART_EXPIRY_NOTICE : TIMEOUT_EXPIRY_NOTICE, tsMs: Date.now() });
+            lastExpiryNoticeMsRef.current = Date.now();
           }
           if (ev.status === 'held') setMockConsoleResult(null);
           void syncStateAndHistory(false);
@@ -428,6 +445,11 @@ export function App() {
         case 'guardian_restart': {
           const ev = payload as SSEEventMap['guardian_restart'];
           const prevPid = stateRef.current?.guardian.pid ?? null;
+          lastRestartLocalMsRef.current = eventLocalNow;
+          // The restarted locd may sign and announce the expiry just before tt_super reports the restart.
+          if (eventLocalNow - lastExpiryNoticeMsRef.current < 2_000) {
+            setNotice((n) => (n && n.text === TIMEOUT_EXPIRY_NOTICE ? { ...n, text: RESTART_EXPIRY_NOTICE } : n));
+          }
           const nextMode: PrivacyMode =
             typeof ev.mode_restored === 'string'
               ? ev.mode_restored
@@ -499,7 +521,9 @@ export function App() {
             setObdUnblockPending(null);
           }
           if (ev.status === 'expired') {
-            setNotice({ text: 'Request expired. Nothing changed.', tsMs: Date.now() });
+            const held = obdUnblockPendingRef.current;
+            const early = held !== null && held.seq === ev.seq && expiredBeforeTimeout(held.sinceMs, ev.ts_ms);
+            setNotice({ text: early ? RESTART_EXPIRY_NOTICE : TIMEOUT_EXPIRY_NOTICE, tsMs: Date.now() });
           }
           void syncStateAndHistory(false);
           scheduleLedgerSync();
@@ -735,12 +759,6 @@ export function App() {
         lastDataMs={lastStateOkMs}
       />
 
-      {notice && (
-        <div key={notice.tsMs} class="ll-notice" role="status" data-testid="app-notice">
-          {notice.text}
-        </div>
-      )}
-
       <div key={view} class="ll-view-stage">
         {view === 'driver' ? (
           <>
@@ -753,6 +771,7 @@ export function App() {
               historySynthetic={historySynthetic}
               obdUnblockPending={obdUnblockPending}
               lastEventTsByClient={lastEventTsByClient}
+              notice={notice}
               busyAction={busyAction as ControlAction | null}
               onControl={handleControl}
             />
@@ -804,6 +823,7 @@ export function App() {
             lastDisclosureByClient={lastDisclosureByClient}
             recentCloudRefusalTimestamps={recentCloudRefusals}
             nowMs={nowMs}
+            notice={notice}
             busyAction={busyAction as ControlAction | null}
             onControl={handleControl}
             onVerify={handleManualVerify}

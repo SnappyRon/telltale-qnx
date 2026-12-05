@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
-import type { ObdUnblockPending } from '../App';
+import type { AppNotice, ObdUnblockPending } from '../App';
+import { requestOutcomes, type RequestOutcome } from '../requests';
 import { factById, pickDriverInsight } from '../insights';
 import type {
   ClientId,
@@ -38,6 +39,7 @@ interface DriverViewProps {
   historySynthetic: boolean;
   obdUnblockPending: ObdUnblockPending | null;
   lastEventTsByClient: Partial<Record<ClientId, number>>;
+  notice: AppNotice | null;
   busyAction: ControlAction | null;
   onControl: (action: ControlAction) => Promise<void>;
 }
@@ -58,7 +60,28 @@ function modeTitle(mode: PrivacyMode): string {
   return 'Sharing';
 }
 
-function formatPlainRecord(entry: LedgerEntry): { actor: string; detail: string; isMode: boolean } {
+function outcomeSuffix(o: RequestOutcome | undefined, held: boolean): string {
+  if (held) return ' (awaiting the in-car button)';
+  if (!o) return ' · not confirmed';
+  if (o.kind === 'confirmed') return ' · confirmed';
+  if (o.kind === 'cancelled') return ' · cancelled';
+  return o.onRestart ? ' · expired on restart' : ' · expired';
+}
+
+function formatPlainRecord(
+  entry: LedgerEntry,
+  outcomes: Map<number, RequestOutcome>,
+  heldSeqs: ReadonlyArray<number | null | undefined>,
+): { actor: string; detail: string; isMode: boolean } {
+  // DQ W3: a request record closes with its signed outcome instead of awaiting forever.
+  const held = heldSeqs.includes(entry.seq);
+  const outcome = outcomes.get(entry.seq);
+  if (/^(?:mode|obd-unblock)-expired$/.test(entry.precision)) {
+    return { actor: 'Your car', detail: 'Request expired. Nothing changed.', isMode: false };
+  }
+  if (/^(?:mode|obd-unblock)-cancel$/.test(entry.precision)) {
+    return { actor: entry.client === 'driver' ? 'You' : 'Your car', detail: 'Request cancelled. Nothing changed.', isMode: false };
+  }
   if (entry.client === 'driver' && entry.precision === 'mode') {
     const m = entry.data.trim();
     const label = m === 'unfollow' ? 'Unfollow' : m === 'discreet' ? 'Discreet' : 'Sharing';
@@ -67,7 +90,7 @@ function formatPlainRecord(entry: LedgerEntry): { actor: string; detail: string;
   if (entry.client === 'driver' && entry.precision === 'mode-request') {
     const m = entry.data.trim();
     const label = m === 'discreet' ? 'Discreet' : 'Sharing';
-    return { actor: 'You', detail: `Requested ${label} (awaiting the in-car button)`, isMode: false };
+    return { actor: 'You', detail: `Requested ${label}${outcomeSuffix(outcome, held)}`, isMode: false };
   }
   if (entry.client === 'in-car') {
     return { actor: 'Car console', detail: 'Confirmed mode change', isMode: true };
@@ -76,7 +99,7 @@ function formatPlainRecord(entry: LedgerEntry): { actor: string; detail: string;
     return { actor: 'Your car', detail: 'Synthetic demo week added (labelled)', isMode: false };
   }
   if (entry.client === 'driver' && entry.precision === 'obd-unblock-request') {
-    return { actor: 'You', detail: 'Asked to unblock the port device (awaiting the in-car button)', isMode: false };
+    return { actor: 'You', detail: `Asked to unblock the port device${outcomeSuffix(outcome, held)}`, isMode: false };
   }
   if (entry.client === 'guardian' && entry.precision === 'refused') {
     const match = entry.data.match(/^cloud:(\d+)$/);
@@ -123,9 +146,12 @@ export function DriverView({
   historySynthetic,
   obdUnblockPending,
   lastEventTsByClient,
+  notice,
   busyAction,
   onControl,
 }: DriverViewProps) {
+  const outcomes = requestOutcomes(ledger);
+  const heldSeqs = [state.pending?.seq, obdUnblockPending?.seq];
   const [reviewExpanded, setReviewExpanded] = useState(false);
   const [confirmBlockOpen, setConfirmBlockOpen] = useState(false);
 
@@ -258,7 +284,13 @@ export function DriverView({
           <h1 class="ll-headline" data-testid="driver-headline">
             {headline}
           </h1>
-          <p class="ll-subheadline">{subheadline}</p>
+          {notice ? (
+            <p key={notice.tsMs} class="ll-subheadline ll-hero-notice" role="status" data-testid="app-notice">
+              {notice.text}
+            </p>
+          ) : (
+            <p class="ll-subheadline">{subheadline}</p>
+          )}
         </section>
 
         {/* TILE GROUPS: Inside your car | dashed divider | Outside your car */}
@@ -457,7 +489,7 @@ export function DriverView({
             </div>
             <ul class="ll-records-list" data-testid="driver-recent-records">
               {pinnedEntry && (() => {
-                const p = formatPlainRecord(pinnedEntry);
+                const p = formatPlainRecord(pinnedEntry, outcomes, heldSeqs);
                 return (
                   <li key={`pin-${pinnedEntry.seq}`} class="ll-record-row is-pinned">
                     <span class="ll-record-time">
@@ -470,7 +502,7 @@ export function DriverView({
                 );
               })()}
               {recentOthers.map((entry, idx) => {
-                const p = formatPlainRecord(entry);
+                const p = formatPlainRecord(entry, outcomes, heldSeqs);
                 return (
                   <li
                     key={entry.seq}
