@@ -80,11 +80,16 @@ static int confirm(const char *expected)
     if (n <= 0)
         return tt_close(fd, -1);
     text[n] = '\0';
-    char target[16];
-    long long since = 0, left = 0;
+    char target[24];
+    long long left = 0;
     unsigned long long seq = 0;
-    if (sscanf(text, "pending mode=%15s since_ts_ms=%lld seq=%llu remaining_ms=%lld",
-               target, &since, &seq, &left) != 4) {
+    const char *sp = strstr(text, " seq="), *lp = strstr(text, " remaining_ms=");
+    bool parsed = strncmp(text, "pending ", 8) == 0 && sp != NULL && lp != NULL &&
+                  sscanf(sp, " seq=%llu", &seq) == 1 && sscanf(lp, " remaining_ms=%lld", &left) == 1;
+    if (parsed && sscanf(text, "pending mode=%15s", target) != 1)
+        snprintf(target, sizeof target, "%s", strncmp(text, "pending obd_unblock", 19) == 0
+                                                  ? "OBD unblock" : "request");
+    if (!parsed) {
         fputs(text, stdout);
         errno = ENOENT; /* nothing is waiting for the driver */
         return tt_close(fd, -1);
@@ -188,6 +193,11 @@ int main(int argc, char **argv)
         result = confirm(argc == 3 ? argv[2] : NULL);
     else if (argc == 2 && strcmp(argv[1], "cancel") == 0) /* C1 */
         result = control_write("cancel\n");
+    else if ((argc == 2 || argc == 3) && strcmp(argv[1], "seed-week") == 0) { /* D-AI-01: as root */
+        char cmd[32];
+        snprintf(cmd, sizeof cmd, "seed week %s\n", argc == 3 ? argv[2] : "7");
+        result = control_write(cmd);
+    }
     else if (argc == 2 && strcmp(argv[1], "reset") == 0) /* C2 */
         result = reset_demo();
     else {

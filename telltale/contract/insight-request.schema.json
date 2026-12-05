@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/insight-request.schema.json",
+  "title": "POST /api/insights request (D7)",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "text"
+  ],
+  "properties": {
+    "text": {
+      "type": "string",
+      "maxLength": 600,
+      "description": "Template: numbers only via {Fn.field} placeholders or [#seq] / [#{F1.seq_from}] receipt citations; ASCII."
+    }
+  }
+}

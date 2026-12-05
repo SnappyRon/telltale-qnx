@@ -41,7 +41,8 @@ static struct child children[] = {
     {.program = "obd_gw", .priority = TT_OBD_PRIO, .detected_ms = -1}, /* T-CORE-2 Part C/D */
     {.program = "obd_sim", .role = "scanner", .uid = TT_OBD_SCANNER, .detected_ms = -1}, /* T-CORE-2 Part C/D */
     {.program = "obd_sim", .role = "dongle", .uid = TT_OBD_DONGLE, .detected_ms = -1}, /* T-CORE-2 Part C/D */
-    {.program = "ble_sim", .uid = TT_BLE, .detected_ms = -1} /* T-CORE-2 Part C/D */
+    {.program = "ble_sim", .uid = TT_BLE, .detected_ms = -1}, /* T-CORE-2 Part C/D */
+    {.program = "tt_detect", .detected_ms = -1} /* T-AI-1: starts as root, drops to uid 290 itself */
 };
 #define CHILD_COUNT (sizeof children / sizeof children[0])
 

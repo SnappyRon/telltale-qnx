@@ -253,7 +253,8 @@ static int open_ble(resmgr_context_t *ctp, io_open_t *msg, RESMGR_HANDLE_T *hand
     bool metadata_only = (msg->connect.subtype == _IO_CONNECT_COMBINE ||
                           msg->connect.subtype == _IO_CONNECT_COMBINE_CLOSE) &&
                          (msg->connect.ioflag & (_IO_FLAG_RD | _IO_FLAG_WR)) == 0;
-    if (!tt_driver(uid) && !metadata_only) {
+    bool detector_ro = uid == TT_DETECT && (msg->connect.ioflag & _IO_FLAG_WR) == 0; /* T-AI-1 */
+    if (!tt_driver(uid) && !detector_ro && !metadata_only) {
         int free_status = iofunc_client_info_ext_free(&info);
         if (free_status != EOK)
             fprintf(stderr, "ble_sim: free client info: %s\n", strerror(free_status));
@@ -321,7 +322,7 @@ static int read_ble(resmgr_context_t *ctp, io_read_t *msg, struct ble_ocb *ocb)
     int status = client_uid_ext(ctp, 0, NULL, &uid);
     if (status != EOK)
         return status;
-    if (uid != ocb->uid || !tt_driver(uid))
+    if (uid != ocb->uid || (!tt_driver(uid) && uid != TT_DETECT)) /* T-AI-1 */
         return EACCES;
 
     status = iofunc_read_verify(ctp, msg, (iofunc_ocb_t *)ocb, NULL);

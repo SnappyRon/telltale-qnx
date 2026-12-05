@@ -12,8 +12,10 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 code() { "$CURL" -sS -o /dev/null -w '%{http_code}' "$@"; }
 
 echo "Telltale G1 actions on-target checks (G1-01, G1-04)"
+echo "allowlist file: $(tr '\n' ' ' <"$D/http_hosts")"
+grep 'tt_httpd: allowed Host/Origin' "$D/super.log" | tail -n 4
 
-echo "===== G1-01: the Host check now guards EVERY request (GET, SSE, static) ====="
+echo "===== G1-01: fixed Host allowlist on EVERY request ====="
 check() { # EXPECTED LABEL curl-args...
     want=$1; label=$2; shift 2
     got=$(code "$@")
@@ -23,17 +25,18 @@ check() { # EXPECTED LABEL curl-args...
 check 200 "GET /api/state, Host 127.0.0.1:9090 (allowed)"          "$URL/api/state"
 check 403 "GET /api/state, Host evil.example:9090 (rebinding)"     -H 'Host: evil.example:9090' "$URL/api/state"
 check 403 "GET / (static), Host evil.example:9090"                 -H 'Host: evil.example:9090' "$URL/"
+check 403 "GET /api/ledger, Host localhost:1 (wrong port)"         -H 'Host: localhost:1' "$URL/api/ledger"
 check 403 "GET /api/ledger, Host 127.0.0.2:9090 (not a loopback name)" -H 'Host: 127.0.0.2:9090' "$URL/api/ledger"
 check 403 "GET /api/events (SSE), Host evil.example:9090"          -m 3 -H 'Host: evil.example:9090' "$URL/api/events"
 check 403 "GET /api/state, no Host header"                         -H 'Host:' "$URL/api/state"
 J='Content-Type: application/json'; X='X-Telltale-Driver: 1'
 check 403 "POST rebinding: Host = Origin = evil.example:9090" -X POST -H 'Host: evil.example:9090' \
     -H 'Origin: http://evil.example:9090' -H "$J" -H "$X" -d '{"action":"unfollow_on"}' "$URL/api/control"
-check 403 "POST Origin http://localhost:9999 (not this Host)" -X POST \
+check 403 "POST Origin http://localhost:9999 (not on the list)" -X POST \
     -H 'Origin: http://localhost:9999' -H "$J" -H "$X" -d '{"action":"unfollow_on"}' "$URL/api/control"
 check 200 "POST Origin http://127.0.0.1:9090 (allowed)" -X POST \
     -H 'Origin: http://127.0.0.1:9090' -H "$J" -H "$X" -d '{"action":"unfollow_on"}' "$URL/api/control"
-fwd=localhost:9091 # the QEMU-forwarded name the dashboard uses on target B
+fwd=$(sed -n 1p "$D/http_hosts")
 check 200 "POST Host+Origin = forwarded $fwd (allowed)" -X POST -H "Host: $fwd" \
     -H "Origin: http://$fwd" -H "$J" -H "$X" -d '{"action":"unfollow_on"}' "$URL/api/control"
 sleep 1

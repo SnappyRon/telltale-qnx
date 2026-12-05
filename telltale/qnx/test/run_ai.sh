@@ -1,0 +1,231 @@
+#!/bin/sh
+# T-AI-1 on-target acceptance: "QNX referees the AI". Runs inside the QNX guest
+# as root with Telltale deployed (tt_detect, tt_replay, tt_httpd on :9090).
+set -eu
+export LC_ALL=C
+D=/data/telltale
+CTL=$D/ttctl
+CURL=/system/bin/curl
+URL=http://127.0.0.1:9090
+E=$D/events.jsonl
+L=/dev/location-ledger
+fail() { echo "FAIL: $*" >&2; exit 1; }
+[ "$(id -u)" -eq 0 ] || fail "run as root"
+work=$(mktemp -d /tmp/telltale-ai.XXXXXX) || fail "scratch"
+trap 'rm -rf "$work"' EXIT
+
+as() { "$CTL" as "$@"; }
+mode_is() { head -n 1 /dev/location-ctl | grep -q "^mode=$1 "; }
+post_insight() { # TEXT -> body in $work/resp, prints HTTP code
+    printf '{"text":"%s"}' "$1" >"$work/req"
+    "$CURL" -sS -o "$work/resp" -w '%{http_code}' -X POST "$URL/api/insights" \
+        -H 'Origin: http://127.0.0.1:9090' -H 'Content-Type: application/json' \
+        -H 'X-Telltale-Driver: 1' --data-binary "@$work/req"
+}
+jnum() { sed -n "s/.*\"$2\":\([0-9]*\).*/\1/p" "$1" | head -n 1; }
+expect_reject() { # LABEL TEXT REASON-SUBSTRING
+    code=$(post_insight "$2")
+    printf '%-28s HTTP %s %s\n' "$1" "$code" "$(cat "$work/resp")"
+    [ "$code" = 422 ] && grep -q '"accepted":false' "$work/resp" && grep -q "$3" "$work/resp" ||
+        fail "$1 was not rejected with '$3'"
+}
+
+echo "Telltale T-AI-1 on-target acceptance (QNX referees the AI)"
+uname -a
+pidin -F '%a %n %U %J' | awk '$2 ~ /tt_detect$/'
+pidin -F '%U %n' | awk '$2 ~ /tt_detect$/ {print $1}' | grep -qx 290 || fail "tt_detect is not running as uid 290"
+
+echo "===== A1. Synthetic week seeded by the guardian (real signed receipts, labelled) ====="
+# D-AI-01: no client can add history. Only the console (root) can ask locd to
+# seed the demo week; uid 200 (driver UI) and uid 220 (cloud) are refused.
+for uid in 200 220; do
+    if as "$uid" sh -c 'printf "seed week 7\n" >/dev/location-ctl' 2>/dev/null; then
+        fail "uid $uid was allowed to seed history"
+    fi
+done
+echo "seed refused for uid 200 and uid 220 (console/root only)"
+before=$(as 200 cat "$L" | grep -c '|syn@' || :)
+# G3a-11: right after a deploy there may be no GPS fix yet (EAGAIN): wait up to 30 s.
+n=0
+until "$CTL" seed-week 7 2>"$work/seed.err"; do
+    if grep -q 'File exists' "$work/seed.err"; then
+        echo "(this demo session is already seeded: EEXIST, using the existing week)"
+        break
+    fi
+    grep -q 'temporarily unavailable' "$work/seed.err" || { cat "$work/seed.err"; fail "seed-week failed"; }
+    n=$((n + 1)); [ "$n" -lt 30 ] || fail "no GPS fix for 30 s"
+    sleep 1
+done
+[ "$n" -gt 0 ] && echo "seed-week waited ${n} s for the first GPS fix (EAGAIN before it)"
+grep 'seeded [0-9]* synthetic cloud receipts' "$D/super.log" | tail -n 1
+made=$(grep 'seeded [0-9]* synthetic cloud receipts' "$D/super.log" | tail -n 1 | sed 's/.*seeded \([0-9]*\) synthetic.*/\1/')
+after=$(as 200 cat "$L" | grep -c '|syn@' || :)
+echo "synthetic receipts in the ledger: $before -> $after"
+as 200 cat "$L" | grep '|guardian|seed-synthetic|' | tail -n 1 | cut -d'|' -f1-5
+[ -n "$made" ] && [ "$made" -ge 84 ] || fail "guardian did not seed a week"
+# G3a-04: idempotent - a second seeding in the same demo session is refused.
+code=0; "$CTL" seed-week 7 2>"$work/seed2.err" || code=$?
+cat "$work/seed2.err"
+[ "$code" -ne 0 ] && grep -q 'File exists' "$work/seed2.err" || fail "second seeding was not refused (EEXIST)"
+[ "$(as 200 cat "$L" | grep -c '|syn@' || :)" -eq "$after" ] || fail "second seeding added receipts"
+echo "second seed-week in the same demo session: refused (EEXIST), ledger unchanged"
+as 200 cat "$L" | grep '|syn@' | tail -n 2 | cut -d'|' -f1-5
+"$CTL" verify "$D/ledger.log" | tee "$work/v"
+grep -q '"ok":true' "$work/v" || fail "ledger verify"
+
+"$CURL" -fsS "$URL/api/history?hours=168" >"$work/hist"
+syn_recs=$(grep -o '"synthetic":true' "$work/hist" | wc -l | tr -d ' ')
+parked=$(grep -o '"parked":true' "$work/hist" | wc -l | tr -d ' ')
+echo "/api/history (built on the worker): synthetic-flag occurrences=$syn_recs parked(overnight)=$parked; top level: $(head -c 20 "$work/hist")"
+[ "$syn_recs" -ge "$made" ] && [ "$parked" -ge 84 ] || fail "history not derived from the synthetic receipts"
+echo "PASS A1"
+
+echo "===== A2. Facts: counts only, receipt range valid, recomputed independently ====="
+"$CURL" -fsS "$URL/api/facts" >"$work/facts"
+cat "$work/facts"; echo
+tr '}' '\n' <"$work/facts" | grep '"id":"F1"' >"$work/f1" || fail "no F1 fact"
+count=$(jnum "$work/f1" count); nights=$(jnum "$work/f1" nights)
+from=$(jnum "$work/f1" seq_from); to=$(jnum "$work/f1" seq_to)
+grep -q '"synthetic":true' "$work/f1" && grep -q '"chain_verified":true' "$work/f1" || fail "F1 flags"
+[ "$(jnum "$work/f1" count_live)" = 0 ] && [ "$(jnum "$work/f1" count_synthetic)" = "$count" ] ||
+    fail "F1 must be all synthetic on this ledger (count_live=0)"
+# Independent recomputation from the ledger (awk, local time UTC+11, 00:00-05:00),
+# counting each simulated time once (G3a-04).
+as 200 cat "$L" | awk -F'|' '
+    $3 == "cloud" {
+        ts = $2; syn = 0
+        if (substr($5, 1, 4) == "syn@") { split(substr($5, 5), a, ":"); ts = a[1]; syn = 1 }
+        local = ts + 660 * 60000
+        if (local % 86400000 < 5 * 3600000) {
+            if (syn && (ts in seen)) next
+            if (syn) seen[ts] = 1
+            n++; night[int(local / 86400000)] = 1
+            if (!f) f = $1
+            t = $1
+        }
+    }
+    END { k = 0; for (x in night) k++; printf "%d %d %d %d\n", n, k, f, t }' >"$work/indep"
+read icount inights ifrom ito <"$work/indep"
+echo "tt_detect F1: count=$count nights=$nights receipts #$from..#$to"
+echo "independent : count=$icount nights=$inights receipts #$ifrom..#$ito"
+[ "$count" = "$icount" ] && [ "$nights" = "$inights" ] && [ "$from" = "$ifrom" ] && [ "$to" = "$ito" ] ||
+    fail "F1 differs from the independent ledger scan"
+as 200 cat "$L" | awk -F'|' -v a="$from" -v b="$to" '$1 == a || $1 == b {print $1 "|" $3 "|" $4 "|" substr($5, 1, 18) "..."}'
+if grep -Eq -- '-?[0-9]+\.[0-9]{3,}' "$work/facts"; then fail "coordinates found in facts"; fi
+echo "no coordinate pattern in /api/facts"
+# D-AI-02: every fact says what it rests on.
+grep -q '"evidence":"signed-receipts"' "$work/f1" || fail "F1 must be evidence=signed-receipts"
+for id in F2 F3; do
+    tr '}' '\n' <"$work/facts" | grep "\"id\":\"$id\"" | grep -q '"evidence":"simulator-counter"' ||
+        fail "$id must be evidence=simulator-counter"
+done
+echo "evidence: F1=signed-receipts, F2/F3=simulator-counter"
+# G3a-04: a demo reset starts a new session; seeding the same week again must
+# not inflate F1 (each simulated time counts once).
+as 200 "$CTL" reset
+as 200 "$CTL" cancel >/dev/null 2>&1 || :   # the reset's held return to sharing
+n=0
+until "$CTL" seed-week 7 2>"$work/seed3.err"; do
+    n=$((n + 1)); [ "$n" -lt 30 ] || { cat "$work/seed3.err"; fail "re-seed after demo-reset failed"; }
+    sleep 1
+done
+"$CURL" -fsS "$URL/api/facts" | tr '}' '\n' | grep '"id":"F1"' >"$work/f1b"
+echo "after demo-reset + re-seeding the same week: F1 count=$(jnum "$work/f1b" count) nights=$(jnum "$work/f1b" nights) (was $count / $nights)"
+[ "$(jnum "$work/f1b" count)" = "$count" ] && [ "$(jnum "$work/f1b" nights)" = "$nights" ] ||
+    fail "F1 inflated on re-seeding"
+to=$(jnum "$work/f1b" seq_to)
+echo "PASS A2"
+
+echo "===== A3. Referee: correct insight accepted, wrong ones rejected ====="
+code=$(post_insight "While you slept, the cloud received your car's location under {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}]).")
+echo "correct insight              HTTP $code $(cat "$work/resp")"
+[ "$code" = 200 ] && grep -q '"accepted":true' "$work/resp" || fail "correct insight not accepted"
+grep -q "under $count signed receipts on $nights nights (from receipt #$from)" "$work/resp" ||
+    fail "QNX did not render the fact values with their units"
+grep -q '"synthetic":true' "$work/resp" && grep -q '"evidence":"signed-receipts"' "$work/resp" ||
+    fail "G3a-03: insight must carry synthetic + evidence"
+grep -q "\"receipts\":\"#$from-#$to\"" "$work/resp" && grep -q '"chain_head":[1-9]' "$work/resp" &&
+    grep -q '"stale":false' "$work/resp" || fail "G3a-07: insight provenance missing"
+iid=$(sed -n 's/.*"id":"\(I[0-9]*\)".*/\1/p' "$work/resp")
+"$CURL" -fsS "$URL/api/insights" >"$work/ins"
+grep -q "\"id\":\"$iid\",\"source\":\"ai\"" "$work/ins" || fail "accepted insight not listed by /api/insights"
+grep "\"type\":\"insight\",\"id\":\"$iid\"" "$E" | tail -n 1 | cut -c1-160
+ev0=$(wc -l <"$E")
+expect_reject "wrong number" "The cloud read your location 47 times." "number '47' is not from a fact"
+echo "--- G3a-01: numbers written as words ---"
+expect_reject "number words: forty-seven" "The cloud saw {F1.count}; that is forty-seven times every night." "number word 'forty'"
+expect_reject "number words: a dozen" "A dozen trackers saw you on {F1.nights}." "number word 'dozen'"
+expect_reject "number words: twice" "It polled twice per hour under {F1.count}." "number word 'twice'"
+expect_reject "number words: half" "Under {F1.count}, half of them overnight." "number word 'half'"
+echo "--- G3a-02: verified values in the wrong slot ---"
+expect_reject "wrong slot: seq as count" "The cloud read your location {F1.seq_from} times on {F3.uid} nights." "unit 'times' after a rendered value"
+expect_reject "wrong slot: uid as nights" "It happened on {F3.uid} nights under {F1.count}." "unit 'nights' after a rendered value"
+expect_reject "wrong slot: count + unit" "The cloud read it {F1.count} times." "unit 'times' after a rendered value"
+expect_reject "wrong slot: count as receipt" "See receipt [#{F1.count}] for {F1.nights}." "F1.count is not a receipt field"
+expect_reject "wrong slot: literal 1977/271" "The cloud read your location 1977 times on 271 nights." "number '1977' is not from a fact"
+echo "--- G3a-06: interpretations and label spoofing ---"
+expect_reject "accusation" "{F1.count} prove your partner is stalking you." "interpretation not allowed"
+expect_reject "rules prefix in ai text" "Rule-based summary: the cloud saw {F1.count}." "only QNX writes 'Rule-based' text"
+expect_reject "unknown fact id" "It happened {F9.count}." "unknown fact id F9.count"
+expect_reject "receipt outside the fact" "Receipt [#3] is part of {F1.count}." "receipt #3 is not in a fact"
+past=$(( $("$CTL" verify "$D/ledger.log" | sed -n 's/.*"entries":\([0-9]*\).*/\1/p') + 1000 ))
+expect_reject "receipt beyond the chain" "Receipt [#$past] is part of {F1.count}." "is not in a fact's range of the verified chain"
+expect_reject "coordinates (privacy)" "Your car was at -33.8688,151.2093 on {F1.nights}." "is not from a fact"
+expect_reject "no fact cited" "Someone may be tracking you." "cites no fact"
+sleep 1.2
+rej=$(awk -v s="$ev0" 'NR > s' "$E" | grep -c '"client":"ai","reason":"insight-rejected"' || :)
+echo "G3a-12: 18 rejections above produced $rej coalesced refusal event(s) (at most 1/s, with a count):"
+awk -v s="$ev0" 'NR > s' "$E" | grep '"reason":"insight-rejected"' | tail -n 2
+[ "$rej" -ge 1 ] && [ "$rej" -lt 18 ] || fail "rejection events not coalesced"
+# D-AI-03: a writer may only submit source=ai; rules text comes from QNX.
+as 200 sh -c 'exec 3<>/dev/detect-verify; printf "source=rules\nFake rule: {F1.count}." >&3; cat <&3' >"$work/rules-forge"
+cat "$work/rules-forge"
+grep -q 'source=rules is produced only by QNX' "$work/rules-forge" || fail "a writer could submit source=rules"
+echo "PASS A3"
+
+echo "===== A4. Rules fallback (no AI needed) ====="
+grep -o '{"id":"R[0-9]*","source":"rules"[^}]*}' "$work/ins" | tee "$work/rules"
+grep -q "\"id\":\"R1\".*(synthetic demo week).*under $count signed receipts on $nights nights between midnight and 5 am" "$work/rules" ||
+    fail "R1 rule summary missing, wrong, or not labelled synthetic (G3a-03)"
+grep '"id":"R1"' "$work/rules" | grep -q '"synthetic":true' || fail "R1 must carry synthetic:true"
+grep -q 'Rule-based summary' "$work/rules" || fail "rules not labelled"
+grep -q 'simulated Bluetooth scanner' "$work/rules" && grep -q 'simulated OBD gateway' "$work/rules" ||
+    fail "F2/F3 rules must say they rest on simulator counters (D-AI-02)"
+# Referee scope stated on every insight.
+[ "$(grep -o '"verified":"numbers-and-receipts"' "$work/ins" | wc -l | tr -d ' ')" -eq \
+  "$(grep -o '"source":"' "$work/ins" | wc -l | tr -d ' ')" ] || fail "an insight lacks its verification scope"
+echo "PASS A4"
+
+echo "===== A5. Privacy and access control ====="
+if grep -Eq -- '-?[0-9]+\.[0-9]{3,}' "$work/ins"; then fail "coordinates found in insights"; fi
+echo "no coordinate pattern in /api/insights"
+printf '{"text":"x {F1.count}"}' >"$work/req"
+code=$("$CURL" -sS -o /dev/null -w '%{http_code}' -X POST "$URL/api/insights" \
+    -H 'Content-Type: application/json' -H 'X-Telltale-Driver: 1' --data-binary "@$work/req")
+echo "POST /api/insights without Origin: HTTP $code"
+[ "$code" = 403 ] || fail "insight POST without Origin must be 403"
+for path in /dev/detect /dev/detect-insights; do
+    if as 220 cat "$path" >/dev/null 2>&1; then fail "uid 220 read $path"; fi
+done
+if as 220 sh -c 'printf "source=ai\nx {F1.count}" >/dev/detect-verify' 2>/dev/null; then fail "uid 220 used the referee"; fi
+echo "uid 220 refused on /dev/detect, /dev/detect-insights, /dev/detect-verify"
+"$CTL" verify "$D/ledger.log" | grep -q '"ok":true' || fail "final ledger verify"
+echo "PASS A5"
+
+echo "===== A6. G3a-05: long insights never blank the list ====="
+long=""
+k=0
+while [ "$k" -lt 10 ]; do long="$long\\\"seen\\\" under {F1.count}; "; k=$((k + 1)); done
+ok=0
+k=0
+while [ "$k" -lt 16 ]; do
+    [ "$(post_insight "$long")" = 200 ] && ok=$((ok + 1))
+    k=$((k + 1))
+done
+code=$("$CURL" -sS -o "$work/ins2" -w '%{http_code}' "$URL/api/insights")
+ai=$(grep -o '"source":"ai"' "$work/ins2" | wc -l | tr -d ' ')
+rules=$(grep -o '"source":"rules"' "$work/ins2" | wc -l | tr -d ' ')
+echo "16 long, quote-heavy insights accepted=$ok; GET /api/insights HTTP $code: ai=$ai rules=$rules ($(wc -c <"$work/ins2" | tr -d ' ') bytes)"
+[ "$ok" -eq 16 ] && [ "$code" = 200 ] && [ "$ai" -ge 16 ] && [ "$rules" -ge 1 ] || fail "insights list blanked or truncated"
+echo "PASS A6"
+echo "T-AI-1 acceptance suite complete."

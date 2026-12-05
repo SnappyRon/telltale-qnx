@@ -4,21 +4,47 @@
   "title": "GET /api/history response",
   "type": "object",
   "additionalProperties": true,
-  "required": ["synthetic", "records"],
+  "required": [
+    "synthetic",
+    "records"
+  ],
   "properties": {
-    "synthetic": { "const": true },
+    "synthetic": {
+      "type": "boolean",
+      "description": "G3a-08 (D7 amendment): true only if every returned record comes from the labelled synthetic week"
+    },
     "records": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": true,
-        "required": ["ts_ms", "client", "lat", "lon", "parked"],
+        "required": [
+          "ts_ms",
+          "client",
+          "lat",
+          "lon",
+          "parked"
+        ],
         "properties": {
-          "ts_ms": { "type": "integer", "minimum": 0 },
-          "client": { "type": "string" },
-          "lat": { "type": "number" },
-          "lon": { "type": "number" },
-          "parked": { "type": "boolean" }
+          "ts_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "client": {
+            "type": "string"
+          },
+          "lat": {
+            "type": "number"
+          },
+          "lon": {
+            "type": "number"
+          },
+          "parked": {
+            "type": "boolean"
+          },
+          "synthetic": {
+            "type": "boolean"
+          }
         }
       }
     }

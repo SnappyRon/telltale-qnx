@@ -160,7 +160,8 @@ static int open_obd(resmgr_context_t *ctp, io_open_t *msg, RESMGR_HANDLE_T *hand
     bool metadata_only = (msg->connect.subtype == _IO_CONNECT_COMBINE ||
                           msg->connect.subtype == _IO_CONNECT_COMBINE_CLOSE) &&
                          (msg->connect.ioflag & (_IO_FLAG_RD | _IO_FLAG_WR)) == 0;
-    bool permitted_uid = tt_driver(uid) || find_device(uid) != NULL;
+    bool permitted_uid = tt_driver(uid) || find_device(uid) != NULL ||
+                         (uid == TT_DETECT && (msg->connect.ioflag & _IO_FLAG_WR) == 0); /* T-AI-1: detector, read-only */
     if (!permitted_uid && !metadata_only) {
         if (msg->connect.subtype == _IO_CONNECT_OPEN)
             log_unknown_refusal(uid);
@@ -300,7 +301,7 @@ static int read_obd(resmgr_context_t *ctp, io_read_t *msg, struct obd_ocb *ocb)
     uint64_t requested = _IO_READ_GET_NBYTES(msg);
     size_t want = requested > SIZE_MAX ? SIZE_MAX : (size_t)requested;
 
-    if (tt_driver(uid))
+    if (tt_driver(uid) || uid == TT_DETECT) /* T-AI-1: detector, read-only */
         return read_driver_state(ctp, ocb, want);
 
     struct obd_device *dev = find_device(uid);
@@ -376,6 +377,13 @@ static int write_obd(resmgr_context_t *ctp, io_write_t *msg, struct obd_ocb *ocb
     command[len] = '\0';
 
     if (tt_driver(uid)) {
+        /* G1-C6: unblocking is a loosening. Only root - the guardian, after
+         * the in-car confirm (uid 205) - may unblock; the driver UI can block. */
+        if (uid != 0 && strncmp(command, "unblock", 7) == 0) {
+            fprintf(stderr, "obd_gw: refused '%s' from uid=%u (unblock needs the in-car confirm)\n",
+                    command, (unsigned)uid);
+            return EACCES;
+        }
         status = handle_driver_command(command);
         if (status != EOK)
             return status;
