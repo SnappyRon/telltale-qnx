@@ -22,18 +22,10 @@ Emulated: QEMU TCG, 2 vCPU, not hardware, A/B comparison only. Values in µs, as
 
 | Condition | release `latency_us` | SOS `e2e_latency_us` |
 |---|---|---|
-| idle | 32 / 37.5 / 48 / 48
-32 / 37.5 / 48 / 48 | 120 / 142.0 / 186 / 188
-120 / 142.0 / 186 / 188 |
-| loaded: 1 × FIFO-34 hog + load at 10 | 38 / 44.0 / 50 / 112
-38 / 44.0 / 50 / 112 | 324 / 40779.0 / 41626 / 43616
-324 / 40779.0 / 41626 / 43616 |
-| saturated: 2 × FIFO-34 hogs, bursts | 42 / 48.0 / 60 / 64
-42 / 48.0 / 60 / 64 | 378 / 4766.0 / 43343 / 45730
-378 / 4766.0 / 43343 / 45730 |
-| above SOS: 2 × FIFO-37 hogs | 40 / 45.5 / 55 / 57
-40 / 45.5 / 55 / 57 | 876652 / 1049988.5 / 1113076 / 1125456
-876652 / 1049988.5 / 1113076 / 1125456 |
+| idle | 32 / 37.5 / 48 / 48 | 120 / 142.0 / 186 / 188 |
+| loaded: 1 × FIFO-34 hog + load at 10 | 38 / 44.0 / 50 / 112 | 324 / 40779.0 / 41626 / 43616 |
+| saturated: 2 × FIFO-34 hogs, bursts | 42 / 48.0 / 60 / 64 | 378 / 4766.0 / 43343 / 45730 |
+| above SOS: 2 × FIFO-37 hogs | 40 / 45.5 / 55 / 57 | 876652 / 1049988.5 / 1113076 / 1125456 |
 
 ## Real output (headers, results and summary lines; full logs on request)
 ```text
