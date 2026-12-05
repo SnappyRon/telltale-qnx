@@ -3,7 +3,7 @@ TARGET := -Vgcc_ntoaarch64le
 CPPFLAGS := -D_QNX_SOURCE -Iinclude -DTT_DEMO_BUILD # demo build: enables the console-only synthetic-week seeder (D-AI-01)
 CFLAGS := -std=gnu17 -O2 -Wall -Wextra -Werror
 BUILD := build
-PROGRAMS := tt_detect locd gnss_sim tt_client crashd tt_super ttctl tt_httpd obd_gw obd_sim ble_sim tt_m2_probe tt_c5_probe tt_ai_probe # T-CORE-2 Part C/D/E; G1-02; R2-03/06
+PROGRAMS := tt_detect locd gnss_sim tt_client crashd tt_super ttctl tt_httpd obd_gw obd_sim ble_sim tt_m2_probe tt_c5_probe tt_ai_probe tt_button # T-CORE-2 Part C/D/E; G1-02; R2-03/06; T-CORE-5
 
 .PHONY: all clean
 all: $(addprefix $(BUILD)/,$(PROGRAMS))
@@ -33,6 +33,7 @@ $(BUILD)/ble_sim: $(addprefix $(BUILD)/,ble_sim.o common.o events.o) # T-CORE-2 
 $(BUILD)/tt_m2_probe: $(addprefix $(BUILD)/,m2_probe.o common.o ipc.o)
 $(BUILD)/tt_m2_probe: LDLIBS := -lsocket
 $(BUILD)/tt_c5_probe: $(addprefix $(BUILD)/,c5_probe.o common.o ipc.o) # G1-02
+$(BUILD)/tt_button: $(addprefix $(BUILD)/,tt_button.o common.o) # T-CORE-5: started by a person on the console, never by tt_super/deploy
 
 $(addprefix $(BUILD)/,$(PROGRAMS)):
 	$(CC) $(TARGET) $^ $(LDLIBS) -o $@
