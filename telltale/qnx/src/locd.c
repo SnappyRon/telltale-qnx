@@ -689,6 +689,10 @@ static int reset_demo(void)
         perror("clear cached crash release");
     for (size_t c = 0; c < UNKNOWN; ++c)
         leases[c].active = false;
+    /* G1-C6: a reset never loosens, so it cancels any held request first
+     * (e.g. an OBD unblock waiting for the console: the device stays blocked),
+     * signed as a cancel, before holding its own return to sharing. */
+    end_pending("cancelled", "driver", "mode-cancel");
     return mode_command(TT_SHARING);
 }
 

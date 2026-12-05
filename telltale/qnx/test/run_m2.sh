@@ -324,6 +324,15 @@ ctl_post obd_unblock | grep -q '"pending":true' || fail "G1-C6 obd_unblock must 
 "$CURL" -fsS "$URL/api/state" | grep -q '"device":"unknown-dongle".*"status":"blocked"' || fail "G1-C6 unblock applied without the in-car confirm"
 as 205 "$CTL" confirm >/dev/null
 "$CURL" -fsS "$URL/api/state" | grep -q '"device":"unknown-dongle".*"status":"flagged"' || fail "B6 state not unblocked after confirm"
+# A reset while an OBD unblock is held cancels it (never loosens) and succeeds.
+ctl_post obd_block >/dev/null
+ctl_post obd_unblock | grep -q '"pending":true' || fail "G1-C6 second unblock not held"
+ctl_post reset_demo | grep -q '"ok":true' || fail "reset_demo failed while an OBD unblock was held"
+"$CURL" -fsS "$URL/api/state" | grep -q '"device":"unknown-dongle".*"status":"blocked"' || fail "reset_demo unblocked the dongle"
+tail -5 "$D/ledger.log" | grep -q '|driver|obd-unblock-cancel|uid-271:' || fail "held OBD unblock not cancelled (signed) by reset"
+grep -q '^pending mode=sharing ' /dev/location-ctl && as 205 "$CTL" confirm >/dev/null
+as 200 sh -c "printf 'unblock 271\n' >/dev/obd" 2>/dev/null && fail "uid 200 unblocked directly"
+as 200 sh -c "printf 'obd unblock 271\n' >/dev/location-ctl" && as 205 "$CTL" confirm >/dev/null
 as 271 "$OBD_SIM" dongle --once gps >/dev/null || fail "B6 unblocked dongle failed"
 echo "B6 + C4 + G1-C6 PASS: block is immediate; unblock held until the uid-205 confirm; scanner uid 270 unaffected."
 
