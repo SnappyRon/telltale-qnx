@@ -221,21 +221,23 @@ httpd_pid=$(printf '%s\n' "$httpd_row" | awk '{print $1}')
 [ "$(http_code -X POST "$URL/api/control" -H 'Content-Type: text/plain' -H 'X-Telltale-Driver: 1' -d '{"action":"unfollow_on"}')" = "403" ] || fail "G0-04 text/plain"
 [ "$(http_code -X POST "$URL/api/control" -H 'Content-Type: application/x-www-form-urlencoded' -H 'X-Telltale-Driver: 1' -d 'action=unfollow_on')" = "403" ] || fail "G0-04 form"
 [ "$(http_code -X POST "$URL/api/control" -H 'Content-Type: application/json' -d '{"action":"unfollow_on"}')" = "403" ] || fail "G0-04 missing driver header"
+# N1: a POST without Origin is refused even with every other header correct.
+[ "$(http_code -X POST "$URL/api/control" -H 'Content-Type: application/json' -H 'X-Telltale-Driver: 1' -d '{"action":"unfollow_on"}')" = "403" ] || fail "N1 missing Origin"
 [ "$(http_code -X POST "$URL/api/control" -H 'Origin: http://evil.example' -H 'Content-Type: application/json' -H 'X-Telltale-Driver: 1' -d '{"action":"unfollow_on"}')" = "403" ] || fail "G0-04 foreign Origin"
 [ "$(http_code -X POST "$URL/api/control" -H 'Origin: null' -H 'Content-Type: application/json' -H 'X-Telltale-Driver: 1' -d '{"action":"unfollow_on"}')" = "403" ] || fail "G0-04 null Origin"
 [ "$(http_code -X POST "$URL/api/control" -H 'Host: attacker.example' -H 'Content-Type: application/json' -H 'X-Telltale-Driver: 1' -d '{"action":"unfollow_on"}')" = "403" ] || fail "G0-04 spoofed Host"
 [ "$(http_code -X POST "$URL/api/control" -H 'Host: attacker.example' -H 'Origin: http://attacker.example' -H 'Content-Type: application/json' -H 'X-Telltale-Driver: 1' -d '{"action":"unfollow_on"}')" = "403" ] || fail "G0-04 spoofed Host+Origin"
-echo "G0-04 / B-1 PASS: all 7 cross-origin / headerless / spoofed-Host POSTs rejected with 403."
+echo "G0-04 / B-1 + N1 PASS: all 8 cross-origin / headerless / Origin-less / spoofed-Host POSTs rejected with 403."
 
 # B-6: non-first "action" key
-[ "$(http_code -X POST "$URL/api/control" -H 'Content-Type: application/json' -H 'X-Telltale-Driver: 1' -d '{"meta":1,"action":"unfollow_on"}')" = "200" ] || fail "B-6 non-first action key"
+[ "$(http_code -X POST "$URL/api/control" -H 'Origin: http://127.0.0.1:9090' -H 'Content-Type: application/json' -H 'X-Telltale-Driver: 1' -d '{"meta":1,"action":"unfollow_on"}')" = "200" ] || fail "B-6 non-first action key"
 
 # B4.1: Oversized headers/body & framing
 big_hdr=$(awk 'BEGIN {for (i=0;i<9000;i++) printf "A"}')
 [ "$(http_code -H "X-Big: $big_hdr" "$URL/api/state")" = "431" ] || fail "B4.1 9KB header"
 awk 'BEGIN {printf "{\"action\":\""; for (i=0;i<5000;i++) printf "a"; printf "\"}"}' >"$work/big_body"
-[ "$(http_code -X POST "$URL/api/control" -H 'Content-Type: application/json' -H 'X-Telltale-Driver: 1' --data-binary "@$work/big_body")" = "413" ] || fail "B4.1 5KB body"
-[ "$(http_code -X POST "$URL/api/control" -H 'Transfer-Encoding: chunked' -H 'Content-Type: application/json' -H 'X-Telltale-Driver: 1' -d '{"action":"unfollow_on"}')" = "400" ] || fail "B4.1 chunked"
+[ "$(http_code -X POST "$URL/api/control" -H 'Origin: http://127.0.0.1:9090' -H 'Content-Type: application/json' -H 'X-Telltale-Driver: 1' --data-binary "@$work/big_body")" = "413" ] || fail "B4.1 5KB body"
+[ "$(http_code -X POST "$URL/api/control" -H 'Origin: http://127.0.0.1:9090' -H 'Transfer-Encoding: chunked' -H 'Content-Type: application/json' -H 'X-Telltale-Driver: 1' -d '{"action":"unfollow_on"}')" = "400" ] || fail "B4.1 chunked"
 
 # B4.2: Path traversal (raw, encoded, double-encoded, NUL)
 for p in "/../events.jsonl" "/../../etc/hosts" "/%2e%2e/events.jsonl" "/%2e%2e%2fevents.jsonl" "/%252e%252e/events.jsonl" "//etc/hosts"; do
@@ -256,7 +258,7 @@ done
 
 # B4.4: Bad action & command injection
 for body in '{"action":"invalid"}' '{"action":"crash; touch /tmp/tt_pwn"}' '{"action":"$(id)"}' '{"action":42}' '{}' '{"action":'; do
-    [ "$(http_code -X POST "$URL/api/control" -H 'Content-Type: application/json' -H 'X-Telltale-Driver: 1' -d "$body")" = "400" ] || fail "B4.4 $body"
+    [ "$(http_code -X POST "$URL/api/control" -H 'Origin: http://127.0.0.1:9090' -H 'Content-Type: application/json' -H 'X-Telltale-Driver: 1' -d "$body")" = "400" ] || fail "B4.4 $body"
 done
 [ ! -e /tmp/tt_pwn ] || fail "B4.4 /tmp/tt_pwn created"
 

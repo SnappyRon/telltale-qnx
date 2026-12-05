@@ -301,3 +301,14 @@ With load below priority 35, including both vCPUs saturated, the SOS client had 
   - The SOS fix keeps the *coordinates* path off the filesystem. Every *dashboard* event, however (crash, e2e, disclosure, mode, `mode_request`), still goes `tt_event()` → `events.jsonl` → `tt_httpd` polling the file.
   - That path runs through devb-virtio, whose workers run at a **fixed priority of 21**. Under CPU load above 21, the UI shows events late even though the car-side action already happened.
   - An `evtd` resource manager (events in memory, producer uid stamped by the kernel, readers served at their own priority) would remove both the polling and the priority-21 dependency.
+
+---
+
+## G1 review r1 follow-up (N1, N2)
+
+- **N1:** `Origin` is now **required** on every `POST /api/control` (`tt_httpd.c:check_g0_04`; Captain's ruling). Browsers always send it on POST. `run_m2.sh` sends it and tests that a POST without it gets 403.
+- **N2:** `test/run_sse_burst.sh [N]` starts N SSE clients at once inside QNX, makes one live mode change, and counts. Results (`M2_RESULTS.md`):
+  - in-guest: 22/22 connected and 22/22 received the live event, in 5 of 5 rounds;
+  - through QEMU NAT: 19–20/22 connected (transport errors only), and every connected client got the event.
+  - So there is no `tt_httpd` change for N2; the limit is QEMU's user-mode network.
+  - Note: the SSE cap is 24, so a burst that starts while an earlier test's clients are still connected correctly gets 503s.

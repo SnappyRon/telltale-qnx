@@ -261,3 +261,43 @@ Error: W12 FAIL: ProofCard mismatch DOM(refused=41, cloud=0) vs API before={"sin
     at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
 ### exit=1
 ```
+
+## Review r1 follow-up: N1 and N2 (Dec 5)
+
+### N1: Origin required (Captain's ruling)
+
+- **Change:** `tt_httpd.c:check_g0_04()` refuses a control POST that has no `Origin` with 403 (`missing-origin`).
+- **Harnesses:**
+  - `run_m2.sh` sends `Origin` on every POST it expects to succeed, and adds a check that a POST without `Origin` gets 403. That makes 8 rejected cases.
+  - The web scripts already sent `Origin`.
+- **Result on target B (same binaries):**
+  - `run_m2.sh` → `G0-04 / B-1 + N1 PASS: all 8 cross-origin / headerless / Origin-less / spoofed-Host POSTs rejected with 403.`, exit 0.
+  - `CONTRACT_URL=http://127.0.0.1:9091 npm run contract` → `Total: 16 passed, 0 failed`.
+
+### N2: 22 parallel SSE clients, isolated
+
+| Path | Connected | Got the live mode event | Failures |
+|---|---|---|---|
+| In-guest loopback, `run_sse_burst.sh 22`, 5 rounds | **22/22 every round** | **22/22 every round** | none |
+| From the Mac through QEMU port forwarding, 3 rounds, 13 s gaps | 19, 20, 19 / 22 | **every connected client** | curl 7 (could not connect) and 56 (connection reset): transport |
+
+- **Conclusion:** `tt_httpd` has no capacity or fan-out defect at 22 clients. The losses happen only on the forwarded path: the QEMU user-mode network limit already documented above (7/120 resets from the host vs 0/120 in the guest).
+- **Pitfall found while measuring:** clients still connected from an earlier burst legitimately hit the 24-client SSE cap, and the server answered 503. My first harness version left all 22 curls alive (killing the `$!` pids had no effect on target B), which produced a 22 / 2 / 22 alternation. The harness now kills by argv and checks none are left.
+  - The reviewer's 13/22 is consistent with the forwarded-path losses, possibly plus leftover clients. Re-running on target C with a clean start would confirm it.
+
+```text
+### in-guest (loopback 127.0.0.1:9090, no QEMU NAT); a2caadf+N1; 2026-12-05T08:24:50Z
+in-guest SSE burst: N=22 connected(200)=22 received_live_mode_event=22 statuses:      22 200;
+in-guest SSE burst: N=22 connected(200)=2 received_live_mode_event=2 statuses:       2 200;     20 503;
+in-guest SSE burst: N=22 connected(200)=22 received_live_mode_event=22 statuses:      22 200;
+### host via QEMU NAT (127.0.0.1:9091), 13 s idle gaps
+host NAT round 1: N=22 connected(200)=19 received_live_mode_event=19 statuses:   19 200;   1 none:curl: (56) Recv failure: Connection rese;   2 none:curl: (7) Failed to connect to 127.0.0.1;
+host NAT round 2: N=22 connected(200)=20 received_live_mode_event=20 statuses:   20 200;   2 none:curl: (7) Failed to connect to 127.0.0.1;
+host NAT round 3: N=22 connected(200)=19 received_live_mode_event=19 statuses:   19 200;   3 none:curl: (7) Failed to connect to 127.0.0.1;
+### in-guest (loopback 127.0.0.1:9090, no QEMU NAT), argv-based client cleanup; a2caadf+N1; 2026-12-05T08:27:02Z
+in-guest SSE burst: N=22 connected(200)=22 received_live_mode_event=22 statuses:      22 200;
+in-guest SSE burst: N=22 connected(200)=22 received_live_mode_event=22 statuses:      22 200;
+in-guest SSE burst: N=22 connected(200)=22 received_live_mode_event=22 statuses:      22 200;
+in-guest SSE burst: N=22 connected(200)=22 received_live_mode_event=22 statuses:      22 200;
+in-guest SSE burst: N=22 connected(200)=22 received_live_mode_event=22 statuses:      22 200;
+```

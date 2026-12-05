@@ -1434,7 +1434,7 @@ static void trim_ows(char *s)
 }
 
 /* G0-04 / B-1 allowlist: Host must be localhost[:port] or 127.0.0.1[:port];
- * Origin (when present) must be http://<same Host>; Content-Type must be
+ * Origin is required and must be http://<same Host> (N1); Content-Type must be
  * application/json; X-Telltale-Driver must be 1. */
 static bool allowed_loopback_host(const char *host)
 {
@@ -1487,7 +1487,14 @@ static const char *check_g0_04(const struct req_headers *h, const char **log_tag
         *log_tag = "dup-origin";
         return "Duplicate Origin header";
     }
-    if (h->has_origin) {
+    /* N1 (G1-integration-r1, Captain's ruling): Origin is REQUIRED on every
+     * control POST. Browsers always send it on POST; a request without one is
+     * not from our same-origin dashboard. */
+    if (!h->has_origin) {
+        *log_tag = "missing-origin";
+        return "Missing Origin header";
+    }
+    {
         if (strncasecmp(h->origin, "http://", 7) != 0) {
             *log_tag = "bad-origin-scheme";
             return "Disallowed Origin header";
