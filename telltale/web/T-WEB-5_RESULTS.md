@@ -271,7 +271,7 @@ The bundle is now 34.27 KB gzipped (single file). The screenshots were regenerat
 
 ## D8: in-car confirm framing (wording and labels only; no behaviour change)
 - **Toggle:** "Screen | QNX X-ray" (with an aria label). The footer note reads "Screen: the driver's display or phone (simulated in a browser)".
-- **Pending sub-line** (shown whenever a loosening is held, including while SOS is active): "Turning tracking back on needs the in-car button, so it can't be done from a phone or the internet."
+- **Pending sub-line** (shown whenever a loosening is held, including while SOS is active): "Turning tracking back on needs the in-car button, so it can't be done through the car's app or web service."
 - **Pending body:** "Press the in-car confirm button to resume. Until then Unfollow stays on." Plus "Demo: the QNX console stands in for the in-car button."
 - **OBD unblock:** the same rule and words, adapted.
 - **Loosening mode buttons:** a lock glyph and the tooltip "Needs the in-car button".
@@ -290,3 +290,40 @@ The bundle is now 34.27 KB gzipped (single file). The screenshots were regenerat
 === ALL ACCEPTANCE CRITERIA (W1–W27) PASSED ===
 ```
 The screenshots were regenerated (0 console errors) and copied to `telltale/design/screens/build/` here and in the main repo.
+
+## CONFIRM-WORKFLOW Web gaps (Deputy §3–§6) + the Auditor's errata
+
+| Gap | Done |
+|---|---|
+| **M-1 mock car console** | Rendered only when `source === "mock"` and a request is held, labelled **MOCK** · "In-car button (mock car console)" · "Not QNX: on real QNX this is `ttctl confirm` on the QNX console". It posts to `POST /mock/in-car-confirm`, never `/api/*`. "Press in-car confirm (uid 205)" commits (`in-car\|mode-confirm` or `in-car\|obd-unblock-confirm`). "Confirm as uid 200 (screen service)" is refused as `locd` refuses it: EACCES, one signed `uid-200\|confirm-refused` per request, and `refusal{client:"uid-200", reason:"not-in-car"}` on every attempt, shown as a red chip in the X-ray. While a request is held on the mock, the pending panel adds "Mock data: no QNX console is connected." |
+| M-1 guard | The verify step and the contract (external targets) require `tt_httpd` to answer **404** for `/mock/in-car-confirm`. Verify also checks the strip never renders with `source="qnx"`. *The live 404 check was not run in this step* (layout and wording only, no target needed); it runs automatically with `VERIFY_URL` / `CONTRACT_URL` |
+| **W-3 expiry** | `mode_request` / `obd_request` `expired` → a 4 s notice, "Request expired. Nothing changed." (no countdown, no nag) |
+| **W-4 EBUSY** | One held request at a time. `tt_httpd` reports `locd`'s EBUSY as HTTP 500 "Control action failed" (the mock does the same). When this screen knows another request is held, it says "Another request is waiting for the in-car button." *Suggestion for Core: a 409 with `"error":"busy"` would let the UI say it from the answer itself* |
+| **W-5 restart** | `guardian_restart` clears the pending panel and the held OBD unblock, then resyncs `/api/state`. Mock (per the errata): a held **mode** request is expired (`guardian\|mode-expired` + `mode_request expired`); a held **OBD unblock** is dropped with no outcome (fail-closed) |
+| Contract | `refusal.schema.json` now allows `not-in-car` (emitted by `locd` `log_confirm_refusal`), an additive change |
+| **Errata wording** | "…so it can't be done through the car's app or web service" replaces "from a phone or the internet" everywhere: Screen sub-line, OBD variant, verify, DESIGN-SPEC §5a. Root (e.g. SSH as root) is trusted and can confirm |
+| Never-claim sweep | Verify now also fails on "no one can", "impossible to", "root access" and "phone or the internet", on top of "physical button", "only the driver" and "coercion" |
+
+### Exemptions (narrow and asserted, like the 422)
+- **W-4:** the EBUSY step expects one HTTP 500 from `/api/control`. Only during that step is that network log counted instead of failing W3, and the step asserts it happened.
+- **W4:** the mock-only route `/mock/in-car-confirm` is an allowed runtime request on the mock only. It is never requested against QNX, because the strip needs `source="mock"`.
+
+### Results (mock)
+- `npm run contract` (in-process mock on 9195) → exit 0, **21 passed, 0 failed**.
+- `npm run verify` → exit 0:
+```text
+[W4/W10/W18] dist/ total raw: 238.13 KB, total gzipped: 127.21 KB (limit 500 KB), JS+CSS+HTML gzipped: 35.86 KB (W18 limit: 150 KB)
+[D8] Screen toggle + footer note; pending sub-line, body and demo note; in-car tooltip verified.
+[M-1] Mock car console (MOCK, not QNX): uid 200 refused + signed + X-ray EACCES chip; uid 205 confirm -> Sharing + in-car|mode-confirm.
+[W-5] Guardian restart: the held mode request ended (expired, as locd signs it); the pending panel cleared; mode restored (unfollow).
+[W-4] EBUSY (one held request at a time): "Another request is waiting for the in-car button." Nothing changed.
+[W-3] Expiry: "Request expired. Nothing changed." (4 s, no countdown); the pending panel cleared; still Unfollow.
+[M-1] source="qnx": the mock car console is never rendered. Live 404 for /mock/* runs with VERIFY_URL.
+[W4/W18] Runtime requests strictly same-origin /api/* + self-hosted fonts (153 requests, 0 external)
+[W3/W10] 0 console errors and 0 page errors across full scenario + controls.
+=== ALL ACCEPTANCE CRITERIA (W1–W27) PASSED ===
+```
+- **Screenshots:** regenerated (0 console errors). Driver-Pending shows the mock car console in the free band under the mode control. Copied to `telltale/design/screens/build/` here and in the main repo.
+
+### Process note
+An earlier cleanup of mine (`pkill -f mock/server.ts`) also stopped the Operator's mock on 8080. From now on I stop only my own servers, by port (9198/9195), and never 8080.

@@ -10,6 +10,7 @@ import {
   verifyLedger,
 } from './api';
 import { DriverView } from './components/DriverView';
+import { type MockConsoleResult, MockConsoleStrip } from './components/MockConsole';
 import { type DashboardView, TopBar } from './components/TopBar';
 import {
   type XrayCrashInfo,
@@ -83,6 +84,10 @@ export function App() {
   const [lastRejection, setLastRejection] = useState<RefereeRejection | null>(null);
   const [rejectedTotal, setRejectedTotal] = useState(0);
   const [obdUnblockPending, setObdUnblockPending] = useState<ObdUnblockPending | null>(null);
+  // CONFIRM-WORKFLOW W-3/W-4: a short, calm notice (no countdown, no nag); clears itself.
+  const [notice, setNotice] = useState<{ text: string; tsMs: number } | null>(null);
+  const [mockConsoleResult, setMockConsoleResult] = useState<MockConsoleResult | null>(null);
+  const [confirmRefusal, setConfirmRefusal] = useState<{ client: string; tsMs: number } | null>(null);
   const [historySynthetic, setHistorySynthetic] = useState<boolean>(false);
   const [_sseStatus, setSseStatus] = useState<ConnectionStatus>('connecting');
   const [apiError, setApiError] = useState<string | null>(null);
@@ -111,6 +116,8 @@ export function App() {
 
   const stateRef = useRef<TelltaleState | null>(null);
   stateRef.current = state;
+  const obdUnblockPendingRef = useRef<ObdUnblockPending | null>(null);
+  obdUnblockPendingRef.current = obdUnblockPending;
   const ledgerFetchTimerRef = useRef<number | null>(null);
   const d7FetchTimerRef = useRef<number | null>(null);
   const lastLocalRejectionMsRef = useRef(0);
@@ -234,6 +241,11 @@ export function App() {
         case 'refusal': {
           const ev = payload as SSEEventMap['refusal'];
           const ts = typeof ev.ts_ms === 'number' ? ev.ts_ms : eventLocalNow;
+          if (ev.reason === 'not-in-car') {
+            // A confirm from a uid other than the in-car control (205) was refused by locd.
+            setConfirmRefusal({ client: ev.client, tsMs: ts });
+            break;
+          }
           if (ev.client === 'ai' && ev.reason === 'insight-rejected') {
             const n = typeof ev.count === 'number' && ev.count > 0 ? ev.count : 1;
             setRejectedTotal((prev) => prev + n);
@@ -306,6 +318,10 @@ export function App() {
             }
             return { ...prev, pending: undefined };
           });
+          if (ev.status === 'expired') {
+            setNotice({ text: 'Request expired. Nothing changed.', tsMs: Date.now() });
+          }
+          if (ev.status === 'held') setMockConsoleResult(null);
           void syncStateAndHistory(false);
           scheduleLedgerSync();
           break;
@@ -351,11 +367,15 @@ export function App() {
             downtimeMs: ev.downtime_ms,
             atMs: eventLocalNow,
           });
+          // W-5: a held request lives only in locd's memory, so the restart dropped it (fail-closed).
+          setObdUnblockPending(null);
+          void syncStateAndHistory(false);
           setState((prev) => {
             if (!prev) return prev;
             return {
               ...prev,
               mode: nextMode,
+              pending: undefined,
               guardian: {
                 pid: ev.pid,
                 restarts: prev.guardian.restarts + 1,
@@ -439,6 +459,9 @@ export function App() {
             setObdUnblockPending({ uid: ev.device_uid, sinceMs: ev.ts_ms, seq: ev.seq });
           } else {
             setObdUnblockPending(null);
+          }
+          if (ev.status === 'expired') {
+            setNotice({ text: 'Request expired. Nothing changed.', tsMs: Date.now() });
           }
           void syncStateAndHistory(false);
           scheduleLedgerSync();
@@ -535,6 +558,9 @@ export function App() {
           setLastRejection(null);
           setRejectedTotal(0);
           setObdUnblockPending(null);
+          setNotice(null);
+          setMockConsoleResult(null);
+          setConfirmRefusal(null);
           const st = await fetchState();
           const led = await fetchLedger();
           const ver = await verifyLedger();
@@ -550,7 +576,16 @@ export function App() {
         await syncLedger();
         await syncD7();
       } catch (err) {
-        setApiError(err instanceof Error ? err.message : `Control failed: ${action}`);
+        // W-4: locd allows one held request at a time (EBUSY). On QNX tt_httpd reports it as a
+        // generic failure, so name the likely cause when this screen knows another request is held.
+        const isLoosening = action === 'unfollow_off' || action === 'unfollow_discreet' || action === 'obd_unblock';
+        const otherHeld =
+          action === 'obd_unblock' ? Boolean(stateRef.current?.pending) : obdUnblockPendingRef.current !== null;
+        if (isLoosening && otherHeld) {
+          setNotice({ text: 'Another request is waiting for the in-car button.', tsMs: Date.now() });
+        } else {
+          setApiError(err instanceof Error ? err.message : `Control failed: ${action}`);
+        }
       } finally {
         setBusyAction(null);
       }
@@ -575,6 +610,41 @@ export function App() {
       setBusyAction(null);
     }
   }, [syncD7]);
+
+  // MOCK ONLY: the console-styled in-car button posts to /mock/in-car-confirm (never /api/*).
+  const handleMockConfirm = useCallback(
+    async (uid: 205 | 200) => {
+      setBusyAction('bad_ai_answer');
+      try {
+        const res = await fetch('./mock/in-car-confirm', {
+          method: 'POST',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Telltale-Driver': '1' },
+          body: JSON.stringify({ uid }),
+        });
+        const body = (await res.json()) as { ok: boolean; refused?: boolean; error?: string; committed?: string };
+        setMockConsoleResult(
+          body.ok
+            ? { text: `Confirmed by the in-car control (uid 205): ${body.committed === 'mode' ? 'mode switched' : 'port device unblocked'}.`, refused: false }
+            : { text: body.refused ? `Refused: ${body.error ?? 'not the in-car control'}. Nothing changed.` : body.error ?? 'Nothing to confirm.', refused: Boolean(body.refused) },
+        );
+        await syncStateAndHistory(true);
+        await syncLedger();
+        await syncD7();
+      } catch (err) {
+        setApiError(err instanceof Error ? err.message : 'Mock console request failed');
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [syncD7, syncLedger, syncStateAndHistory],
+  );
+
+  // Notices clear themselves after 4 s (CONFIRM-WORKFLOW W-3: no nag, no countdown).
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(null), 4_000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
 
   const handleManualVerify = useCallback(async () => {
     try {
@@ -613,6 +683,12 @@ export function App() {
         guardianRestartRecent={guardianRestartRecent}
       />
 
+      {notice && (
+        <div key={notice.tsMs} class="ll-notice" role="status" data-testid="app-notice">
+          {notice.text}
+        </div>
+      )}
+
       <div key={view} class="ll-view-stage">
         {view === 'driver' ? (
           <>
@@ -628,6 +704,18 @@ export function App() {
               busyAction={busyAction as ControlAction | null}
               onControl={handleControl}
             />
+            {state.source === 'mock' && (state.pending || obdUnblockPending) && (
+              <MockConsoleStrip
+                heldLabel={
+                  state.pending
+                    ? `turn ${state.pending.mode === 'sharing' ? 'sharing' : 'Discreet'} back on (request #${state.pending.seq})`
+                    : `unblock the port device${obdUnblockPending?.seq != null ? ` (request #${obdUnblockPending.seq})` : ''}`
+                }
+                result={mockConsoleResult}
+                busy={busyAction !== null}
+                onConfirm={(uid) => void handleMockConfirm(uid)}
+              />
+            )}
             <footer class="ll-footer">
               <span class="ll-footer-primary">
                 BLE, OBD and GNSS are simulated · QEMU timings are emulated · Values are
@@ -651,6 +739,7 @@ export function App() {
             lastRejection={lastRejection}
             rejectedTotal={rejectedTotal}
             obdUnblockPending={obdUnblockPending}
+            confirmRefusal={confirmRefusal}
             onBadAiAnswer={handleBadAiAnswer}
             historySynthetic={historySynthetic}
             crashInfo={crashInfo}

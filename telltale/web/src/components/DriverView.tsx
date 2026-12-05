@@ -153,7 +153,7 @@ export function DriverView({
         : 'Still in Discreet while your request waits';
     // D8: the network screen can only ask; a control wired to the car grants it.
     subheadline =
-      "Turning tracking back on needs the in-car button, so it can't be done from a phone or the internet.";
+      "Turning tracking back on needs the in-car button, so it can't be done through the car's app or web service.";
   } else if (state.mode === 'unfollow') {
     headline = 'Cut off. The carmaker app gets nothing.';
     subheadline = 'Navigation stays exact in the car. Your insurer gets speed only. SOS is ready.';
@@ -164,7 +164,7 @@ export function DriverView({
   if (state.pending) {
     // D8: whatever else is on screen, a held loosening states the rule once, under the headline.
     subheadline =
-      "Turning tracking back on needs the in-car button, so it can't be done from a phone or the internet.";
+      "Turning tracking back on needs the in-car button, so it can't be done through the car's app or web service.";
   }
 
   // Condition M1: derive tracker status strictly from ble.status / ble.known and obd.status
@@ -426,6 +426,7 @@ export function DriverView({
                 </p>
                 <p class="ll-pending-demo" data-testid="pending-demo-note">
                   Demo: the QNX console stands in for the in-car button.
+                  {state.source === 'mock' ? ' Mock data: no QNX console is connected.' : ''}
                 </p>
                 <div class="ll-pending-meta">
                   <span class="ll-chip ll-chip--cyan">⧗ WAITING FOR IN-CAR CONFIRMATION</span>
@@ -790,11 +791,14 @@ export function DriverView({
                 <div>
                   <div class="ll-obd-pending-title">Unblock requested</div>
                   <div class="ll-obd-pending-sub">
-                    Unblocking the port device needs the in-car button, so it can't be done from a phone
-                    or the internet. Press the in-car confirm button to unblock it; until then it stays
+                    Unblocking the port device needs the in-car button, so it can't be done through
+                    the car's app or web service. Press the in-car confirm button to unblock it; until then it stays
                     blocked. Expires by itself after 15 s if not confirmed.
                   </div>
-                  <div class="ll-pending-demo">Demo: the QNX console stands in for the in-car button.</div>
+                  <div class="ll-pending-demo">
+                    Demo: the QNX console stands in for the in-car button.
+                    {state.source === 'mock' ? ' Mock data: no QNX console is connected.' : ''}
+                  </div>
                 </div>
               </div>
             )}

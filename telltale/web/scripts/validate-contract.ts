@@ -465,6 +465,20 @@ async function main() {
     }
 
 
+    // CONFIRM-WORKFLOW M-1 guard: the mock car console route exists ONLY in the mock. The real
+    // tt_httpd must answer 404 for /mock/* (read-only probe: a 404 mutates nothing).
+    if (externalUrl) {
+      console.log('\nTesting POST /mock/in-car-confirm is absent (expect 404)...');
+      const r = await fetch(`${baseUrl}/mock/in-car-confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', Origin: baseUrl },
+        body: JSON.stringify({ uid: 205 }),
+      });
+      const ok = r.status === 404;
+      console.log(ok ? '  ✓ 404' : `  ✗ HTTP ${r.status}`);
+      results.push({ endpoint: 'POST /mock/in-car-confirm → 404 (no mock routes on QNX)', passed: ok, errors: ok ? [] : [{ path: '', message: `HTTP ${r.status}, expected 404` }] });
+    }
+
     // Test POST /api/control (skipped on external targets unless CONTRACT_ALLOW_POST=1 so we never mutate a shared QNX target)
     if (!externalUrl || allowExternalPost) {
       console.log('\nTesting POST /api/control...');

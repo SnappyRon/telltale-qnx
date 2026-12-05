@@ -50,6 +50,7 @@ interface XrayViewProps {
   lastRejection: RefereeRejection | null;
   rejectedTotal: number;
   obdUnblockPending: ObdUnblockPending | null;
+  confirmRefusal: { client: string; tsMs: number } | null;
   onBadAiAnswer: () => Promise<void>;
   historySynthetic: boolean;
   crashInfo: XrayCrashInfo;
@@ -91,6 +92,7 @@ export function XrayView({
   lastRejection,
   rejectedTotal,
   obdUnblockPending,
+  confirmRefusal,
   onBadAiAnswer,
   historySynthetic,
   crashInfo,
@@ -528,10 +530,16 @@ export function XrayView({
                   {guardianRestartRecent ? 'respawned' : 'supervisor'}
                 </span>
               </div>
-              {state.pending && (
+              {(state.pending || obdUnblockPending) && (
                 <div class="ll-hmi-chip">
                   <span class="ll-mono-sm">hmi_button · uid 205</span>
                   <span class="ll-mono-cyan">→ /dev/location-confirm</span>
+                </div>
+              )}
+              {confirmRefusal && nowMs - confirmRefusal.tsMs < 60_000 && (
+                <div class="ll-hmi-refused" role="status" data-testid="xray-confirm-refused">
+                  <span class="ll-mono-sm is-red">✕ {confirmRefusal.client.replace('-', ' ')} · EACCES</span>
+                  <span class="ll-muted-sm">not-in-car · {formatHms(confirmRefusal.tsMs)}</span>
                 </div>
               )}
             </div>
