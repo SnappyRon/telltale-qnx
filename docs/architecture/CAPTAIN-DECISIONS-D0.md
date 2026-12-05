@@ -104,3 +104,37 @@
 - **R3-05 is binding on Web:** insight and reason text render as text only, never as HTML.
 - The Captain's rejection of Kilo G3a-r3 F1 was confirmed by the Auditor.
 - **Owner of R3 + C5 actions:** `tt-ai-explainer-kilo` (branch `tt/r3`), while the Principal Specialist is out of usage. The Auditor reviews.
+
+## D8 (Dec 6, ~01:40): in-car confirm framing (Operator APPROVED Option A)
+- **Trigger:** the Operator asked why the "Driver view" says "requested" when the driver taps.
+- **Deputy assessment:** `docs/architecture/DEPUTY-CONFIRM-UX.md`.
+- **Rule (unchanged):** anything arriving over the network can only *ask* to re-enable tracking; only an in-car control (uid 205, the QNX console in the demo) can grant it. Only the two loosenings are held (back towards Sharing, and `obd_unblock`). Tightening and blocking are instant; navigation is never gated.
+- **Web changes (about 1 h):**
+  - toggle "Driver | QNX X-ray" → "Screen | QNX X-ray", with the footer note "the driver's display or phone (simulated in a browser)";
+  - pending sub-line: "Turning tracking back on needs the in-car button, so it can't be done through the car's app or web service.";
+  - pending body: "Press the in-car confirm button…", with the small line "Demo: the QNX console stands in for the in-car button."
+- **Video:** a 6–8 s split screen: tap → requested → `ttctl confirm` → flips.
+- **Never claim:**
+  - a trusted path through `tt_httpd`;
+  - "physical button", "only the driver" or "protects against coercion";
+  - different treatment for `obd_unblock`;
+  - a countdown or nag on the pending UI.
+- **B-lite (native `tt_hmi`):** not scheduled.
+
+## D9 (Dec 6, ~02:00): native in-car button `tt_button` (Operator APPROVED)
+- Approved the Deputy's B-lite: a native QNX program (uid 205) on the console that asks "Turn tracking back on? [y/N]" and confirms through the same `/dev/location-confirm` path as `ttctl confirm`.
+- It changes nothing about the trust model: the Screen still only requests. Its purpose is to make the demo's in-car step clear and honest.
+- Task card `telltale/tasks/T-CORE-5.md`. Owner: Principal QNX Specialist, after G2. Must land before the feature freeze (Dec 11).
+
+## D10 (Dec 6, ~02:15): Gemini as the explainer's LLM provider (Operator APPROVED)
+- **Inputs:** Deputy (architecture: claim unchanged) and Principal Auditor (compliance: OK WITH CONDITIONS).
+- **Build:** a provider switch `EXPLAINER_PROVIDER=gemini|claude`, with Gemini as the default. Gemini REST via Node's built-in `fetch`, no new dependencies. The Claude path is kept.
+- **Conditions (binding):**
+  - the key goes only in a request header, never in the URL, never logged, never committed (grep proof as I2, for `GEMINI_API_KEY` too);
+  - the explainer may fetch only `/api/facts` (an allowlist in code; never `/api/history` or `/api/state`);
+  - ASCII-normalise output before posting; low temperature; grammar plus one accepted example in the prompt; JSON output;
+  - 429 or a network error → idle (the rules fallback covers it); call only when facts change; cache per snapshot;
+  - never retry by forcing a label; at most one retry with the referee's reasons fed back.
+- **Disclosure:** README + Devpost name "Google Gemini API" in plain text only, plus the note "only counts are sent; free-tier prompts may be used by the provider". No logos or AI Studio page in the UI or video; the UI keeps "Explained by AI". Update COMPLIANCE.md B5 + the scorecard, and every "Claude" mention in T-AI-2 docs, to the provider actually used.
+- **Operator:** creates the AI Studio key on a project **without billing**, reads Google's Gemini API terms once, and loads the key via the clipboard command (never in chat).
+- **Unchanged:** the claim "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown."

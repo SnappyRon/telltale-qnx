@@ -2594,7 +2594,7 @@ body {
    X-RAY LAPTOP RESPONSIVE LAYOUTS (1440x900 & 1280x800, F-03/U4)
    ============================================================ */
 
-@media (max-width: 1520px) {
+@media (max-width: 1799px) {
   .ll-xray-strip {
     display: flex;
   }
@@ -3102,7 +3102,7 @@ html, body {
   }
 }
 
-@media (max-width: 1520px) {
+@media (max-width: 1799px) {
   .ll-ai-flow {
     display: none;
   }
@@ -3160,7 +3160,7 @@ html, body {
   padding: 5px 10px;
 }
 
-@media (max-width: 1520px) {
+@media (max-width: 1799px) {
   .ll-ai-accepted {
     display: none;
   }
@@ -3173,6 +3173,9 @@ html, body {
     display: none;
   }
 
+}
+
+@media (max-width: 1520px) {
   .ll-insight-card {
     padding: 12px 16px;
     gap: 6px;
@@ -3326,4 +3329,166 @@ button.ll-ai-text:focus-visible {
 
 .ll-ai-row.is-open {
   gap: 2px 10px;
+}
+
+/* D8: in-car confirm framing */
+.ll-pending-demo {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--ll-text-3);
+}
+
+.ll-mode-lock {
+  display: inline-flex;
+  margin-left: 6px;
+  vertical-align: middle;
+  color: var(--ll-text-3);
+}
+
+/* CONFIRM-WORKFLOW: notice, mock car console (MOCK ONLY), refused confirm in the X-ray */
+.ll-notice {
+  position: fixed;
+  top: 100px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 10px 18px;
+  border-radius: 10px;
+  border: 1px solid var(--ll-line-3);
+  background: var(--ll-surface-3);
+  color: var(--ll-text-1);
+  font-size: 16px;
+  animation: ll-notice-in 220ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@keyframes ll-notice-in {
+  from { opacity: 0; transform: translate(-50%, -6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+.ll-mock-console {
+  position: fixed;
+  right: 36px;
+  bottom: 62px;
+  z-index: 30;
+  width: 520px;
+  max-width: calc(100vw - 48px);
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1.5px dashed var(--ll-amber);
+  background: #090B0D;
+  font-family: var(--ll-font-mono);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ll-mock-console-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ll-mock-badge {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--ll-amber);
+  color: #0B0E11;
+  font-family: var(--ll-font-cond);
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+.ll-mock-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--ll-text-1);
+}
+
+.ll-mock-note {
+  margin: 0;
+  font-family: var(--ll-font-sans);
+  font-size: 13px;
+  color: var(--ll-text-2);
+  line-height: 1.4;
+}
+
+.ll-mock-note code {
+  font-family: var(--ll-font-mono);
+  color: var(--ll-cyan);
+}
+
+.ll-mock-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ll-mock-btn {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1.5px solid var(--ll-control);
+  background: var(--ll-surface-2);
+  color: var(--ll-text-1);
+  font-family: var(--ll-font-mono);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.ll-mock-btn.is-muted {
+  color: var(--ll-text-2);
+}
+
+.ll-mock-btn:focus-visible {
+  outline: 2px solid var(--ll-cyan);
+  outline-offset: 2px;
+}
+
+.ll-mock-result {
+  margin: 0;
+  font-size: 13px;
+}
+
+.ll-mock-result.is-red { color: var(--ll-red); }
+.ll-mock-result.is-green { color: var(--ll-green); }
+
+.ll-hmi-refused {
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--ll-red);
+  background: rgba(255, 111, 97, 0.08);
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.ll-hmi-refused .is-red { color: var(--ll-red); }
+
+/* Mock car console sits in the free band under the mode control (never over SOS / proof). */
+.ll-mock-console {
+  left: 36px;
+  right: auto;
+  bottom: 60px;
+  width: 640px;
+}
+
+/* G2-D1: the three-column X-ray needs about 1780 px, so below 1800 px it uses the compact layout
+   (status strip + schematic + right rail); see the 1799px blocks above. */
+/* G2-D6: the four restart steps go 2x2 when the right rail is narrow. */
+@media (max-width: 1799px) {
+  .ll-restart-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 10px;
+  }
+}
+
+@media (max-width: 1320px) {
+  .ll-boundary-tag {
+    width: 136px;
+  }
 }

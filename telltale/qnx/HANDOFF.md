@@ -496,3 +496,10 @@ The referee now works on an **allow-list**, not a deny-list.
 **For T-AI-2:** give the model the vocabulary and the placeholder table, and expect 422s. A 422 lists every rejected word.
 
 Results: `test/AI_R2_RESULTS.md`.
+
+## T-CORE-5: `tt_button`, the native in-car confirm program (Dec 6)
+- `/data/telltale/tt_button`, started **by a person on the QNX console** as root. It is never started by `deploy.sh` or `tt_super`.
+- It drops to uid 205 and confirms the exact request seq it printed through `/dev/location-confirm`: the same path and checks as `/data/telltale/ttctl confirm`. Always use full paths (`/data/telltale/ttctl as 200 /data/telltale/tt_button`; `ttctl as` uses `execvp`).
+- TB-02: in raw mode Ctrl-\\ and Ctrl-Z are disabled; SIGQUIT/SIGTSTP/SIGTERM take the clean exit, which restores the terminal and confirms nothing.
+- Discovery: a 2 Hz poll while idle. Console input is raw mode with `readcond()`, and typed-ahead keys are discarded.
+- No locd change. Details, the console defect found and fixed, and the doc citations: `test/BUTTON_RESULTS.md` ("HANDOFF" section).

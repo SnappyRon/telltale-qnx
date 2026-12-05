@@ -242,3 +242,7 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - Compliance and the visual reviewer restarted fresh on Nemotron, with their briefs re-sent.
   - Lost work: none committed was lost. The explainer's uncommitted R3 edits were still in its worktree.
   - **Prevention:** the Watchdog now flags dead agent panes, down targets and stale locks. A Captain background check alerts on any down target or dead active agent.
+- **Dec 6, ~01:25:** the Principal QNX Specialist (w9:p8) is re-logged by the Operator on a **separate** Claude account; the Captain verified it differs from the Captain's session account (email not displayed).
+  - **Note:** the shared macOS keychain login now holds the specialist's account. If the Captain session restarts, the Operator re-runs `/login` with the main account in the Captain's pane.
+  - **Assigned:** Gate G2 evidence, a live end-to-end run of every demo scene on main `765d2a4`, target A (lock + guard), branch `tt/g2`, `G2_RESULTS.md` + screenshots. Report only; no product fixes in this task.
+- **Dec 6, ~01:15:** T-WEB-5 merged to main (`765d2a4`): code r1 APPROVE, visual r2 APPROVE. README QNX API table drafted (`docs/drafts/README-qnx-api-table.md`, untracked; Captain to verify); both prior-art patents verified real.

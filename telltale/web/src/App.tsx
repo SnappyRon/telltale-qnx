@@ -10,6 +10,7 @@ import {
   verifyLedger,
 } from './api';
 import { DriverView } from './components/DriverView';
+import { type MockConsoleResult, MockConsoleStrip } from './components/MockConsole';
 import { type DashboardView, TopBar } from './components/TopBar';
 import {
   type XrayCrashInfo,
@@ -42,6 +43,8 @@ export interface RefereeRejection {
   tsMs: number;
   /** Rejections coalesced into this refusal event (other writers, e.g. the explainer) */
   count: number;
+  /** Browser time it arrived (orders the X-ray's headline moments; ts from QNX may differ) */
+  localMs: number;
 }
 
 /** G1-C6: an OBD unblock held in locd until the in-car (uid 205) confirm. */
@@ -78,11 +81,18 @@ export function App() {
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [liveVerify, setLiveVerify] = useState<LedgerVerifyResult | null>(null);
   const [tamperVerify, setTamperVerify] = useState<LedgerVerifyResult | null>(null);
+  // G2-D2: local times of the X-ray's "moments" (tamper test, crash) so the newest one wins the headline.
+  const [tamperAtMs, setTamperAtMs] = useState<number | null>(null);
+  const [crashAtMs, setCrashAtMs] = useState<number | null>(null);
   const [facts, setFacts] = useState<Fact[]>([]);
   const [insights, setInsights] = useState<Insight[]>([]);
   const [lastRejection, setLastRejection] = useState<RefereeRejection | null>(null);
   const [rejectedTotal, setRejectedTotal] = useState(0);
   const [obdUnblockPending, setObdUnblockPending] = useState<ObdUnblockPending | null>(null);
+  // CONFIRM-WORKFLOW W-3/W-4: a short, calm notice (no countdown, no nag); clears itself.
+  const [notice, setNotice] = useState<{ text: string; tsMs: number } | null>(null);
+  const [mockConsoleResult, setMockConsoleResult] = useState<MockConsoleResult | null>(null);
+  const [confirmRefusal, setConfirmRefusal] = useState<{ client: string; tsMs: number } | null>(null);
   const [historySynthetic, setHistorySynthetic] = useState<boolean>(false);
   const [_sseStatus, setSseStatus] = useState<ConnectionStatus>('connecting');
   const [apiError, setApiError] = useState<string | null>(null);
@@ -111,6 +121,8 @@ export function App() {
 
   const stateRef = useRef<TelltaleState | null>(null);
   stateRef.current = state;
+  const obdUnblockPendingRef = useRef<ObdUnblockPending | null>(null);
+  obdUnblockPendingRef.current = obdUnblockPending;
   const ledgerFetchTimerRef = useRef<number | null>(null);
   const d7FetchTimerRef = useRef<number | null>(null);
   const lastLocalRejectionMsRef = useRef(0);
@@ -135,14 +147,42 @@ export function App() {
     }, 300);
   }, [syncD7]);
 
+  // G2-D3: a reset can come from anywhere (another browser, `ttctl … reset` on the console). Clear the
+  // X-ray's transient moments from what the shared state shows, not only after a local click.
+  const clearTransientMoments = useCallback(() => {
+    setCrashInfo({ latencyUs: null, e2eLatencyUs: null, tsMs: null });
+    setRestartInfo({ modeRestored: null, prevPid: null, downtimeMs: null, atMs: null });
+    setTamperVerify(null);
+    setTamperAtMs(null);
+    setCrashAtMs(null);
+    setRecentCloudRefusals([]);
+    setLastRejection(null);
+    setRejectedTotal(0);
+    setObdUnblockPending(null);
+    setMockConsoleResult(null);
+    setConfirmRefusal(null);
+  }, []);
+  const lastResetSeqRef = useRef<number | null>(null);
+  const lastHeadSeqRef = useRef<number | null>(null);
+
   const syncLedger = useCallback(async () => {
     try {
       const res = await fetchLedger();
       setLedger(res.entries);
+      // A new signed driver|demo-reset receipt, or a ledger that went back (the mock re-seeds), is a reset.
+      const resets = res.entries.filter((e) => e.client === 'driver' && e.precision === 'demo-reset');
+      const resetSeq = resets.length > 0 ? resets[resets.length - 1].seq : -1;
+      const headSeq = res.entries.length > 0 ? res.entries[res.entries.length - 1].seq : -1;
+      const seen = lastResetSeqRef.current !== null && lastHeadSeqRef.current !== null;
+      if (seen && (resetSeq > (lastResetSeqRef.current as number) || headSeq < (lastHeadSeqRef.current as number))) {
+        clearTransientMoments();
+      }
+      lastResetSeqRef.current = resetSeq;
+      lastHeadSeqRef.current = headSeq;
     } catch {
       // Keep last known entries on transient poll hiccup.
     }
-  }, []);
+  }, [clearTransientMoments]);
 
   const scheduleLedgerSync = useCallback(() => {
     if (ledgerFetchTimerRef.current !== null) return;
@@ -155,6 +195,15 @@ export function App() {
   const syncStateAndHistory = useCallback(async (includeHistory: boolean) => {
     try {
       const nextState = await fetchState();
+      const prev = stateRef.current;
+      if (
+        prev &&
+        ((prev.sos_released && !nextState.sos_released) || nextState.guardian.restarts < prev.guardian.restarts)
+      ) {
+        // Only a reset releases SOS back to armed or lowers the restart count.
+        clearTransientMoments();
+        void syncLedger();
+      }
       setState(nextState);
       setApiError(null);
       if (includeHistory) {
@@ -164,7 +213,7 @@ export function App() {
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Unable to reach Telltale API');
     }
-  }, []);
+  }, [clearTransientMoments, syncLedger]);
 
   useEffect(() => {
     let active = true;
@@ -234,13 +283,18 @@ export function App() {
         case 'refusal': {
           const ev = payload as SSEEventMap['refusal'];
           const ts = typeof ev.ts_ms === 'number' ? ev.ts_ms : eventLocalNow;
+          if (ev.reason === 'not-in-car') {
+            // A confirm from a uid other than the in-car control (205) was refused by locd.
+            setConfirmRefusal({ client: ev.client, tsMs: ts });
+            break;
+          }
           if (ev.client === 'ai' && ev.reason === 'insight-rejected') {
             const n = typeof ev.count === 'number' && ev.count > 0 ? ev.count : 1;
             setRejectedTotal((prev) => prev + n);
             // A rejection this dashboard did not post (e.g. the Mac explainer): the event carries no
             // text or reasons (those stay in detect.log), so show the count only.
             if (eventLocalNow - lastLocalRejectionMsRef.current > 2_000) {
-              setLastRejection({ text: null, reasons: [], tsMs: ts, count: n });
+              setLastRejection({ text: null, reasons: [], tsMs: ts, count: n, localMs: eventLocalNow });
             }
             break;
           }
@@ -306,6 +360,10 @@ export function App() {
             }
             return { ...prev, pending: undefined };
           });
+          if (ev.status === 'expired') {
+            setNotice({ text: 'Request expired. Nothing changed.', tsMs: Date.now() });
+          }
+          if (ev.status === 'held') setMockConsoleResult(null);
           void syncStateAndHistory(false);
           scheduleLedgerSync();
           break;
@@ -313,6 +371,7 @@ export function App() {
 
         case 'crash': {
           const ev = payload as SSEEventMap['crash'];
+          setCrashAtMs(eventLocalNow);
           setCrashInfo((prev) => ({
             latencyUs:
               typeof ev.latency_us === 'number' && Number.isFinite(ev.latency_us)
@@ -351,11 +410,15 @@ export function App() {
             downtimeMs: ev.downtime_ms,
             atMs: eventLocalNow,
           });
+          // W-5: a held request lives only in locd's memory, so the restart dropped it (fail-closed).
+          setObdUnblockPending(null);
+          void syncStateAndHistory(false);
           setState((prev) => {
             if (!prev) return prev;
             return {
               ...prev,
               mode: nextMode,
+              pending: undefined,
               guardian: {
                 pid: ev.pid,
                 restarts: prev.guardian.restarts + 1,
@@ -366,56 +429,25 @@ export function App() {
           break;
         }
 
-        case 'obd': {
-          const ev = payload as SSEEventMap['obd'];
-          setState((prev) => {
-            if (!prev) return prev;
-            const exists = prev.obd.some((d) => d.device === ev.device);
-            const nextObd = exists
-              ? prev.obd.map((d) =>
-                  d.device === ev.device
-                    ? { ...d, last_pid: ev.pid, status: ev.status, requests: d.requests + 1 }
-                    : d,
-                )
-              : [
-                  ...prev.obd,
-                  {
-                    device: ev.device,
-                    uid: 271,
-                    requests: 1,
-                    last_pid: ev.pid,
-                    status: ev.status,
-                  },
-                ];
-            return { ...prev, obd: nextObd };
-          });
-          void syncStateAndHistory(true);
-          break;
-        }
-
+        case 'obd':
         case 'ble': {
-          const ev = payload as SSEEventMap['ble'];
-          setState((prev) => {
-            if (!prev) return prev;
-            const exists = prev.ble.some((b) => b.tag === ev.tag);
-            const nextBle = exists
-              ? prev.ble.map((b) =>
-                  b.tag === ev.tag
-                    ? { ...b, trips_seen: ev.trips_seen, status: ev.status }
-                    : b,
-                )
-              : [
-                  ...prev.ble,
-                  {
-                    tag: ev.tag,
-                    trips_seen: ev.trips_seen,
-                    days: 1,
-                    known: false,
-                    status: ev.status,
-                  },
-                ];
-            return { ...prev, ble: nextBle };
-          });
+          // G2-D4: device events only update entries /api/state already lists, then refetch it.
+          // ble_sim rotates tag addresses, so appending unknown keys inflated the Trackers lamp.
+          if (type === 'obd') {
+            const ev = payload as SSEEventMap['obd'];
+            setState((prev) =>
+              prev
+                ? { ...prev, obd: prev.obd.map((d) => (d.device === ev.device ? { ...d, last_pid: ev.pid, status: ev.status } : d)) }
+                : prev,
+            );
+          } else {
+            const ev = payload as SSEEventMap['ble'];
+            setState((prev) =>
+              prev
+                ? { ...prev, ble: prev.ble.map((b) => (b.tag === ev.tag ? { ...b, trips_seen: ev.trips_seen, status: ev.status } : b)) }
+                : prev,
+            );
+          }
           void syncStateAndHistory(true);
           break;
         }
@@ -440,6 +472,9 @@ export function App() {
           } else {
             setObdUnblockPending(null);
           }
+          if (ev.status === 'expired') {
+            setNotice({ text: 'Request expired. Nothing changed.', tsMs: Date.now() });
+          }
           void syncStateAndHistory(false);
           scheduleLedgerSync();
           scheduleD7Sync();
@@ -452,6 +487,7 @@ export function App() {
           // unless GET /api/ledger/verify itself fails.
           if (!ev.ok) {
             setTamperVerify(ev);
+            setTamperAtMs(Date.now());
           } else {
             setLiveVerify(ev);
           }
@@ -518,6 +554,7 @@ export function App() {
         const res = await sendControl(action);
         if (action === 'tamper_demo' && res.verifyResult) {
           setTamperVerify(res.verifyResult);
+          setTamperAtMs(Date.now());
         }
         if (action === 'obd_unblock' && res.pending) {
           // G1-C6: held in locd until the in-car confirm (the obd_request event carries the seq).
@@ -535,6 +572,9 @@ export function App() {
           setLastRejection(null);
           setRejectedTotal(0);
           setObdUnblockPending(null);
+          setNotice(null);
+          setMockConsoleResult(null);
+          setConfirmRefusal(null);
           const st = await fetchState();
           const led = await fetchLedger();
           const ver = await verifyLedger();
@@ -550,7 +590,16 @@ export function App() {
         await syncLedger();
         await syncD7();
       } catch (err) {
-        setApiError(err instanceof Error ? err.message : `Control failed: ${action}`);
+        // W-4: locd allows one held request at a time (EBUSY). On QNX tt_httpd reports it as a
+        // generic failure, so name the likely cause when this screen knows another request is held.
+        const isLoosening = action === 'unfollow_off' || action === 'unfollow_discreet' || action === 'obd_unblock';
+        const otherHeld =
+          action === 'obd_unblock' ? Boolean(stateRef.current?.pending) : obdUnblockPendingRef.current !== null;
+        if (isLoosening && otherHeld) {
+          setNotice({ text: 'Another request is waiting for the in-car button.', tsMs: Date.now() });
+        } else {
+          setApiError(err instanceof Error ? err.message : `Control failed: ${action}`);
+        }
       } finally {
         setBusyAction(null);
       }
@@ -566,7 +615,7 @@ export function App() {
       const res = await postInsight(BAD_AI_ANSWER_TEMPLATE);
       if (!res.accepted) {
         lastLocalRejectionMsRef.current = Date.now();
-        setLastRejection({ text: BAD_AI_ANSWER_TEMPLATE, reasons: res.reasons, tsMs: Date.now(), count: 1 });
+        setLastRejection({ text: BAD_AI_ANSWER_TEMPLATE, reasons: res.reasons, tsMs: Date.now(), count: 1, localMs: Date.now() });
       }
       await syncD7();
     } catch (err) {
@@ -575,6 +624,41 @@ export function App() {
       setBusyAction(null);
     }
   }, [syncD7]);
+
+  // MOCK ONLY: the console-styled in-car button posts to /mock/in-car-confirm (never /api/*).
+  const handleMockConfirm = useCallback(
+    async (uid: 205 | 200) => {
+      setBusyAction('bad_ai_answer');
+      try {
+        const res = await fetch('./mock/in-car-confirm', {
+          method: 'POST',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Telltale-Driver': '1' },
+          body: JSON.stringify({ uid }),
+        });
+        const body = (await res.json()) as { ok: boolean; refused?: boolean; error?: string; committed?: string };
+        setMockConsoleResult(
+          body.ok
+            ? { text: `Confirmed by the in-car control (uid 205): ${body.committed === 'mode' ? 'mode switched' : 'port device unblocked'}.`, refused: false }
+            : { text: body.refused ? `Refused: ${body.error ?? 'not the in-car control'}. Nothing changed.` : body.error ?? 'Nothing to confirm.', refused: Boolean(body.refused) },
+        );
+        await syncStateAndHistory(true);
+        await syncLedger();
+        await syncD7();
+      } catch (err) {
+        setApiError(err instanceof Error ? err.message : 'Mock console request failed');
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [syncD7, syncLedger, syncStateAndHistory],
+  );
+
+  // Notices clear themselves after 4 s (CONFIRM-WORKFLOW W-3: no nag, no countdown).
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(null), 4_000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
 
   const handleManualVerify = useCallback(async () => {
     try {
@@ -613,6 +697,12 @@ export function App() {
         guardianRestartRecent={guardianRestartRecent}
       />
 
+      {notice && (
+        <div key={notice.tsMs} class="ll-notice" role="status" data-testid="app-notice">
+          {notice.text}
+        </div>
+      )}
+
       <div key={view} class="ll-view-stage">
         {view === 'driver' ? (
           <>
@@ -628,13 +718,28 @@ export function App() {
               busyAction={busyAction as ControlAction | null}
               onControl={handleControl}
             />
+            {state.source === 'mock' && (state.pending || obdUnblockPending) && (
+              <MockConsoleStrip
+                heldLabel={
+                  state.pending
+                    ? `turn ${state.pending.mode === 'sharing' ? 'sharing' : 'Discreet'} back on (request #${state.pending.seq})`
+                    : `unblock the port device${obdUnblockPending?.seq != null ? ` (request #${obdUnblockPending.seq})` : ''}`
+                }
+                result={mockConsoleResult}
+                busy={busyAction !== null}
+                onConfirm={(uid) => void handleMockConfirm(uid)}
+              />
+            )}
             <footer class="ll-footer">
               <span class="ll-footer-primary">
                 BLE, OBD and GNSS are simulated · QEMU timings are emulated · Values are
                 illustrative · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF
                 DULT
               </span>
-              <span class="ll-footer-hint">Press X for the QNX X-ray of this moment</span>
+              <span class="ll-footer-hint" data-testid="screen-footer-note">
+                Screen: the driver's display or phone (simulated in a browser) · Press X for the QNX
+                X-ray
+              </span>
             </footer>
           </>
         ) : (
@@ -648,6 +753,9 @@ export function App() {
             lastRejection={lastRejection}
             rejectedTotal={rejectedTotal}
             obdUnblockPending={obdUnblockPending}
+            confirmRefusal={confirmRefusal}
+            tamperAtMs={tamperAtMs}
+            crashAtMs={crashAtMs}
             onBadAiAnswer={handleBadAiAnswer}
             historySynthetic={historySynthetic}
             crashInfo={crashInfo}

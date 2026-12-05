@@ -268,3 +268,90 @@ Trimmed to the T-WEB-5 lines; every other line is unchanged from the run above.
 === ALL ACCEPTANCE CRITERIA (W1–W27) PASSED ===
 ```
 The bundle is now 34.27 KB gzipped (single file). The screenshots were regenerated with 0 console errors and copied to `telltale/design/screens/build/` in this worktree and in the main repo. This was a layout-only change, so there was no live QNX re-run.
+
+## D8: in-car confirm framing (wording and labels only; no behaviour change)
+- **Toggle:** "Screen | QNX X-ray" (with an aria label). The footer note reads "Screen: the driver's display or phone (simulated in a browser)".
+- **Pending sub-line** (shown whenever a loosening is held, including while SOS is active): "Turning tracking back on needs the in-car button, so it can't be done through the car's app or web service."
+- **Pending body:** "Press the in-car confirm button to resume. Until then Unfollow stays on." Plus "Demo: the QNX console stands in for the in-car button."
+- **OBD unblock:** the same rule and words, adapted.
+- **Loosening mode buttons:** a lock glyph and the tooltip "Needs the in-car button".
+- **Signed records:** "(awaiting the in-car button)".
+- **Verify extended:**
+  - a new [D8] check (toggle label, footer note, sub-line, body, demo line, tooltip);
+  - W26 asserts the new OBD wording;
+  - FORBIDDEN_PATTERNS now includes "physical button", "only the driver" and "coercion".
+
+`npm run verify` (mock) → exit 0:
+```text
+[W4/W10/W18] dist/ total raw: 232.97 KB, total gzipped: 125.89 KB (limit 500 KB), JS+CSS+HTML gzipped: 34.54 KB (W18 limit: 150 KB)
+[D8] Screen toggle + footer note; pending sub-line, body and demo note; in-car tooltip verified.
+[W4/W18] Runtime requests strictly same-origin /api/* + self-hosted fonts (67 requests, 0 external)
+[W3/W10] 0 console errors and 0 page errors across full scenario + controls.
+=== ALL ACCEPTANCE CRITERIA (W1–W27) PASSED ===
+```
+The screenshots were regenerated (0 console errors) and copied to `telltale/design/screens/build/` here and in the main repo.
+
+## CONFIRM-WORKFLOW Web gaps (Deputy §3–§6) + the Auditor's errata
+
+| Gap | Done |
+|---|---|
+| **M-1 mock car console** | Rendered only when `source === "mock"` and a request is held, labelled **MOCK** · "In-car button (mock car console)" · "Not QNX: on real QNX this is `ttctl confirm` on the QNX console". It posts to `POST /mock/in-car-confirm`, never `/api/*`. "Press in-car confirm (uid 205)" commits (`in-car\|mode-confirm` or `in-car\|obd-unblock-confirm`). "Confirm as uid 200 (screen service)" is refused as `locd` refuses it: EACCES, one signed `uid-200\|confirm-refused` per request, and `refusal{client:"uid-200", reason:"not-in-car"}` on every attempt, shown as a red chip in the X-ray. While a request is held on the mock, the pending panel adds "Mock data: no QNX console is connected." |
+| M-1 guard | The verify step and the contract (external targets) require `tt_httpd` to answer **404** for `/mock/in-car-confirm`. Verify also checks the strip never renders with `source="qnx"`. *The live 404 check was not run in this step* (layout and wording only, no target needed); it runs automatically with `VERIFY_URL` / `CONTRACT_URL` |
+| **W-3 expiry** | `mode_request` / `obd_request` `expired` → a 4 s notice, "Request expired. Nothing changed." (no countdown, no nag) |
+| **W-4 EBUSY** | One held request at a time. `tt_httpd` reports `locd`'s EBUSY as HTTP 500 "Control action failed" (the mock does the same). When this screen knows another request is held, it says "Another request is waiting for the in-car button." *Suggestion for Core: a 409 with `"error":"busy"` would let the UI say it from the answer itself* |
+| **W-5 restart** | `guardian_restart` clears the pending panel and the held OBD unblock, then resyncs `/api/state`. Mock (per the errata): a held **mode** request is expired (`guardian\|mode-expired` + `mode_request expired`); a held **OBD unblock** is dropped with no outcome (fail-closed) |
+| Contract | `refusal.schema.json` now allows `not-in-car` (emitted by `locd` `log_confirm_refusal`), an additive change |
+| **Errata wording** | "…so it can't be done through the car's app or web service" replaces "from a phone or the internet" everywhere: Screen sub-line, OBD variant, verify, DESIGN-SPEC §5a. Root (e.g. SSH as root) is trusted and can confirm |
+| Never-claim sweep | Verify now also fails on "no one can", "impossible to", "root access" and "phone or the internet", on top of "physical button", "only the driver" and "coercion" |
+
+### Exemptions (narrow and asserted, like the 422)
+- **W-4:** the EBUSY step expects one HTTP 500 from `/api/control`. Only during that step is that network log counted instead of failing W3, and the step asserts it happened.
+- **W4:** the mock-only route `/mock/in-car-confirm` is an allowed runtime request on the mock only. It is never requested against QNX, because the strip needs `source="mock"`.
+
+### Results (mock)
+- `npm run contract` (in-process mock on 9195) → exit 0, **21 passed, 0 failed**.
+- `npm run verify` → exit 0:
+```text
+[W4/W10/W18] dist/ total raw: 238.13 KB, total gzipped: 127.21 KB (limit 500 KB), JS+CSS+HTML gzipped: 35.86 KB (W18 limit: 150 KB)
+[D8] Screen toggle + footer note; pending sub-line, body and demo note; in-car tooltip verified.
+[M-1] Mock car console (MOCK, not QNX): uid 200 refused + signed + X-ray EACCES chip; uid 205 confirm -> Sharing + in-car|mode-confirm.
+[W-5] Guardian restart: the held mode request ended (expired, as locd signs it); the pending panel cleared; mode restored (unfollow).
+[W-4] EBUSY (one held request at a time): "Another request is waiting for the in-car button." Nothing changed.
+[W-3] Expiry: "Request expired. Nothing changed." (4 s, no countdown); the pending panel cleared; still Unfollow.
+[M-1] source="qnx": the mock car console is never rendered. Live 404 for /mock/* runs with VERIFY_URL.
+[W4/W18] Runtime requests strictly same-origin /api/* + self-hosted fonts (153 requests, 0 external)
+[W3/W10] 0 console errors and 0 page errors across full scenario + controls.
+=== ALL ACCEPTANCE CRITERIA (W1–W27) PASSED ===
+```
+- **Screenshots:** regenerated (0 console errors). Driver-Pending shows the mock car console in the free band under the mode control. Copied to `telltale/design/screens/build/` here and in the main repo.
+
+### Process note
+An earlier cleanup of mine (`pkill -f mock/server.ts`) also stopped the Operator's mock on 8080. From now on I stop only my own servers, by port (9198/9195), and never 8080.
+
+## G2 dashboard defects (live G2 run, `telltale/qnx/test/G2_RESULTS.md`)
+
+| # | Fix | Check |
+|---|---|---|
+| **G2-D1** (MAJOR) | The three-column X-ray needs about 1,780 px, so the compact X-ray layout (status strip + schematic + right rail) now applies below **1800 px** instead of 1520 px. The X-ray-only rules (referee band, 4-ticket cap) moved with it. The Screen rules stay at 1520. At 1280 the boundary tag is narrower (it crossed the rail by 18 px) | **[G2-D1]**: no center text under the right rail and no horizontal scroll at 1280, 1366, 1440, 1521, 1536, 1600, 1680, 1728, 1800, 1880 and 1920 px |
+| **G2-D2** (MAJOR) | The X-ray headline picks the **newest moment**: tamper test (60 s), AI rejection (20 s), guardian restart (60 s) or crash (while SOS is released), each by browser arrival time. The tamper headline no longer outranks the others | **[G2-D2]**: tamper → bad AI → crash → kill guardian; each headline appears in turn |
+| **G2-D3** (MINOR) | Moments are cleared from shared state, not only by a local Reset click: SOS released → armed, a lower restart count, a new signed `driver\|demo-reset` receipt, or a ledger that went back (the mock re-seeds) | **[G2-D3]**: a reset sent outside the browser clears the tamper, crash, restart and rejection moments |
+| **G2-D4** (MINOR) | SSE `obd`/`ble` events no longer **append** entries for unknown keys (`ble_sim` rotates tag addresses, which inflated the lamp until the next poll). They update only entries `/api/state` already lists, then refetch `/api/state` | **[G2-D4]**: the Trackers lamp equals the `/api/state` flagged count (8 samples, both views) |
+| **G2-D6** (NIT) | The restart steps form a 2×2 grid when the right rail is narrow (≤1799 px) | screenshots `Xray-GuardianRestart-1600/-1440.png` |
+
+**Harness fix:** Playwright's `waitForFunction(fn, arg, options)` takes the options third. Ten of my calls passed `{timeout}` as `arg`, so they used the 30 s default. They now pass `undefined` first, so the stated timeouts apply.
+
+### Results (mock)
+- `npm run contract` (in-process mock, 9195) → exit 0, **21 passed, 0 failed**.
+- `npm run verify` → exit 0. All W1–W27, D8, R3-05 and CONFIRM-WORKFLOW checks pass, plus:
+```text
+[G2-D4] Trackers lamp equals the /api/state flagged count (8 samples, both views).
+[G2-D1] X-ray clean at 1280, 1366, 1440, 1521, 1536, 1600, 1680, 1728, 1800, 1880 and 1920 px.
+[G2-D2] Newest moment wins the headline: tamper -> AI rejected -> crash -> restart ("The guardian was killed and came back wi…").
+[G2-D3] Reset sent outside this browser cleared the tamper/crash/restart/rejection moments ("Location flows through /dev/location wit…").
+[W3/W10] 0 console errors and 0 page errors across full scenario + controls.
+=== ALL ACCEPTANCE CRITERIA (W1–W27) PASSED ===
+```
+- **Screenshots:** regenerated (0 console errors). Copied to `telltale/design/screens/build/` here and in the main repo, with `Xray-GuardianRestart-1600.png` and `-1440.png` added.
+
+### Live check (target A): not run
+On Dec 6, 2026, target A's lock (`~/qnx-targets/qemu-aarch64le/LOCK`) was held by `tt-qnx-principal-claude`, and QEMU (PID 28242) was serving 2222/9090. A was not free, so G2-D1/D2 have **not** been checked live. To run it once A is free: take the lock, check `QNX_SSH_PORT=2222`, deploy, then `VERIFY_URL=http://localhost:9090 node scripts/verify-criteria.ts`. That verify includes [G2-D1]/[G2-D2] and the `/mock/*` 404 check.

@@ -53,7 +53,7 @@
 1. **Shared Lampline Shell & Top Bar (`src/components/TopBar.tsx`, `src/lampline.css`):**
    - Pixel-identical header geometry across Driver and QNX X-ray views (88 px height, 36 px padding at 1920; 76 px at 1440; 70 px at 1280; Δx = 0, Δh = 0 verified on toggle).
    - 6 telltale lamps bound strictly to live state: Location Out, Unfollow, Trackers (M1), SOS, Guardian (60 s cyan window after `guardian_restart`), Receipts (live `GET /api/ledger/verify` only — copy-test never turns it red).
-   - **Driver | QNX X-ray** segmented toggle (`aria-pressed`, keyboard shortcut `X`), preserving the exact same moment across the switch.
+   - **Screen | QNX X-ray** segmented toggle (renamed from "Driver" in D8; the screen is the driver's display or phone, simulated in a browser) (`aria-pressed`, keyboard shortcut `X`), preserving the exact same moment across the switch.
    - `MOCK DATA` badge shown **only** when `state.source === "mock"` (D4).
 2. **Driver View — All States (`src/components/DriverView.tsx`):**
    - States: Sharing (calm), Discovery (3 findings + safety note + confirm dialog → `obd_block` + `Rule-based wording` chip + Proof teaser), Discreet, Unfollow + Proof card, Pending (D6: `state.pending`, `mode_request` SSE events, static expiry note with **no countdown**, `Cancel request` → `cancel_request`, dashed cyan requested segment with `aria-describedby="pend-h"`), Crash/SOS (red SOS released card with 4 dp `GPS FIX SENT` pill + `CARMAKER APP STILL CUT OFF` pill, compact Proof card, quiet active mode segment per F-14), and Live Verify Failure card (F-12).
