@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/procmgr.h>
+#include <pthread.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -47,6 +48,12 @@ static struct child children[] = {
 #define CHILD_COUNT (sizeof children / sizeof children[0])
 
 static volatile sig_atomic_t stop_requested;
+/* G1-02 / C5-lite: web actions run on their own thread at the SENDER's
+ * priority; the FIFO-30 main thread only supervises. sup_lock (priority
+ * inheritance) guards children[] and the restart counters; it is held only for
+ * short state updates, never across a blocking web operation. */
+static pthread_mutex_t sup_lock;
+enum { TT_PULSE_DEATH = _PULSE_CODE_MINAVAIL + 1 };
 static bool cloud_noncompliant;
 static bool planned_guardian_reset;
 static uint32_t guardian_restarts;
@@ -529,6 +536,7 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
         return;
     }
 
+    (void)pthread_mutex_lock(&sup_lock);
     struct tt_sup_rep rep = {
         .status = EOK,
         .guardian_pid = (int32_t)children[0].pid,
@@ -537,6 +545,7 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
         .uptime_s = (now - boot_ms) / 1000 < 1 ? 1 : (now - boot_ms) / 1000,
         .bad_entry = -1
     };
+    (void)pthread_mutex_unlock(&sup_lock);
 
     switch (op) {
     case TT_SUP_STATUS:
@@ -553,16 +562,20 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
         break;
     }
     case TT_SUP_KILL_GUARDIAN:
+        (void)pthread_mutex_lock(&sup_lock);
         planned_guardian_reset = false;
         children[0].failures = 0;
         if (children[0].pid > 0 && kill(children[0].pid, SIGKILL) == -1 && errno != ESRCH)
             status = errno;
-        break;
+        (void)pthread_mutex_unlock(&sup_lock);
+        break; /* the supervisor sees the death (pulse) and restarts locd */
     case TT_SUP_CLOUD_NONCOMPLIANT:
+        (void)pthread_mutex_lock(&sup_lock);
         if (!cloud_noncompliant) {
             cloud_noncompliant = true;
             restart_cloud_child(now);
         }
+        (void)pthread_mutex_unlock(&sup_lock);
         break;
     case TT_SUP_HTTP_REFUSAL: {
         const char *why = safe_detail(req->detail, sizeof req->detail) ? req->detail : "g0-04";
@@ -592,10 +605,12 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
         break;
     }
     case TT_SUP_RESET_DEMO:
+        (void)pthread_mutex_lock(&sup_lock);
         if (cloud_noncompliant) {
             cloud_noncompliant = false;
             restart_cloud_child(now);
         }
+        (void)pthread_mutex_unlock(&sup_lock);
         /* C2 (Captain, Dec 5): a reset must never loosen privacy, so it neither
          * unblocks a flagged OBD dongle (obd_gw keeps its block state) nor writes
          * the mode. locd is the single writer of the mode and its runtime files:
@@ -608,9 +623,11 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
                 break;
             }
         }
+        (void)pthread_mutex_lock(&sup_lock);
         guardian_restarts = 0;
         last_restart_ms = -1;
         publish_super_state();
+        (void)pthread_mutex_unlock(&sup_lock);
         status = run_ledger_verify(&rep);
         rep.guardian_restarts = 0;
         rep.last_restart_ms = -1;
@@ -627,6 +644,81 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
     rep.status = EOK;
     if (MsgReply(rcvid, EOK, &rep, sizeof rep) == -1 && errno != ESRCH)
         perror("reply supervisor control");
+}
+
+/* G1-02: the web channel. name_attach() creates an ordinary channel (no
+ * _NTO_CHF_FIXED_PRIORITY), so QNX message-driven priority inheritance runs
+ * this thread at the priority of the client it is serving - tt_httpd's 10 -
+ * below locd (25), instead of the supervisor's FIFO 30. */
+static void *web_loop(void *arg)
+{
+    name_attach_t *web = arg;
+    for (;;) {
+        union {
+            struct _pulse pulse;
+            struct tt_sup_req req;
+        } input;
+        struct _msg_info info;
+        rcvid_t rcvid = MsgReceive(web->chid, &input, sizeof input, &info);
+        if (rcvid == -1) {
+            if (errno == EINTR)
+                continue;
+            perror("MsgReceive on web channel");
+            continue;
+        }
+        if (rcvid == 0) {
+            tt_disconnect(&input.pulse);
+            continue;
+        }
+        int64_t now = tt_ms(CLOCK_MONOTONIC);
+        handle_super_msg(rcvid, &input.req, &info, now < 0 ? boot_ms : now);
+    }
+    return NULL;
+}
+
+static int start_web_thread(name_attach_t *web)
+{
+    pthread_attr_t attr;
+    int status = pthread_attr_init(&attr);
+    struct sched_param low = {.sched_priority = TT_OTHER_PRIO};
+    if (status == EOK)
+        status = pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+    if (status == EOK)
+        status = pthread_attr_setschedpolicy(&attr, SCHED_OTHER);
+    if (status == EOK)
+        status = pthread_attr_setschedparam(&attr, &low);
+    /* Signals (SIGCHLD, SIGTERM) belong to the supervisor thread. */
+    sigset_t block, old;
+    (void)sigemptyset(&block);
+    (void)sigaddset(&block, SIGCHLD);
+    (void)sigaddset(&block, SIGTERM);
+    (void)sigaddset(&block, SIGINT);
+    pthread_t tid;
+    if (status == EOK && (status = pthread_sigmask(SIG_BLOCK, &block, &old)) == EOK) {
+        status = pthread_create(&tid, &attr, web_loop, web);
+        (void)pthread_sigmask(SIG_SETMASK, &old, NULL);
+    }
+    (void)pthread_attr_destroy(&attr);
+    return status;
+}
+
+/* G1-02: process deaths arrive as pulses on the supervisor's PRIVATE channel
+ * (procmgr_event_notify(PROCMGR_EVENT_PROCESS_DEATH)), so it reacts at once
+ * instead of polling. SIGCHLD and the timed loop remain as a fallback. */
+static bool arm_death_pulses(int coid)
+{
+    struct sigevent ev;
+    SIGEV_PULSE_INIT(&ev, coid, TT_SUP_PRIO, TT_PULSE_DEATH, 0);
+    SIGEV_MAKE_UPDATEABLE(&ev);
+    if (MsgRegisterEvent(&ev, SYSMGR_COID) == -1) {
+        perror("register process-death event");
+        return false;
+    }
+    if (procmgr_event_notify(PROCMGR_EVENT_PROCESS_DEATH, &ev) == -1) {
+        perror("procmgr_event_notify(PROCESS_DEATH)");
+        return false;
+    }
+    return true;
 }
 
 int main(int argc, char **argv)
@@ -656,9 +748,27 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
-    name_attach_t *control = tt_fixed_channel(TT_SUPER_NAME);
-    if (control == NULL) {
-        perror("attach supervisor control channel");
+    pthread_mutexattr_t mattr;
+    if (pthread_mutexattr_init(&mattr) != EOK ||
+        pthread_mutexattr_setprotocol(&mattr, PTHREAD_PRIO_INHERIT) != EOK ||
+        pthread_mutex_init(&sup_lock, &mattr) != EOK) {
+        fprintf(stderr, "tt_super: init supervisor lock\n");
+        return EXIT_FAILURE;
+    }
+    (void)pthread_mutexattr_destroy(&mattr);
+
+    /* G1-02: the supervisor's own channel is private (unnamed): only process
+     * deaths and its own timeouts wake it. Web actions use the named channel. */
+    int sup_chid = ChannelCreate(0);
+    int sup_coid = sup_chid == -1 ? -1 : ConnectAttach(0, 0, sup_chid, _NTO_SIDE_CHANNEL, 0);
+    if (sup_coid == -1) {
+        perror("create supervisor channel");
+        return EXIT_FAILURE;
+    }
+    bool death_pulses = arm_death_pulses(sup_coid);
+    name_attach_t *web = name_attach(NULL, TT_SUPER_NAME, 0);
+    if (web == NULL) {
+        perror("attach web control channel");
         return EXIT_FAILURE;
     }
 
@@ -669,7 +779,13 @@ int main(int argc, char **argv)
     }
     publish_super_state();
 
-    fprintf(stderr, "tt_super: ready pid=%d priority=%d FIFO\n", getpid(), TT_SUP_PRIO);
+    int web_status = start_web_thread(web);
+    if (web_status != EOK) {
+        fprintf(stderr, "tt_super: start web thread: %s\n", strerror(web_status));
+        return EXIT_FAILURE;
+    }
+    fprintf(stderr, "tt_super: ready pid=%d supervisor=FIFO %d (restarts only), web=sender priority, "
+            "death pulses %s\n", getpid(), TT_SUP_PRIO, death_pulses ? "on" : "OFF (SIGCHLD fallback)");
     int result = EXIT_SUCCESS;
     while (!stop_requested) {
         int64_t now = tt_ms(CLOCK_MONOTONIC);
@@ -678,6 +794,7 @@ int main(int argc, char **argv)
             result = EXIT_FAILURE;
             break;
         }
+        (void)pthread_mutex_lock(&sup_lock);
         maybe_rotate_events();
         read_ready();
         reap_children(now);
@@ -703,6 +820,7 @@ int main(int argc, char **argv)
                 }
             }
         }
+        (void)pthread_mutex_unlock(&sup_lock);
         if (stop_requested)
             break;
 
@@ -714,27 +832,14 @@ int main(int argc, char **argv)
             result = EXIT_FAILURE;
             break;
         }
-        union {
-            struct _pulse pulse;
-            struct tt_sup_req req;
-        } input;
-        struct _msg_info info;
-        rcvid_t rcvid = MsgReceive(control->chid, &input, sizeof input, &info);
-        if (rcvid == -1) {
+        struct _pulse pulse; /* a process died, or the timeout expired: re-run the loop */
+        if (MsgReceivePulse(sup_chid, &pulse, sizeof pulse, NULL) == -1) {
             if (errno == EINTR || errno == ETIMEDOUT)
                 continue;
-            perror("MsgReceive in supervisor");
+            perror("MsgReceivePulse in supervisor");
             result = EXIT_FAILURE;
             break;
         }
-        if (rcvid == 0) {
-            tt_disconnect(&input.pulse);
-            continue;
-        }
-        now = tt_ms(CLOCK_MONOTONIC);
-        if (now < 0)
-            now = boot_ms;
-        handle_super_msg(rcvid, &input.req, &info, now);
     }
     stop_children();
     return result;

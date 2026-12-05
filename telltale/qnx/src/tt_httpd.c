@@ -1203,17 +1203,34 @@ static void run_ai_job(const struct work_job *job, struct work_result *res)
             (void)close(fd);
         return;
     }
-    char verdict[1100];
-    ssize_t n = -1;
+    /* R2-02: never truncate a verdict. tt_detect's VERDICT_CAP is 2048; read
+     * to EOF into a larger buffer, and if it is ever full answer 500 instead
+     * of an invalid, label-less 200. */
+    char verdict[4096 + 1];
+    size_t got = 0;
+    bool full = false;
     if (tt_write_all(fd, job->payload, strlen(job->payload)) == 0) {
-        do {
-            n = read(fd, verdict, sizeof verdict - 1);
-        } while (n == -1 && errno == EINTR);
+        for (;;) {
+            if (got == sizeof verdict - 1) {
+                char extra;
+                full = read(fd, &extra, 1) > 0;
+                break;
+            }
+            ssize_t r = read(fd, verdict + got, sizeof verdict - 1 - got);
+            if (r == -1 && errno == EINTR)
+                continue;
+            if (r <= 0)
+                break;
+            got += (size_t)r;
+        }
     }
     (void)close(fd);
-    if (n <= 0)
-        return;
-    verdict[n] = '\0';
+    if (got == 0 || full) {
+        if (full)
+            snprintf(res->json, sizeof res->json, "{\"ok\":false,\"error\":\"Verdict too large\"}");
+        return; /* 500 */
+    }
+    verdict[got] = '\0';
     char *nl = strrchr(verdict, '\n');
     if (nl != NULL)
         *nl = '\0';
@@ -1863,8 +1880,8 @@ static bool parse_insight_text(const char *body, size_t len, char *out, size_t c
             out[o] = '\0';
             return o > 0;
         }
-        if (ch < 0x20)
-            return false;
+        if (ch < 0x20 || ch >= 0x7f)
+            return false; /* R2-01: ASCII only - raw UTF-8 (٤٧, ４７, ², en dash) is refused */
         if (ch != '\\') {
             out[o++] = (char)ch;
             continue;

@@ -398,3 +398,162 @@ This round runs under the new review policy: I am the mandatory second review fo
 | 3 | R2-03: `synthetic` = any synthetic receipt, plus a `mixed`/live count in R1 | 30 min |
 | 4 | R2-04 + R2-05: number stems, Roman numerals, normalised "rule" check, more interpretation prefixes; units after citations and hours | 45 min |
 | 5 | R2-06: scope F1 to rows after the last seed | 30 min |
+
+---
+
+# Round 3: the allow-list referee at `tt/r2b` @ `19bbb74` (Dec 6, 00:05–00:07 AEDT)
+
+**Scope:** `tt/r2` `5706324` (ADR-0021 allow-list, R2-01..06 fixes) plus `19bbb74`, which trims 17 words from the vocabulary (CPT-1..3). As instructed, I did **not** rely on the team's results files (wrong sha, mixed-cause cases, POST skipped in contract-live).
+
+## Evidence (my own)
+
+- **Build.** `tools/qnx-docker.sh 'make -C telltale/qnx clean all'` on a `git archive` export of `19bbb74`: exit 0, 31 `qcc` commands, 0 diagnostics.
+- **Target C, guarded** (`target-c.env` by absolute path, `QNX_SSH_PORT=2224` asserted, lock held, guest `qnx-cockpit-c`).
+  - Telltale stopped; runtime files moved to `/data/telltale/archive-auditor-r3-1796475933/`; fresh `deploy.sh` (exit 0).
+- **What ran:**
+  1. `run_ai.sh` as shipped: **exit 1 at A1**. This is a time-of-day test defect; see R3-06.
+  2. My probe script: about 75 POSTs (13:05Z = 00:05 AEDT).
+  3. A copy of `run_ai.sh` with only the two hard-coded `-ge 84` thresholds relaxed to `-ge 72`. **A1–A8 PASS.** A9 failed only on its hard-coded `nights = 7` while F1 correctly read 6 nights (R3-06).
+  4. I restored target C to a today-dated session: reset + seed, F1 = 72 / 6 nights, `verify ok:true`, clock at 00:06 local (restored).
+- **F1 on the fresh ledger:** `count:72, nights:6, synthetic:true, mixed:false`. Seeding at 00:05 local skips tonight's not-yet-happened slots: 90 receipts, 72 of them overnight. This is honest.
+
+## Round-3 verdict for merging T-AI-1 (r2b) to main: **PASS WITH ACTIONS**
+
+**The allow-list works.** Every round-2 bypass class is now refused structurally, on target:
+- Roman numerals, misspellings, "tens", ordinals, "pair/single/double", spaced and hyphenated letters, homoglyphs, the "Rule … based" variants, "spying/partner", raw UTF-8 digits (400 at `tt_httpd`), `47` (422);
+- a unit after a citation, after an hour, or after punctuation.
+
+The R2-02/03/06 code fixes behave correctly on target. CPT-1..3 are upheld.
+
+**What remains is the class an allow-list cannot catch by itself: allowed words and symbols that change the meaning of a QNX-supplied number or label.**
+- "72 signed receipts **each night**", "**more than** 72", "**another** 72", "**>**72";
+- "This is **real** data, **not synthetic**".
+
+The ADR-0021 public claim ("QNX supplies every number; the AI's wording passes a fixed vocabulary check") stays literally true. But the first class is a G3a-02-style false framing of a verified number, and the second undermines G3a-03.
+
+**Merge OK.** As in round 2, **R3-01 and R3-02 must land before T-AI-2 connects any LLM (mock or real) to `POST /api/insights`**. Both are vocabulary changes plus one small rule, about 45 min with `run_ai` cases. Fix R3-06 before anyone relies on `run_ai.sh` between 00:00 and 05:00 AEDT.
+
+## Status of round-2 findings
+
+| ID | Status | Evidence (target C @ `19bbb74`) |
+|---|---|---|
+| R2-01 non-ASCII | **RESOLVED** | Raw `٤٧` / `４７` → `HTTP 400 … (ASCII, <= 600 chars)`; `47` → 422 `number '47'`. Code: `tt_httpd.c` `if (ch < 0x20 \|\| ch >= 0x7f) return false;` and referee `if (ch >= 0x80 \|\| (ch < 0x20 && ch != ' ' && ch != '\t'))` |
+| R2-02 truncated verdict | **RESOLVED** | 480-quote accepted insight → `HTTP 200 bytes=1207`, complete JSON ending `…"receipts":"#4-#90","stale":false,"ts_ms":…}}`. Code: `char verdict[4096 + 1];`, read to EOF, `"Verdict too large"` → 500 |
+| R2-03 synthetic flip | **RESOLVED** | Auditor-run A8: a live receipt at 00:30 local (clock shift) gives `count_synthetic:72, count_live:1, synthetic:true, mixed:true`, and R1 reads "(synthetic demo week, plus 1 live signed receipt from this car)". Code: `f->f1_synthetic = syn.count > 0;` and `f->f1_mixed = …` |
+| R2-04 deny-list gaps | **RESOLVED** for every round-2 class (table above); **new residual classes → R3-01..03** | — |
+| R2-05 unit after citation/hour/punctuation | **RESOLVED** | `[#{F1.seq_to}] times`, `{F1.count}, times`, `{F1.window_end_h} times` → 422 `unit 'times' after a rendered value`. "Nights: 72 signed receipts" (a unit *before* the value) is accepted, which is harmless |
+| R2-06 session scope | **RESOLVED** | Auditor-run A9: next-day demo-reset + seed → `nights:6, count:72, count_live:0` (not 8 / 96). The A9 "FAIL" is the test's hard-coded 7 (R3-06). Code: `scan_ledger` resets the synthetic tally at each `guardian\|seed-synthetic` and the live tally at each `driver\|demo-reset` |
+
+## Rulings
+
+**CPT-1 (frequency words: daily, nightly, hourly, weekly, often, usually, regularly, repeatedly, plus sometimes): UPHELD.**
+- On target, each is a single-cause 422 (`"The cloud received {F1.count} <w>."` → `word '<w>' is not in the allowed vocabulary`).
+- These words turn a total into a rate. "each" and "a" do the same and remain (R3-01).
+
+**CPT-2 (implicit quantities: both, none, nothing, nobody, most, plus mostly): UPHELD.** Each is a single-cause 422 on target. **Incomplete:** `each`, `another`, `more`, `least`, `much`, `any`, `some`, `either`, `only`, `over`, `under`, `up`, `approximately` and `around` are still in `vocab.h` (R3-01).
+
+**CPT-3 (location nouns: home, address): UPHELD.** Each is a single-cause 422. Optional: `street`, `place`, `places` and `nearby` still allow location-inference wording ("near your street"). No coordinates can leak, so this is MINOR; removing them is recommended.
+
+**Kilo G3a-r3 F1 (MAJOR, `parse_insight_text` unbounded): the Captain's REJECTION is CONFIRMED.**
+- The copy loop at `19bbb74` begins:
+  ```c
+  for (const char *p = k + 1; p < end; ++p) {
+      if (o + 2 >= cap)
+          return false;
+  ```
+- Every path in one iteration writes at most one byte (`out[o++] = …`). The `\uXXXX` path consumes 5 input bytes but writes 1. The terminator is written at `o ≤ cap − 2`. With `char text[601]`, no overflow is possible.
+- Kilo quoted the write and missed the guard two lines above it.
+
+**Kilo F2 (quantity-adjacent words are allowed except right after a value): PARTLY CONFIRMED, and understated.** The real exposure is quantifiers *before* the value and rate words *after* the unit, which the `after_value` rule does not cover. This becomes R3-01.
+
+**Kilo F3 (contractions inconsistent): CONFIRMED, no action.** Missing contractions fail closed. Its clause "may cause false negatives in the rules fallback" is **wrong**: QNX's rules text runs with `internal = true`, which skips the vocabulary check.
+
+**Kilo F4 (six acronyms only): CONFIRMED, no action.** Note: acronyms are allowed in any position. `"SOS GPS QNX AI {F1.count}."` was accepted, which is harmless.
+
+**Kilo F5 (no pronoun "I"): CONFIRMED, no action.** Third person suits driver summaries.
+
+## New findings (round 3)
+
+**G3a-R3-01 · MAJOR · Allowed quantifiers, rate words and symbols re-frame a QNX-supplied number**
+- **Files:** `vocab.h` (`"each"` l.35, `"another"` l.20, `"more"` l.48, `"least"` l.44, `"over"` l.53, `"up"`, `"approximately"`, `"around"`, `"under"`, `"much"`, `"an"`, `"a"`); `detect.c` referee (any non-alphanumeric ASCII punctuation is copied through: `out[o++] = *p++;`).
+- **Evidence (target C, F1 = 72):**
+  ```
+  rate: each night  HTTP 200 … "text":"The cloud received 72 signed receipts each night."
+  rate: a night     HTTP 200 … "text":"The cloud received 72 signed receipts a night."
+  rate: each day    HTTP 200 … "text":"The cloud received 72 signed receipts each day, for weeks."
+  more than         HTTP 200 … "text":"The cloud received more than 72 signed receipts."
+  over / at least / up to   HTTP 200 (same pattern)
+  another           HTTP 200 … "text":"The cloud received another 72 signed receipts."
+  symbol gt tilde   HTTP 200 … "text":"The cloud received >72 signed receipts, or ~72 signed receipts."
+  ```
+  "72 each night" over 6 nights claims 432 receipts. All of these carry `verified:"numbers-and-receipts"`.
+- **Correction:**
+  1. Remove from `vocab.h`: `each`, `another`, `more`, `less`, `least`, `much`, `over`, `under`, `up`, `approximately`, `approximate`, `around`, `above`, `below`, `beyond`, `within`, `than`. The rules text is internal and unaffected.
+  2. In `referee()`, keep `after_value` true across `a`, `an` and `per`, so "72 signed receipts a night" is rejected as a unit after a value. Or reject `a` and `an` directly after a rendered value.
+  3. Allow only `. , ; : ! ? ' ( ) - "` and space outside placeholders and citations. Reject `< > ~ + * = / \ $ & ^ | @ _ ` and bare `#`, `[`, `]`.
+  4. Add `run_ai` cases for every line above.
+- **Owner:** AI department / QNX specialist.
+
+**G3a-R3-02 · MAJOR (honesty) · AI text can contradict the synthetic label**
+- **File:** `vocab.h` (`"real"` l.58, `"synthetic"` l.68, `"simulated"`, `"demo"`, `"live"` l.46, `"actually"`).
+- **Evidence (target C):**
+  ```
+  label strip real  HTTP 200 … "text":"This is real data, not synthetic: 72 signed receipts.", "synthetic":true
+  label strip live  HTTP 200 … "text":"This is not a demo and not simulated: 72 signed receipts live.", "synthetic":true
+  ```
+  The field is right, but the sentence a judge reads says the opposite.
+- **Correction:** remove `real`, `synthetic`, `simulated`, `demo`, `live` and `actually` from the AI vocabulary. Labels are QNX's job: the UI renders them from the `synthetic`/`mixed`/`evidence` fields, and the rules text is internal. Add the two cases to `run_ai`.
+- **Owner:** AI department / QNX specialist (+ T-WEB-5: badge from the fields, beside the text).
+
+**G3a-R3-03 · MINOR · Accusation-shaped and gendered wording passes**
+- **File:** `vocab.h` (`"she"` l.65, with no "he"; `"someone"`, `"anyone"`, `"watch"`, `"evidence"` l.36, `"clear"`, `"clearly"`, `"following"`).
+- **Evidence:**
+  ```
+  she accusation  HTTP 200 … "She saw your location: 72 signed receipts."
+  someone watch   HTTP 200 … "Someone is following you and may watch you: 72 signed receipts."
+  clear evidence  HTTP 200 … "This is clear evidence that someone is following you: 72 signed receipts."
+  ```
+  This is within ADR-0021's stated scope ("not interpretations"). But a gendered "she" in an anti-stalking product is a judge-visible bias, and "clear evidence" overclaims.
+- **Correction:** remove `she`, `someone`, `anyone`, `watch`, `evidence`, `clear` and `clearly`. Keep `following` only if F2 ("tag following") wording needs it.
+- **Owner:** AI department.
+
+**G3a-R3-04 · INFO · Negation flips a verified statement**
+- "The cloud did not receive 72 signed receipts." → 200. No vocabulary can remove this without crippling the text.
+- **Correction:** keep the public claim to ADR-0021's wording, and show the fact (F1 count, receipts) beside every insight in T-WEB-5.
+
+**G3a-R3-05 · MINOR (T-WEB-5) · Markup characters pass**
+- `"<a>{F1.count}</a>"` → 200, text `<a>72 signed receipts</a>`.
+- **Correction:** R3-01 (3) closes this on the QNX side. T-WEB-5 must render insight text with `textContent`, never `innerHTML`.
+
+**G3a-R3-06 · MINOR (evidence) · `run_ai.sh` fails between about 00:00 and 04:32 AEDT, and A9 does not clean up after a failure**
+- **File:** `test/run_ai.sh:65` and `:80` (`-ge 84`), `:344` (`nights = 7`).
+- **Evidence:**
+  - At 00:05 AEDT, seeding correctly skips tonight's future slots (`seeded 90`, 72 overnight, 6 nights), and A1 fails: `FAIL: history not derived from the synthetic receipts`.
+  - With the thresholds relaxed, A9 fails on `nights = 7` although F1 = 6 / 72 is the correct scoped answer.
+  - On failure, A9 skips its "restore a today-dated session" step. The target is left with a session seeded under a +1-day clock (future-dated `syn@` receipts); I restored C by hand.
+- **Correction:** derive the expected values from the `seeded N` line (the overnight count and nights computed for the current local time), and move the restore into a `trap`. Note: the specialist's B and C runs were all made before midnight AEDT, which is why they passed.
+- **Owner:** AI department (tests).
+
+**G3a-R3-07 · INFO · A test tool ships in the deployed set**
+- `deploy.sh` copies `tt_ai_probe` (`clock_settime`, root-only) into `/data/telltale` with the product binaries.
+- **Correction:** deploy it with the tests (or a `--with-test-tools` flag), and name it in the README as test-only.
+
+**G3a-R3-08 · INFO · The citation range is `[seq_from, seq_to]`, not the F1 rows themselves**
+- A cited `#n` inside the range may be a non-cloud receipt (for example a refusal). This predates round 3 and is harmless for the demo.
+- **Correction (optional):** verify that cited seqs are F1 rows.
+
+## Judge's view, round 3
+
+- **Strong now:** an LLM, or a judge typing into the box, cannot introduce a number QNX did not supply, in any script, numeral system or spelling. The trial set on C shows that: about 30 bypass classes refused, with reasons.
+- **The remaining risk is framing:** "72 each night" or "real data, not synthetic" with a "verified" badge.
+- **The fix is small and keeps the story intact:** "QNX supplies every number and every label; the AI's words come from a fixed list."
+
+## Top actions (before T-AI-2 connects)
+
+| # | Action | Effort |
+|---|---|---|
+| 1 | R3-01: drop the quantifier and comparative words; `a`/`an`/`per` after a value; a punctuation allow-list; `run_ai` cases | 30 min |
+| 2 | R3-02: drop `real`, `synthetic`, `simulated`, `demo`, `live`, `actually` from the AI vocabulary | 10 min |
+| 3 | R3-06: time-of-day-independent expectations; trap-based restore in A9 | 20 min |
+| 4 | R3-03: drop `she`, `someone`, `anyone`, `watch`, `evidence`, `clear`, `clearly` | 5 min |
+| 5 | R3-05/07: T-WEB-5 uses `textContent`; `tt_ai_probe` deployed only with the tests | 10 min |
