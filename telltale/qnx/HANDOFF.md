@@ -380,4 +380,53 @@ Results: `test/AI_RESULTS.md`; tests: `test/run_ai.sh`. Implements the T-AI-1 ca
 
 - F2 and F3 rest on simulator counters (labelled as such).
 - An OBD unblock held when `locd` dies is lost with no signed outcome. That fails closed: the device stays blocked.
-- `/api/facts` waits for a full chain verification on each read, which can take seconds on QEMU. It runs on the worker thread (C8).
+- `/api/facts` reuses a cached chain verification while the ledger's size, mtime and ctime are unchanged; it re-verifies only after an append or an edit (D7 note). It runs on the worker thread (C8).
+
+### G3a fixes (Dec 5, AUDIT-G3a-AI-core.md): referee rules and the D7 amendment (for Captain approval)
+
+**Typed placeholders render their own unit.** An LLM or rules template never writes a number or a unit itself.
+
+| Placeholder | Renders as |
+|---|---|
+| `{F1.count}` | "84 signed receipts" (singular when 1) |
+| `{F1.nights}` | "7 nights" |
+| `{F1.seq_from}`, `{F1.seq_to}` | "receipt #N" (bare N only inside `[#{...}]`) |
+| `{F1.window_start_h}`, `{F1.window_end_h}` | "midnight", "5 am" |
+| `{F2.trips}`, `{F2.days}` | "3 trips", "1 day" |
+| `{F2.tag}`, `{F3.device}`, `{F3.status}` | the string |
+| `{F3.uid}` | "uid 271" |
+| `{F3.requests}` | "1 location request" |
+
+**The referee rejects:**
+- any digit outside a placeholder or citation;
+- **number words** (cardinals, ordinals, dozen, once, twice, half, percent, %);
+- a **unit word straight after any rendered number** ("times", "nights", "trips", "days", "requests", "receipts", "reads", "polls", "visits", "uid");
+- a citation of a non-receipt field;
+- unknown fact ids, and receipts outside F1's range of the verified chain;
+- an insight that cites no fact;
+- **interpretations** (stalk\*, prove\*, proof\*, guarantee\*, illegal\*, police\*, always, never, criminal\*, "all trackers");
+- "Rule-based" in AI text.
+
+**Scope:** it verifies numbers and receipts, **not interpretations**; the deny-list only blocks the most misleading claims.
+
+**D7 amendment (additive):**
+- Every insight and the accepted verdict gain:
+  - `synthetic` (bool, required);
+  - `evidence` (`signed-receipts` | `simulator-counter` | `mixed`, required);
+  - `chain_head`, `receipts` ("#a-#b") and `stale` (bool).
+- F1 gains `count_synthetic` and `count_live`; `synthetic` is true only if every counted row is synthetic.
+- `/api/history`'s top-level `synthetic` is now **computed** (true only if every record is synthetic; it was const true).
+- The SSE `insight` event gains `synthetic`. Treat SSE `insight`/`fact` as refetch triggers (G3a-10, Web).
+- Refusal events for insights gain `count` (coalesced, 1/s).
+
+**Seeding:**
+- `seed week N` returns **EEXIST** once this demo session is seeded. That is decided from the ledger: a `guardian|seed-synthetic` with no later `driver|demo-reset`.
+- `reset_demo` opens a new session. Re-seeding the same week does not inflate F1, because each simulated time counts once.
+- `TT_DEMO_BUILD` is on in the default Makefile, so every build has the seeder (G3a-13a; to be said in the README).
+
+**Processes:**
+- the parser is uid 290 and the key-holding verifier child uid 291 (G3a-09);
+- both deny every ability;
+- `/api/history` is built on `tt_httpd`'s worker thread (G3a-08).
+
+**For T-AI-2:** prompt with the placeholder table above and expect 422s. Example of an accepted template: "the cloud received your car's location under {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])".
