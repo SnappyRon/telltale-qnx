@@ -18,6 +18,8 @@ interface TopBarProps {
   view: DashboardView;
   onViewChange: (next: DashboardView) => void;
   liveVerify: LedgerVerifyResult | null;
+  /** DQ W2: the last live verify request failed, so there is no result to show. */
+  verifyError: boolean;
   guardianRestartRecent: boolean;
   /** DQ W1: no fresh data from the hub (state poll stale > 3 s or SSE reconnecting). */
   linkLost: boolean;
@@ -43,6 +45,7 @@ export function TopBar({
   view,
   onViewChange,
   liveVerify,
+  verifyError,
   guardianRestartRecent,
   linkLost,
   lastDataMs,
@@ -79,11 +82,17 @@ export function TopBar({
   // Lamp 5: Guardian (lit cyan within 60 s after guardian_restart)
   const guardianLit = guardianRestartRecent;
 
-  // Lamp 6: Receipts (live GET /api/ledger/verify only — never copy-test tamper)
+  // Lamp 6: Receipts (live GET /api/ledger/verify only — never copy-test tamper).
+  // DQ W2: three states plus Altered. "Verified" only after a successful verify.
   const receiptsFailed = liveVerify !== null && !liveVerify.ok;
   const receiptsValue = receiptsFailed
     ? `Altered #${liveVerify.bad_entry ?? '?'}`
-    : 'Verified';
+    : liveVerify?.ok
+      ? 'Verified'
+      : verifyError
+        ? 'Unknown'
+        : 'Checking…';
+  const receiptsTone: LampSpec['tone'] = receiptsFailed ? 'red' : !liveVerify && verifyError ? 'amber' : 'off';
 
   const lamps: LampSpec[] = [
     {
@@ -123,7 +132,7 @@ export function TopBar({
       id: 'receipts',
       label: 'RECEIPTS',
       value: linkLost ? '—' : receiptsValue,
-      tone: !linkLost && receiptsFailed ? 'red' : 'off',
+      tone: linkLost ? 'off' : receiptsTone,
     },
   ];
 

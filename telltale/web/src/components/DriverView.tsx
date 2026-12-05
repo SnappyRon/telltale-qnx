@@ -240,6 +240,8 @@ export function DriverView({
     : 'No location sent';
 
   const liveVerifyFailed = liveVerify !== null && !liveVerify.ok;
+  // DQ W2: "verified" only after a successful live verify; no result yet reads as not checked.
+  const liveVerifyOk = liveVerify?.ok === true;
   const quietModeActive = state.sos_released;
 
   async function handleConfirmBlock() {
@@ -634,7 +636,7 @@ export function DriverView({
                 class={`ll-proof-compact-status ${liveVerifyFailed ? 'is-red' : 'is-green'}`}
                 data-testid="proof-verify-status"
               >
-                {liveVerifyFailed ? 'Altered' : '✓ Verified'}
+                {liveVerifyFailed ? 'Altered' : liveVerifyOk ? '✓ Verified' : 'Not checked yet'}
               </span>
             </section>
           ) : (
@@ -663,12 +665,14 @@ export function DriverView({
                 data-testid="proof-verify-status"
               >
                 <span class="ll-proof-check-box" aria-hidden="true">
-                  {liveVerifyFailed ? '!' : '✓'}
+                  {liveVerifyFailed ? '!' : liveVerifyOk ? '✓' : '…'}
                 </span>
                 <span>
                   {liveVerifyFailed
                     ? `Signed record check failed at #${liveVerify?.bad_entry ?? '?'}`
-                    : 'Signed log verified'}
+                    : liveVerifyOk
+                      ? 'Signed log verified'
+                      : 'Signed log not checked yet'}
                 </span>
               </div>
             </section>

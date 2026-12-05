@@ -80,6 +80,9 @@ export function App() {
   const [state, setState] = useState<TelltaleState | null>(null);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [liveVerify, setLiveVerify] = useState<LedgerVerifyResult | null>(null);
+  // DQ W2: the last GET /api/ledger/verify failed (no result), so the Receipts lamp says "Unknown".
+  const [verifyError, setVerifyError] = useState(false);
+  const lastVerifyAttemptMsRef = useRef(0);
   const [tamperVerify, setTamperVerify] = useState<LedgerVerifyResult | null>(null);
   // G2-D2: local times of the X-ray's "moments" (tamper test, crash) so the newest one wins the headline.
   const [tamperAtMs, setTamperAtMs] = useState<number | null>(null);
@@ -124,6 +127,8 @@ export function App() {
 
   const stateRef = useRef<TelltaleState | null>(null);
   stateRef.current = state;
+  const liveVerifyRef = useRef<LedgerVerifyResult | null>(null);
+  liveVerifyRef.current = liveVerify;
   const obdUnblockPendingRef = useRef<ObdUnblockPending | null>(null);
   obdUnblockPendingRef.current = obdUnblockPending;
   const ledgerFetchTimerRef = useRef<number | null>(null);
@@ -139,6 +144,19 @@ export function App() {
       setInsights(i.insights);
     } catch {
       // Older targets without D7 (or a transient hiccup): keep the last known facts and insights.
+    }
+  }, []);
+
+  // DQ W2: the only path that may turn the Receipts lamp to "Verified" is a successful live verify.
+  const refreshVerify = useCallback(async () => {
+    lastVerifyAttemptMsRef.current = Date.now();
+    try {
+      const v = await verifyLedger();
+      setLiveVerify(v);
+      setVerifyError(false);
+    } catch {
+      setLiveVerify(null);
+      setVerifyError(true);
     }
   }, []);
 
@@ -210,6 +228,10 @@ export function App() {
       setState(nextState);
       setApiError(null);
       setLastStateOkMs(Date.now());
+      // DQ W2: no verify result yet (it failed or is pending): retry, at most every 5 s.
+      if (!liveVerifyRef.current && Date.now() - lastVerifyAttemptMsRef.current > 5_000) {
+        void refreshVerify();
+      }
       // DQ W1: the hub answers again; don't wait out the SSE backoff to resume the event stream.
       sseRef.current?.reconnectNow();
       if (includeHistory) {
@@ -219,7 +241,7 @@ export function App() {
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Unable to reach Telltale API');
     }
-  }, [clearTransientMoments, syncLedger]);
+  }, [clearTransientMoments, syncLedger, refreshVerify]);
 
   useEffect(() => {
     let active = true;
@@ -237,9 +259,8 @@ export function App() {
         if (!active) return;
         setLedger(led.entries);
 
-        const ver = await verifyLedger();
+        await refreshVerify();
         if (!active) return;
-        setLiveVerify(ver);
 
         const hist = await fetchHistory(168);
         if (!active) return;
@@ -465,9 +486,7 @@ export function App() {
           scheduleD7Sync();
           if (type === 'fact' && (payload as SSEEventMap['fact']).id === 'F1') {
             // F1 moves only when signed receipts are added: refresh the live chain check with it.
-            void verifyLedger()
-              .then((v) => setLiveVerify(v))
-              .catch(() => undefined);
+            void refreshVerify();
           }
           break;
         }
@@ -511,6 +530,7 @@ export function App() {
         void syncStateAndHistory(true);
         void syncLedger();
         void syncD7();
+        void refreshVerify();
       },
     });
     sseRef.current = sse;
@@ -537,7 +557,7 @@ export function App() {
         window.clearTimeout(d7FetchTimerRef.current);
       }
     };
-  }, [scheduleLedgerSync, scheduleD7Sync, syncD7, syncLedger, syncStateAndHistory]);
+  }, [scheduleLedgerSync, scheduleD7Sync, syncD7, syncLedger, syncStateAndHistory, refreshVerify]);
 
   // Keyboard shortcut 'X' switches between Driver and QNX X-ray views on the same moment.
   useEffect(() => {
@@ -586,11 +606,10 @@ export function App() {
           setConfirmRefusal(null);
           const st = await fetchState();
           const led = await fetchLedger();
-          const ver = await verifyLedger();
           const hist = await fetchHistory(168);
           setState(st);
           setLedger(led.entries);
-          setLiveVerify(ver);
+          await refreshVerify();
             setHistorySynthetic(historyHasSynthetic(hist));
           await syncD7();
           return;
@@ -613,7 +632,7 @@ export function App() {
         setBusyAction(null);
       }
     },
-    [syncD7, syncLedger, syncStateAndHistory],
+    [syncD7, syncLedger, syncStateAndHistory, refreshVerify],
   );
 
   // "Try a bad AI answer" (X-ray demo control): post a hallucinated template to the QNX referee.
@@ -672,14 +691,13 @@ export function App() {
   const handleManualVerify = useCallback(async () => {
     try {
       const led = await fetchLedger();
-      const ver = await verifyLedger();
       setLedger(led.entries);
-      setLiveVerify(ver);
+      await refreshVerify();
       setTamperVerify(null);
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Ledger verification failed');
     }
-  }, []);
+  }, [refreshVerify]);
 
 
   if (!state) {
@@ -711,6 +729,7 @@ export function App() {
         view={view}
         onViewChange={setView}
         liveVerify={liveVerify}
+        verifyError={verifyError}
         guardianRestartRecent={guardianRestartRecent}
         linkLost={linkLost}
         lastDataMs={lastStateOkMs}

@@ -145,6 +145,8 @@ export function XrayView({
   const timingTag = state.source === 'mock' ? '(mock)' : '(emulated)';
   const copyTamperCaught = tamperVerify !== null && !tamperVerify.ok;
   const liveVerifyFailed = liveVerify !== null && !liveVerify.ok;
+  // DQ W2: "verified" only after a successful live verify.
+  const liveVerifyOk = liveVerify?.ok === true;
 
   const recentRefusals10s = recentCloudRefusalTimestamps.filter((t) => nowMs - t <= 10_000);
   const burstTicks = Math.min(recentRefusals10s.length, 9);
@@ -1010,7 +1012,7 @@ export function XrayView({
                   class={`ll-proof-compact-status ${liveVerifyFailed ? 'is-red' : 'is-green'}`}
                   data-testid="proof-verify-status"
                 >
-                  {liveVerifyFailed ? 'log altered' : 'signed log verified ✓'}
+                  {liveVerifyFailed ? 'log altered' : liveVerifyOk ? 'signed log verified ✓' : 'log not checked yet'}
                 </span>
               </section>
             ) : (
@@ -1043,12 +1045,14 @@ export function XrayView({
                     data-testid="proof-verify-status"
                   >
                     <span class="ll-proof-check-box" aria-hidden="true">
-                      {liveVerifyFailed ? '!' : '✓'}
+                      {liveVerifyFailed ? '!' : liveVerifyOk ? '✓' : '…'}
                     </span>
                     <span>
                       {liveVerifyFailed
                         ? `log altered at entry #${liveVerify?.bad_entry ?? '?'}`
-                        : 'signed log verified'}
+                        : liveVerifyOk
+                          ? 'signed log verified'
+                          : 'log not checked yet'}
                     </span>
                   </div>
                   {headEntry && (
@@ -1179,13 +1183,18 @@ export function XrayView({
                     ⚗ Copy: edit caught at #{tamperVerify?.bad_entry ?? '?'}
                   </div>
                   <div class="ll-muted-sm">
-                    ✓ Live chain: {liveVerify?.entries ?? ledger.length} entries intact
+                    {liveVerifyOk ? `✓ Live chain: ${liveVerify?.entries ?? ledger.length} entries intact` : 'Live chain: not checked yet'}
                   </div>
                 </>
               ) : liveVerifyFailed ? (
                 <div class="is-red ll-verify-title">
                   TAMPER DETECTED · ENTRY #{liveVerify?.bad_entry ?? '?'}
                 </div>
+              ) : !liveVerifyOk ? (
+                <>
+                  <div class="ll-verify-title">Chain not checked yet</div>
+                  <div class="ll-mono-muted">GET /api/ledger/verify gave no result</div>
+                </>
               ) : (
                 <>
                   <div class="ll-verify-title">
