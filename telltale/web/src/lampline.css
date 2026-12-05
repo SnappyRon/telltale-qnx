@@ -1572,19 +1572,19 @@ body {
 }
 
 .ll-xray-left {
-  padding: 20px 24px 16px 36px;
+  padding: 14px 24px 10px 36px;
   border-right: 1px solid var(--ll-line);
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
   min-width: 0;
 }
 
 .ll-xray-center {
-  padding: 20px 28px 14px;
+  padding: 8px 28px 6px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -1601,8 +1601,8 @@ body {
 .ll-xpanel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-bottom: 14px;
+  gap: 8px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--ll-line);
 }
 
@@ -1898,9 +1898,16 @@ body {
 
 .ll-locd-head {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ll-locd-line {
+  display: flex;
+  align-items: baseline;
   justify-content: space-between;
   gap: 6px;
+  white-space: nowrap;
 }
 
 .ll-locd-name {
@@ -1953,7 +1960,7 @@ body {
 }
 
 .ll-verdict {
-  min-height: 60px;
+  min-height: 50px;
   padding: 8px 10px;
   border-radius: 9px;
   border: 1px solid var(--ll-line-2);
@@ -2016,7 +2023,7 @@ body {
   flex-direction: column;
   justify-content: flex-end;
   gap: 8px;
-  padding-top: 72px;
+  padding-top: 52px;
   padding-bottom: 12px;
 }
 
@@ -2052,7 +2059,7 @@ body {
 }
 
 .ll-flow-row {
-  min-height: 64px;
+  min-height: 54px;
   display: grid;
   grid-template-columns: minmax(130px, 1fr) 118px 104px 180px;
   align-items: center;
@@ -2402,7 +2409,7 @@ body {
 
 /* Receipts Strip */
 .ll-receipts-strip {
-  padding: 14px 36px 14px;
+  padding: 8px 36px 8px;
   border-top: 1px solid var(--ll-line);
   background: var(--ll-bg);
   display: flex;
@@ -2434,7 +2441,7 @@ body {
   border-radius: 12px;
   border: 1px solid var(--ll-line-2);
   background: var(--ll-surface-1);
-  padding: 12px 14px;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -2526,7 +2533,7 @@ body {
 
 /* X-ray Footer with grouped fault injection */
 .ll-xray-footer {
-  padding: 10px 36px 14px;
+  padding: 6px 36px 8px;
   border-top: 1px solid var(--ll-line);
   display: flex;
   align-items: center;
@@ -2739,4 +2746,584 @@ html, body {
 .ll-loading-error {
   font-size: 14px;
   color: var(--ll-red);
+}
+
+/* ============================================================
+   T-WEB-5: "QNX referees the AI" (Driver insight, X-ray referee band, facts, OBD unblock held)
+   ============================================================ */
+
+/* Driver insight card: plain words + source label + evidence */
+.ll-insight-card {
+  border-radius: 16px;
+  border: 1px solid var(--ll-line-2);
+  background: var(--ll-surface-1);
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ll-insight-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ll-insight-text {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--ll-text-1);
+}
+
+.ll-insight-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ll-insight-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--ll-font-cond);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ll-text-2);
+}
+
+.ll-insight-source.is-ai {
+  color: var(--ll-cyan);
+}
+
+.ll-insight-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px dashed var(--ll-line-3);
+  background: var(--ll-group);
+  font-size: 15px;
+  color: var(--ll-text-2);
+}
+
+.ll-insight-ev-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ll-insight-ev-row.is-muted {
+  color: var(--ll-text-3);
+  font-size: 14px;
+}
+
+/* OBD unblock held (G1-C6) */
+.ll-obd-pending {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1.5px solid var(--ll-cyan);
+  background: rgba(108, 200, 245, 0.08);
+  color: var(--ll-cyan);
+}
+
+.ll-obd-pending-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ll-text-1);
+}
+
+.ll-obd-pending-sub {
+  font-size: 14px;
+  color: var(--ll-text-2);
+  line-height: 1.4;
+}
+
+.ll-obd-held {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ll-finding-icon.is-green {
+  background: transparent;
+  color: var(--ll-green);
+  border: 1px solid var(--ll-green);
+}
+
+/* X-ray facts panel (stage 1: counts only) */
+.ll-fact-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ll-fact-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  font-family: var(--ll-font-mono);
+  font-size: 14px;
+  color: var(--ll-text-1);
+  line-height: 1.35;
+}
+
+.ll-fact-id {
+  color: var(--ll-cyan);
+  font-weight: 700;
+}
+
+.ll-fact-src {
+  font-family: var(--ll-font-sans);
+  color: var(--ll-text-3);
+}
+
+/* X-ray referee band */
+.ll-ai-band {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ll-line);
+}
+
+.ll-ai-head {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.ll-ai-rule {
+  font-size: 14px;
+  color: var(--ll-text-2);
+}
+
+.ll-ai-flow {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr) 18px minmax(0, 1fr) 18px minmax(0, 1.1fr);
+  align-items: stretch;
+  gap: 6px;
+}
+
+.ll-ai-step {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ll-line-2);
+  background: var(--ll-surface-1);
+  min-width: 0;
+}
+
+.ll-ai-step.is-referee {
+  border: 1.5px solid var(--ll-cyan);
+  background: rgba(108, 200, 245, 0.07);
+}
+
+.ll-ai-step-title {
+  font-family: var(--ll-font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ll-text-1);
+  white-space: nowrap;
+}
+
+.ll-ai-step-sub {
+  font-size: 13px;
+  color: var(--ll-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ll-ai-arrow {
+  align-self: center;
+  text-align: center;
+  color: var(--ll-text-3);
+}
+
+.ll-ai-step .is-green {
+  color: var(--ll-green);
+}
+
+.ll-ai-step .is-red,
+.ll-ai-col-title.is-red {
+  color: var(--ll-red);
+}
+
+.ll-ai-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 14px;
+}
+
+.ll-ai-col-title {
+  font-family: var(--ll-font-cond);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ll-text-3);
+  margin-bottom: 4px;
+}
+
+.ll-ai-reasons li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ll-ai-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ll-ai-row {
+  display: grid;
+  grid-template-columns: 52px minmax(0, auto) minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+
+.ll-ai-src {
+  justify-self: start;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--ll-line-3);
+  font-family: var(--ll-font-cond);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--ll-text-2);
+}
+
+.ll-ai-src.is-ai {
+  border-color: var(--ll-cyan);
+  color: var(--ll-cyan);
+}
+
+.ll-ai-row-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ll-ai-text {
+  font-size: 14px;
+  color: var(--ll-text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ll-ai-prov {
+  font-family: var(--ll-font-mono);
+  font-size: 13px;
+  color: var(--ll-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ll-ai-reject-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--ll-red);
+  background: rgba(255, 111, 97, 0.08);
+  animation: ll-reject-in 260ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.ll-ai-struck {
+  font-size: 15px;
+  color: var(--ll-text-2);
+  text-decoration-color: var(--ll-red);
+  text-decoration-thickness: 2px;
+}
+
+.ll-ai-struck-ph {
+  font-size: 15px;
+  color: var(--ll-text-2);
+}
+
+.ll-ai-reasons {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  font-family: var(--ll-font-mono);
+  font-size: 13px;
+  color: var(--ll-red);
+}
+
+.ll-ai-reject-meta {
+  font-family: var(--ll-font-mono);
+  font-size: 13px;
+  color: var(--ll-text-3);
+}
+
+@keyframes ll-reject-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 1520px) {
+  .ll-ai-flow {
+    display: none;
+  }
+
+  .ll-ai-rule {
+    display: none;
+  }
+
+  .ll-ai-row:nth-child(n + 3) {
+    display: none;
+  }
+
+  .ll-ai-body {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ll-ai-reject-card {
+    animation: none;
+  }
+}
+
+/* T-WEB-5 iteration 2: inline insight inside the discovery alert; laptop fits */
+.ll-insight-inline {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ll-insight-inline .ll-insight-text {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.ll-insight-inline .ll-insight-foot {
+  justify-content: flex-start;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+}
+
+.ll-insight-inline .ll-btn-link {
+  min-height: 32px;
+  padding: 0 4px;
+}
+
+.ll-insight-syn {
+  font-size: 14px;
+  color: var(--ll-text-3);
+}
+
+.ll-ai-step {
+  padding: 5px 10px;
+}
+
+@media (max-width: 1520px) {
+  .ll-ai-accepted {
+    display: none;
+  }
+
+  .ll-ai-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ll-tickets > :nth-child(n + 5) {
+    display: none;
+  }
+
+  .ll-insight-card {
+    padding: 12px 16px;
+    gap: 6px;
+  }
+
+  .ll-insight-card .ll-insight-text {
+    font-size: 15px;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .ll-insight-card .ll-btn-link {
+    min-height: 32px;
+  }
+}
+
+.ll-ai-list {
+  gap: 2px;
+}
+
+.ll-ai-row {
+  grid-template-columns: 52px minmax(0, auto) minmax(0, 1fr);
+  min-height: 22px;
+}
+
+.ll-ai-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ll-ticket-id {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+.ll-fact-body {
+  display: flex;
+  flex-direction: column;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ll-fact-src {
+  font-family: var(--ll-font-sans);
+  font-size: 13px;
+  color: var(--ll-text-3);
+}
+
+.ll-ai-band {
+  gap: 6px;
+  padding-top: 6px;
+}
+
+@media (max-width: 1520px) {
+  .ll-insight-inline .ll-insight-text {
+    font-size: 15px;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .ll-insight-syn {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 1320px) {
+  .ll-insight-inline .ll-insight-text {
+    -webkit-line-clamp: 2;
+  }
+}
+
+.ll-insight-ev-mark {
+  width: 15px;
+  text-align: center;
+  color: var(--ll-green);
+}
+
+/* T-WEB-5 visual r1: F-1 every referee reason fully readable (wrap, never ellipsize); F-3 struck line */
+.ll-ai-body {
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+}
+
+.ll-ai-reasons {
+  white-space: normal;
+  overflow: visible;
+}
+
+.ll-ai-reasons li {
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.ll-ai-struck {
+  color: var(--ll-text-1);
+  font-weight: 500;
+  text-decoration-thickness: 2.5px;
+}
+
+.ll-ai-reject-meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* F-2 (visual r1): accepted rows expand to the full referee text */
+button.ll-ai-text {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ll-text-1);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+button.ll-ai-text:focus-visible {
+  outline: 2px solid var(--ll-cyan);
+  outline-offset: 2px;
+}
+
+.ll-ai-row.is-open {
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: start;
+}
+
+.ll-ai-row.is-open button.ll-ai-text {
+  grid-column: 2;
+  white-space: normal;
+  overflow: visible;
+  line-height: 1.35;
+}
+
+.ll-ai-band.has-open .ll-ai-flow {
+  display: none;
+}
+
+.ll-ai-row.is-open {
+  gap: 2px 10px;
 }

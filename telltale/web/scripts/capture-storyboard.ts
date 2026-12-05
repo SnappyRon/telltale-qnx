@@ -108,7 +108,13 @@ async function main() {
     const page = await context.newPage();
 
     page.on('console', (msg) => {
-      if (msg.type() === 'error') consoleErrors.push(msg.text());
+      // The referee's 422 for "Try a bad AI answer" is the expected verdict, not a page error.
+      if (
+        msg.type() === 'error' &&
+        !(/status of 422/.test(msg.text()) && /\/api\/insights$/.test(msg.location().url ?? ''))
+      ) {
+        consoleErrors.push(msg.text());
+      }
     });
     page.on('pageerror', (err) => {
       consoleErrors.push(err.message);
@@ -141,6 +147,23 @@ async function main() {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Discovery.png') });
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '02-ai-discovery.png') });
     console.log('Captured Driver-Discovery.png + 02-ai-discovery.png');
+
+    // T-WEB-5: insight evidence (Driver), accepted insights + a live rejection (X-ray)
+    await page.click('[data-testid="driver-insight-evidence-btn"]');
+    await sleep(300);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Insight-Evidence.png') });
+    await page.click('[data-testid="driver-insight-evidence-btn"]');
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="xray-ai-referee"]');
+    await sleep(400);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Xray-Insights.png') });
+    await page.click('[data-testid="xray-bad-ai-btn"]');
+    await page.waitForSelector('[data-testid="xray-rejected-insight"] s[data-testid="rejected-text"]');
+    await sleep(500);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Xray-AiRejected.png') });
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="driver-view"]');
+    console.log('Captured Driver-Insight-Evidence.png + Xray-Insights.png + Xray-AiRejected.png');
 
     await postControl(baseUrl, 'unfollow_discreet');
     await sleep(700);
@@ -235,6 +258,26 @@ async function main() {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Crash.png') });
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '06-crash-sos-release.png') });
     console.log('Captured Xray-CrashSOS.png + Driver-Crash.png + 06-crash-sos-release.png');
+
+    // T-WEB-5 / G1-C6: OBD unblock held until the in-car confirm (both views)
+    await postControl(baseUrl, 'reset_demo');
+    await sleep(400);
+    await postControl(baseUrl, 'discover_demo');
+    await postControl(baseUrl, 'obd_block');
+    // Fresh page: the reset was posted outside the UI, so drop client-side moments (restart, verdicts).
+    await page.goto(`${baseUrl}/?view=xray`, { waitUntil: 'load' });
+    await page.waitForSelector('[data-testid="xray-view"]');
+    await sleep(900);
+    await page.waitForSelector('[data-testid="xray-unblock-obd-btn"]');
+    await page.click('[data-testid="xray-unblock-obd-btn"]');
+    await page.waitForSelector('[data-testid="xray-obd-unblock-pending"]');
+    await sleep(400);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Xray-ObdUnblockHeld.png') });
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="driver-obd-unblock-pending"]');
+    await sleep(350);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-ObdUnblockHeld.png') });
+    console.log('Captured Xray-ObdUnblockHeld.png + Driver-ObdUnblockHeld.png');
 
     if (consoleErrors.length > 0) {
       throw new Error(`Console errors encountered:\n${consoleErrors.join('\n')}`);

@@ -91,3 +91,16 @@
 - **Before recording the video:** R2-06 (F1 scoped to the current demo session).
 - **Approved wording for the README, video and Devpost:** "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown." **Never** "QNX verifies the AI's claims".
 - **T-AI-2 design note:** the Mac explainer sets `Origin` to pass the POST gate. That's acceptable because the QNX referee is the real authority; state it in the T-AI-2 README.
+
+## G3a round 3 and C5 decisions (Dec 6, ~00:15)
+- **C5-lite MERGED** (`79683ef`): Auditor PASS WITH ACTIONS (`docs/audits/AUDIT-C5.md`). C5-01/02/03 fixed in `tt/r3` before the feature freeze.
+- **tt/r2b @ 19bbb74 MERGED** (`cf69c9d`): Auditor G3a r3 PASS WITH ACTIONS. The merged tree (C5 + allow-list) builds with 0 diagnostics. Target evidence on the merged code comes from the `tt/r3` run (main + fixes).
+- **ACCEPT R3-01 and R3-02 as blocking for any LLM (mock or real) connecting to `POST /api/insights`.**
+  - Quantifier words go from the vocabulary.
+  - "a/an/per" are rejected after a value.
+  - Fixed punctuation set.
+  - Honesty words (real, synthetic, simulated, demo, live, actually) are removed, so wording can never contradict the `synthetic` field.
+- **ACCEPT R3-03** (no gendered pronouns; drop accusatory framings) and **R3-06** (`run_ai` reads expected counts from `/api/facts`).
+- **R3-05 is binding on Web:** insight and reason text render as text only, never as HTML.
+- The Captain's rejection of Kilo G3a-r3 F1 was confirmed by the Auditor.
+- **Owner of R3 + C5 actions:** `tt-ai-explainer-kilo` (branch `tt/r3`), while the Principal Specialist is out of usage. The Auditor reviews.
