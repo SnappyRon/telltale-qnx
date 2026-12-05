@@ -29,6 +29,7 @@ import type {
   SSEEventType,
   TelltaleState,
 } from './types';
+import { historyHasSynthetic } from './types';
 
 function precisionForClientInMode(
   client: ClientId,
@@ -113,7 +114,7 @@ export function App() {
       if (includeHistory) {
         const hist = await fetchHistory(168);
         setHistoryRecords(hist.records);
-        setHistorySynthetic(hist.synthetic === true);
+        setHistorySynthetic(historyHasSynthetic(hist));
       }
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Unable to reach Telltale API');
@@ -142,7 +143,7 @@ export function App() {
         const hist = await fetchHistory(168);
         if (!active) return;
         setHistoryRecords(hist.records);
-        setHistorySynthetic(hist.synthetic === true);
+        setHistorySynthetic(historyHasSynthetic(hist));
       } catch (err) {
         if (!active) return;
         setApiError(err instanceof Error ? err.message : 'Initial API bootstrap failed');
@@ -445,7 +446,7 @@ export function App() {
           setLedger(led.entries);
           setLiveVerify(ver);
           setHistoryRecords(hist.records);
-          setHistorySynthetic(hist.synthetic === true);
+          setHistorySynthetic(historyHasSynthetic(hist));
           return;
         }
         await syncStateAndHistory(true);

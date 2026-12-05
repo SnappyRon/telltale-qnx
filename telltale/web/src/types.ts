@@ -98,6 +98,15 @@ export interface HistoryRecord {
   lat: number;
   lon: number;
   parked: boolean;
+  /** D7 amendment (G3a-08): from a labelled synthetic replay receipt */
+  synthetic?: boolean;
+}
+
+/** D7 amendment (G3a-08): QNX computes the top-level flag (true only if EVERY
+ * record is synthetic). The UI labels the history as synthetic whenever ANY
+ * record is, so mixed live + synthetic data is never shown unlabelled. */
+export function historyHasSynthetic(h: HistoryResponse): boolean {
+  return h.synthetic === true || (h.records ?? []).some((r) => r.synthetic === true);
 }
 
 export interface HistoryResponse {
