@@ -57,3 +57,14 @@
 | D-AI-03 | Submitters can self-declare `source=rules` | ACCEPT: writers may only submit `ai`; `rules` text is produced by QNX itself |
 | Minors | Receipts vs "times" wording; `tt_detect` holding the HMAC key while parsing input; the referee checks numbers, not claims | ACCEPT: fix the wording; split key use from the parser if feasible; state the referee's scope honestly ("verifies every number and receipt, not interpretations") |
 | Judges | A visible trust anchor: one live rejected hallucination in the X-ray, receipt provenance on each insight, a counts-only flow diagram | ACCEPT: Web + specialist, in T-AI-1/T-WEB-5 |
+
+## D7 (Dec 5, ~20:40): AI detective contract (APPROVED, additive)
+- As proposed in `tt/httpd:telltale/qnx/HANDOFF.md` §D7:
+  - `GET /api/facts` (counts only; `evidence` per fact);
+  - `GET /api/insights` (accepted only; `source: ai|rules`; `verified: numbers-and-receipts`);
+  - `POST /api/insights` (text template only, so writers can only produce `ai`; G0-04 gate);
+  - SSE `fact`, `insight`, `obd_request`;
+  - `/api/history` derived from ledger receipts with a per-record `synthetic`;
+  - `obd_unblock` → `{"ok":true,"pending":true}` until the uid-205 confirm.
+- **Captain note:** cache the chain verification behind `/api/facts`: re-verify only when the ledger head changes, so reads stay fast on QEMU. Owner: specialist, in T-AI-1.
+- Web follow-up: **T-WEB-5** (insights UI with a visible live rejection of a hallucination, receipt provenance per insight, and a counts-only flow diagram in the X-ray).
