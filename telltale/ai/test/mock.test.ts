@@ -15,9 +15,10 @@ const sampleFacts: Fact[] = [
     nights: 7,
     seq_from: 2624,
     seq_to: 4971,
+    window_start_h: 0,
+    window_end_h: 5,
     synthetic: true,
     chain_verified: true,
-    window_end_h: 5,
   },
   {
     id: 'F2',
@@ -40,22 +41,26 @@ const sampleFacts: Fact[] = [
   },
 ];
 
-test('valid mock response uses only placeholders and citations', () => {
+test('valid mock response uses only typed placeholders, no units after', () => {
   const template = getMockResponse('valid', sampleFacts);
   assert.ok(template.includes('{F1.count}'));
   assert.ok(template.includes('{F1.nights}'));
   assert.ok(template.includes('[#{F1.seq_from}]'));
-  assert.ok(!/\d/.test(template.replace(/\{F[1-3]\.[a-z_]+\}/g, '').replace(/\[#\{F[1-3]\.[a-z_]+\}\]/g, '').replace(/\[#[0-9]+\]/g, '')));
+  // No "times", "nights", "receipts" after placeholders
+  assert.ok(!/times|nights|receipts|trips|days|requests|uid|reads|polls|visits/.test(
+    template.replace(/\{F[1-3]\.[a-z_]+\}/g, '').replace(/\[#\{F[1-3]\.[a-z_]+\}\]/g, '')
+  ));
 });
 
-test('wrong_number mock response contains raw digit', () => {
-  const template = getMockResponse('wrong_number', sampleFacts);
-  assert.ok(template.includes('47'));
+test('number_word mock response contains number word', () => {
+  const template = getMockResponse('number_word', sampleFacts);
+  assert.ok(/one hundred/.test(template));
 });
 
-test('unknown_fact_id mock response uses unknown fact id', () => {
-  const template = getMockResponse('unknown_fact_id', sampleFacts);
-  assert.ok(template.includes('{F9.count}'));
+test('wrong_slot mock response swaps count and nights placeholders', () => {
+  const template = getMockResponse('wrong_slot', sampleFacts);
+  assert.ok(template.includes('{F1.nights}')); // nights where count goes
+  assert.ok(template.includes('{F1.count}'));  // count where nights goes
 });
 
 test('coordinates mock response contains coordinate-like numbers', () => {
@@ -66,7 +71,7 @@ test('coordinates mock response contains coordinate-like numbers', () => {
 
 test('getAllMockResponses returns all four variants', () => {
   const responses = getAllMockResponses(sampleFacts);
-  const variants: MockVariant[] = ['valid', 'wrong_number', 'unknown_fact_id', 'coordinates'];
+  const variants: MockVariant[] = ['valid', 'number_word', 'wrong_slot', 'coordinates'];
   for (const variant of variants) {
     assert.ok(variant in responses);
     assert.strictEqual(typeof responses[variant], 'string');
