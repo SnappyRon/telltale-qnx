@@ -576,7 +576,8 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
                 o += (size_t)snprintf(out + o, cap - o, "%s", val);
                 char fid[3] = {id[0], id[1], '\0'};
                 cite(cited, cited_cap, fid);
-                after_value = ph->kind == PH_COUNT;
+                /* G3a-02: no unit may follow ANY rendered number (count, receipt, uid). */
+                after_value = ph->kind == PH_COUNT || ph->kind == PH_SEQ || ph->kind == PH_UID;
             }
             p = e + 1;
             continue;
