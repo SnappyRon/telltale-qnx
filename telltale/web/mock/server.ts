@@ -12,6 +12,7 @@ import type {
   LedgerEntry,
   LedgerVerifyResult,
   ObdDeviceState,
+  PendingLoosening,
   PrecisionLevel,
   PrivacyMode,
   SSEEventMap,
@@ -171,6 +172,13 @@ export function createMockServer(options?: {
   let unfollowSinceTsMs: number | null = null;
   let unfollowRefusedCount = 0;
   let unfollowCloudDisclosures = 0;
+  let pendingRequest: PendingLoosening | null = null;
+  let pendingExpiryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // ADR-0006 30s lease tracking per off-car recipient & coalesced refusal summary counter.
+  const LEASE_MS = 30_000;
+  let lastLeaseByClient: Partial<Record<ClientId, { tsMs: number; precision: PrecisionLevel }>> = {};
+  let unloggedCloudRefusals = 0;
 
   let flows: Record<ClientId, ClientFlow> = {
     navigation: { client: 'navigation', precision: 'exact', served: 8, refused: 0, leaves_car: false },
@@ -252,25 +260,54 @@ export function createMockServer(options?: {
     ledger = [];
     lastLedgerMac = GENESIS_PREV_MAC;
     disclosureSeq = 0;
-    const startTs = Date.now() - 4_000;
+    lastLeaseByClient = {};
+    unloggedCloudRefusals = 0;
+    const startTs = Date.now() - 95_000;
     const wp0 = SYDNEY_ROUTE[0];
     const wp1 = SYDNEY_ROUTE[1];
     appendLedger(disclosureSeq++, 'cloud', 'exact', `${wp0.lat.toFixed(6)},${wp0.lon.toFixed(6)}`, startTs);
-    appendLedger(disclosureSeq++, 'insurer', 'speed', `${wp0.kmh}km/h`, startTs + 500);
-    appendLedger(disclosureSeq++, 'cloud', 'exact', `${wp1.lat.toFixed(6)},${wp1.lon.toFixed(6)}`, startTs + 1500);
-    appendLedger(disclosureSeq++, 'insurer', 'speed', `${wp1.kmh}km/h`, startTs + 2000);
+    appendLedger(disclosureSeq++, 'insurer', 'speed', `${wp0.kmh}km/h`, startTs + 15_000);
+    appendLedger(disclosureSeq++, 'cloud', 'exact', `${wp1.lat.toFixed(6)},${wp1.lon.toFixed(6)}`, startTs + 35_000);
+    appendLedger(disclosureSeq++, 'insurer', 'speed', `${wp1.kmh}km/h`, startTs + 50_000);
+    lastLeaseByClient.cloud = { tsMs: startTs + 35_000, precision: 'exact' };
+    lastLeaseByClient.insurer = { tsMs: startTs + 50_000, precision: 'speed' };
   }
 
-  function recordClientDisclosure(client: ClientId, precision: PrecisionLevel, data: string) {
+  function flushRefusalSummary(tsMs: number) {
+    if (unloggedCloudRefusals <= 0) return;
+    const count = unloggedCloudRefusals;
+    unloggedCloudRefusals = 0;
+    if (ledger.length < 256) {
+      appendLedger(disclosureSeq++, 'guardian', 'refused', `cloud:${count}`, tsMs);
+    }
+  }
+
+  function recordClientDisclosure(
+    client: ClientId,
+    precision: PrecisionLevel,
+    data: string,
+    forceReceipt = false,
+  ) {
     const tsMs = Date.now();
     flows[client].served += 1;
+    // INTERFACES S2: navigation stays in-car, is never receipted, and never emits SSE disclosure events.
+    if (!flows[client].leaves_car) {
+      return;
+    }
     if (mode === 'unfollow' && client === 'cloud') {
       unfollowCloudDisclosures += 1;
     }
-    // Monotonic sequence shared across SSE disclosure stream and signed external ledger entries.
     const seq = disclosureSeq++;
-    if (flows[client].leaves_car && ledger.length < 256) {
+    // ADR-0006 lease model: write one receipt per off-car recipient per 30 s (or when precision changes / forced).
+    const prevLease = lastLeaseByClient[client];
+    const leaseDue =
+      forceReceipt ||
+      !prevLease ||
+      prevLease.precision !== precision ||
+      tsMs - prevLease.tsMs >= LEASE_MS;
+    if (leaseDue && ledger.length < 256) {
       appendLedger(seq, client, precision, data, tsMs);
+      lastLeaseByClient[client] = { tsMs, precision };
     }
     emitSSE('disclosure', { seq, client, precision, ts_ms: tsMs });
   }
@@ -285,26 +322,86 @@ export function createMockServer(options?: {
     }
     if (mode === 'unfollow' && reason !== 'dormant') {
       unfollowRefusedCount += 1;
+      if (client === 'cloud') {
+        unloggedCloudRefusals += 1;
+        if (unloggedCloudRefusals >= 10) {
+          flushRefusalSummary(tsMs);
+        }
+      }
     }
     emitSSE('refusal', { client, reason, ts_ms: tsMs });
   }
 
+  function modeStrictness(m: PrivacyMode): number {
+    return m === 'sharing' ? 0 : m === 'discreet' ? 1 : 2;
+  }
+
+  function clearPendingRequest(reason?: 'expired' | 'cancelled' | 'committed') {
+    if (pendingExpiryTimer) {
+      clearTimeout(pendingExpiryTimer);
+      pendingExpiryTimer = null;
+    }
+    if (pendingRequest && reason) {
+      const prev = pendingRequest;
+      pendingRequest = null;
+      emitSSE('mode_request', {
+        mode: prev.mode,
+        status: reason,
+        seq: prev.seq,
+        ts_ms: Date.now(),
+      });
+    } else {
+      pendingRequest = null;
+    }
+  }
+
+  function holdLooseningRequest(nextMode: 'sharing' | 'discreet') {
+    if (pendingRequest) {
+      clearPendingRequest('cancelled');
+    }
+    const tsMs = Date.now();
+    flushRefusalSummary(tsMs);
+    const reqEntry = appendLedger(disclosureSeq++, 'driver', 'mode-request', nextMode, tsMs);
+    pendingRequest = {
+      mode: nextMode,
+      since_ts_ms: tsMs,
+      seq: reqEntry.seq,
+    };
+    emitSSE('mode_request', {
+      mode: nextMode,
+      status: 'held',
+      seq: reqEntry.seq,
+      ts_ms: tsMs,
+    });
+    // C1/D6: expires automatically after 15 s if not confirmed on the in-car QNX console (uid 205).
+    pendingExpiryTimer = setTimeout(() => {
+      pendingExpiryTimer = null;
+      clearPendingRequest('expired');
+    }, 15_000);
+  }
+
   function setPrivacyMode(nextMode: PrivacyMode) {
     const prevMode = mode;
+    const tsMs = Date.now();
+    if (pendingRequest) {
+      clearPendingRequest(pendingRequest.mode === nextMode ? 'committed' : 'cancelled');
+    }
+    flushRefusalSummary(tsMs);
     mode = nextMode;
     syncFlowPrecisions();
-    if (nextMode === 'unfollow' && prevMode !== 'unfollow') {
-      const tsMs = Date.now();
-      const modeEntry = appendLedger(disclosureSeq++, 'driver', 'mode', 'unfollow', tsMs);
-      unfollowSinceSeq = modeEntry.seq;
-      unfollowSinceTsMs = tsMs;
-      unfollowRefusedCount = 0;
-      unfollowCloudDisclosures = 0;
-    } else if (nextMode !== 'unfollow') {
-      unfollowSinceSeq = null;
-      unfollowSinceTsMs = null;
-      unfollowRefusedCount = 0;
-      unfollowCloudDisclosures = 0;
+    if (nextMode !== prevMode) {
+      const modeEntry = appendLedger(disclosureSeq++, 'driver', 'mode', nextMode, tsMs);
+      if (nextMode === 'unfollow') {
+        unfollowSinceSeq = modeEntry.seq;
+        unfollowSinceTsMs = tsMs;
+        unfollowRefusedCount = 0;
+        unfollowCloudDisclosures = 0;
+      } else {
+        unfollowSinceSeq = null;
+        unfollowSinceTsMs = null;
+        unfollowRefusedCount = 0;
+        unfollowCloudDisclosures = 0;
+      }
     }
     emitSSE('mode', { mode });
     // Mirror generation revocation on open cloud handle when transitioning to unfollow.
@@ -382,6 +479,7 @@ export function createMockServer(options?: {
     sosReleased = true;
     syncFlowPrecisions();
     const tsMs = Date.now();
+    flushRefusalSummary(tsMs);
     // Placeholder mock values (not QNX measurements).
     const MOCK_CRASH_LATENCY_US = 38;
     const MOCK_SOS_E2E_LATENCY_US = 112;
@@ -391,7 +489,7 @@ export function createMockServer(options?: {
       ts_ms: tsMs,
     });
     const pos = currentPosition();
-    recordClientDisclosure('sos', 'exact', `${pos.lat.toFixed(6)},${pos.lon.toFixed(6)}`);
+    recordClientDisclosure('sos', 'exact', `${pos.lat.toFixed(6)},${pos.lon.toFixed(6)}`, true);
   }
 
   function triggerKillGuardian() {
@@ -404,7 +502,7 @@ export function createMockServer(options?: {
     emitSSE('guardian_restart', {
       pid: guardianPid,
       downtime_ms: lastRestartMs,
-      mode_restored: true,
+      mode_restored: mode,
     });
     // Verify fail-closed immediately: if in unfollow, cloud attempt is refused right after restart.
     if (mode === 'unfollow') {
@@ -500,6 +598,7 @@ export function createMockServer(options?: {
   function resetDemoState(restartScenario = autoplayEnabled) {
     stopNonCompliantStorm();
     clearScenarioTimers();
+    clearPendingRequest();
     routeIdx = 0;
     mode = 'sharing';
     sosReleased = false;
@@ -613,6 +712,9 @@ export function createMockServer(options?: {
         verified: verifyLedgerChain(ledger).ok,
       };
     }
+    if (pendingRequest !== null) {
+      snapshot.pending = { ...pendingRequest };
+    }
     return snapshot;
   }
 
@@ -641,23 +743,27 @@ export function createMockServer(options?: {
     }
 
     const rawOrigin = req.headers.origin;
-    if (rawOrigin !== undefined) {
-      const originStr = (Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin).trim();
-      try {
-        const originUrl = new URL(originStr);
-        if (originUrl.protocol !== 'http:') {
-          return `Disallowed Origin scheme: ${originUrl.protocol}`;
-        }
-        const normalizedOrigin = originUrl.origin.toLowerCase();
-        if (!allowedOrigins.has(normalizedOrigin)) {
-          return `Foreign Origin rejected (${originUrl.origin})`;
-        }
-        if (originUrl.host.toLowerCase() !== normalizedHost) {
-          return `Origin/Host mismatch (${originUrl.host} !== ${hostHeader})`;
-        }
-      } catch {
-        return `Invalid Origin header: ${originStr}`;
+    if (rawOrigin === undefined) {
+      return 'Missing Origin header (N1)';
+    }
+    const originStr = (Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin).trim();
+    if (!originStr) {
+      return 'Empty Origin header (N1)';
+    }
+    try {
+      const originUrl = new URL(originStr);
+      if (originUrl.protocol !== 'http:') {
+        return `Disallowed Origin scheme: ${originUrl.protocol}`;
       }
+      const normalizedOrigin = originUrl.origin.toLowerCase();
+      if (!allowedOrigins.has(normalizedOrigin)) {
+        return `Foreign Origin rejected (${originUrl.origin})`;
+      }
+      if (originUrl.host.toLowerCase() !== normalizedHost) {
+        return `Origin/Host mismatch (${originUrl.host} !== ${hostHeader})`;
+      }
+    } catch {
+      return `Invalid Origin header: ${originStr}`;
     }
 
     const rawCt = req.headers['content-type'];
@@ -698,12 +804,26 @@ export function createMockServer(options?: {
         sendJson(res, 200, { ok: true });
         return;
       case 'unfollow_discreet':
-        setPrivacyMode('discreet');
-        sendJson(res, 200, { ok: true });
+        if (modeStrictness('discreet') < modeStrictness(mode)) {
+          holdLooseningRequest('discreet');
+          sendJson(res, 200, { ok: true, pending: true });
+        } else {
+          setPrivacyMode('discreet');
+          sendJson(res, 200, { ok: true });
+        }
         return;
       case 'unfollow_off':
         stopNonCompliantStorm();
-        setPrivacyMode('sharing');
+        if (modeStrictness('sharing') < modeStrictness(mode)) {
+          holdLooseningRequest('sharing');
+          sendJson(res, 200, { ok: true, pending: true });
+        } else {
+          setPrivacyMode('sharing');
+          sendJson(res, 200, { ok: true });
+        }
+        return;
+      case 'cancel_request':
+        clearPendingRequest('cancelled');
         sendJson(res, 200, { ok: true });
         return;
       case 'crash':
@@ -889,6 +1009,7 @@ export function createMockServer(options?: {
     clearInterval(heartbeatTimer);
     stopNonCompliantStorm();
     clearScenarioTimers();
+    clearPendingRequest();
     for (const client of sseClients) {
       client.end();
     }

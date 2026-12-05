@@ -23,6 +23,14 @@ const FORBIDDEN_PATTERNS: ReadonlyArray<RegExp> = [
   /\b(?:AirTag|Apple|Tile|SmartTag|Mercedes|Tesla|Ford|FCA|Toyota|Porsche|BMW|OnStar|AirGuard)\b/i,
 ];
 
+const DRIVER_FORBIDDEN_ENGINEERING: ReadonlyArray<RegExp> = [
+  /\buid\s*\d+/i,
+  /\bpid\s*\d+/i,
+  /\bFIFO\b/,
+  /\/dev\/[a-z]/,
+  /\b[0-9a-f]{32,64}\b/i,
+];
+
 function collectFilesRecursive(dir: string): string[] {
   const out: string[] = [];
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -100,31 +108,53 @@ async function confirmIfHeld(baseUrl: string): Promise<void> {
 async function main() {
   const targetUrl = process.env.VERIFY_URL?.replace(/\/+$/, '');
   const externalTarget = Boolean(targetUrl);
+  const w22LiveUrl = process.env.W22_LIVE_URL?.replace(/\/+$/, '');
   console.log(
-    `=== Verifying T-WEB-3 Acceptance Criteria (W1–W15) [${
+    `=== Verifying T-WEB-4 Acceptance Criteria (W1–W22) [${
       externalTarget ? targetUrl : 'in-process mock'
     }] ===`,
   );
 
-  // W4a / W10: Bundle gzipped size check (< 500 KB)
+  // W4a / W10 / W18 / M3: Bundle gzipped size check (< 150 KB JS+CSS excluding fonts; < 500 KB total)
   if (!fs.existsSync(DIST_DIR)) {
     throw new Error('W1/W4 FAIL: dist/ directory not found.');
   }
   const distFiles = collectFilesRecursive(DIST_DIR);
   let totalRawBytes = 0;
   let totalGzipBytes = 0;
+  let appOnlyGzipBytes = 0;
+  let fontFileCount = 0;
   for (const f of distFiles) {
     const buf = fs.readFileSync(f);
+    const gz = zlib.gzipSync(buf).length;
     totalRawBytes += buf.length;
-    totalGzipBytes += zlib.gzipSync(buf).length;
+    totalGzipBytes += gz;
+    if (f.endsWith('.woff2')) {
+      fontFileCount += 1;
+    } else {
+      appOnlyGzipBytes += gz;
+    }
   }
   const totalGzipKb = totalGzipBytes / 1024;
+  const appOnlyGzipKb = appOnlyGzipBytes / 1024;
   console.log(
-    `[W4/W10] dist/ total raw: ${(totalRawBytes / 1024).toFixed(2)} KB, gzipped: ${totalGzipKb.toFixed(2)} KB (limit: 500 KB)`,
+    `[W4/W10/W18] dist/ total raw: ${(totalRawBytes / 1024).toFixed(2)} KB, total gzipped: ${totalGzipKb.toFixed(2)} KB (limit 500 KB), JS+CSS+HTML gzipped: ${appOnlyGzipKb.toFixed(2)} KB (W18 limit: 150 KB)`,
   );
   if (totalGzipKb >= 500) {
-    throw new Error(`W4/W10 FAIL: Gzipped bundle ${totalGzipKb.toFixed(2)} KB exceeds 500 KB.`);
+    throw new Error(`W4/W10 FAIL: Total gzipped bundle ${totalGzipKb.toFixed(2)} KB exceeds 500 KB.`);
   }
+  if (appOnlyGzipKb >= 150) {
+    throw new Error(`W18 FAIL: JS+CSS gzipped ${appOnlyGzipKb.toFixed(2)} KB exceeds 150 KB.`);
+  }
+  if (fontFileCount !== 5) {
+    throw new Error(`M3 FAIL: Expected 5 self-hosted OFL woff2 font files in dist/fonts/, found ${fontFileCount}`);
+  }
+  // W22: verify single-file build (no separate .js or .css files in dist/)
+  const separateBundles = distFiles.filter((f) => f.endsWith('.js') || f.endsWith('.css'));
+  if (separateBundles.length > 0) {
+    throw new Error(`W22 FAIL: Expected single-file inlined index.html, found separate assets: ${separateBundles.join(', ')}`);
+  }
+  console.log('[M3/W22] 5 self-hosted OFL woff2 fonts + single-file inlined dist/index.html verified.');
 
   // W7a: Verify mock/ and src/ contain no hard-coded latency/downtime described as "measured"
   for (const relDir of ['mock', 'src']) {
@@ -183,7 +213,7 @@ async function main() {
     page.on('request', (req) => {
       const u = new URL(req.url());
       if (u.origin !== expectedOrigin) {
-        throw new Error(`W4 FAIL: Cross-origin request made to ${req.url()}`);
+        throw new Error(`W4/W18 FAIL: Cross-origin request made to ${req.url()}`);
       }
       if (staticLoaded) {
         runtimeRequests.push(u.pathname);
@@ -220,7 +250,7 @@ async function main() {
     for (let attempt = 1; ; ++attempt) {
       await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
       try {
-        await page.waitForSelector('.cockpit-shell', { timeout: externalTarget ? 8000 : 30000 });
+        await page.waitForSelector('[data-testid="driver-view"]', { timeout: externalTarget ? 8000 : 30000 });
         break;
       } catch (e) {
         if (!externalTarget || attempt >= 3) throw e;
@@ -256,11 +286,33 @@ async function main() {
     }
     console.log(`[W8] /api/history returned synthetic=${histJson.synthetic}`);
 
-    // Initial sharing check + D4 badge check
-    const initialMode = await page.textContent('[data-testid="topbar-mode-pill"]');
-    if (!initialMode?.includes('SHARING')) {
-      throw new Error(`Expected initial SHARING mode, got: ${initialMode}`);
+    // Initial checks: D4 badge, M1/M2 tiles, zero engineering identifiers in Driver view
+    const tileMetas = await page.locator('.ll-tile-meta').allTextContents();
+    if (tileMetas.length !== 4 || tileMetas.some((t) => t.trim().length < 4)) {
+      throw new Error(`M2 FAIL: Expected 4 non-empty Driver tile middle metadata bands, got: ${JSON.stringify(tileMetas)}`);
     }
+    const driverText = (await page.textContent('[data-testid="driver-view"]')) ?? '';
+    for (const pat of DRIVER_FORBIDDEN_ENGINEERING) {
+      if (pat.test(driverText)) {
+        throw new Error(`Driver view leaked engineering identifier matching ${pat}`);
+      }
+    }
+    if (!externalTarget) {
+      const initialUnfollowLamp = await page.textContent('[data-testid="topbar-mode-pill"]');
+      if (!initialUnfollowLamp?.includes('Off')) {
+        throw new Error(`Expected initial Unfollow lamp Off, got: ${initialUnfollowLamp}`);
+      }
+      const initialTrackersLamp = await page.textContent('[data-testid="lamp-trackers"]');
+      if (!initialTrackersLamp?.includes('None flagged')) {
+        throw new Error(`M1 FAIL: Expected Trackers lamp "None flagged" in calm Sharing, got: ${initialTrackersLamp}`);
+      }
+      const watchingChipCount = await page.locator('[data-testid="driver-watching-chip"]').count();
+      if (watchingChipCount !== 1) {
+        throw new Error('M1 FAIL: Expected WATCHING chip for monitoring unknown BLE tag in calm Sharing');
+      }
+    }
+    console.log('[M1/M2] Driver view state, non-hollow tiles, and zero engineering identifiers verified.');
+
     const mockBadgeCount = await page.locator('[data-testid="mock-data-badge"]').count();
     if (isMock && mockBadgeCount !== 1) {
       throw new Error('W7 FAIL: MOCK DATA badge missing when source="mock"');
@@ -276,7 +328,36 @@ async function main() {
       console.log(`[W7] Topbar badge verified: "${badgeText}"`);
     }
 
-    // W8: Synthetic week label in DetectionsPanel
+    // F-04 / W17 / W20: Verify pixel-identical TopBar geometry across Driver <-> QNX X-ray toggle via 'X' key
+    const driverHeaderRect = await page.locator('[data-testid="lampline-topbar"]').boundingBox();
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="xray-view"]');
+    const xrayHeaderRect = await page.locator('[data-testid="lampline-topbar"]').boundingBox();
+    if (
+      !driverHeaderRect ||
+      !xrayHeaderRect ||
+      Math.round(driverHeaderRect.height) !== 88 ||
+      Math.round(driverHeaderRect.height) !== Math.round(xrayHeaderRect.height) ||
+      Math.round(driverHeaderRect.x) !== Math.round(xrayHeaderRect.x)
+    ) {
+      throw new Error(
+        `F-04 FAIL: Header geometry shifted on toggle: driver=${JSON.stringify(driverHeaderRect)} xray=${JSON.stringify(xrayHeaderRect)}`,
+      );
+    }
+    const xrayPressed = await page.getAttribute('[data-testid="view-toggle-xray"]', 'aria-pressed');
+    if (xrayPressed !== 'true') {
+      throw new Error(`W20 FAIL: Expected aria-pressed="true" on QNX X-ray toggle, got ${xrayPressed}`);
+    }
+    console.log('[F-04/W17/W20] Shared 88px TopBar geometry identical across X toggle (Δx=0, Δh=0).');
+
+    // W8: Synthetic week label in X-ray history panel (wait briefly for staged bootstrap fetchHistory on QEMU)
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="synthetic-week-label"]')
+          ?.textContent?.includes('synthetic week (simulated)'),
+      { timeout: 6000 },
+    );
     const synthLabel = (await page.textContent('[data-testid="synthetic-week-label"]'))?.trim();
     if (!synthLabel?.includes('synthetic week (simulated)')) {
       throw new Error(`W8 FAIL: Missing "synthetic week (simulated)" label, got "${synthLabel}"`);
@@ -317,14 +398,14 @@ async function main() {
     const guardianText = await page.textContent('[data-testid="guardian-panel"]');
     const bodyText = (await page.textContent('body')) ?? '';
 
-    console.log(`[W2/W3] Final mode pill: "${finalMode?.trim()}"`);
+    console.log(`[W2/W3] Final Unfollow lamp: "${finalMode?.trim()}"`);
     console.log(`[W2/W7/W13] SOS guardian latency label: "${sosLatency?.trim()}"`);
     console.log(`[D3/W13] SOS e2e latency label: "${sosE2eLatency?.trim()}"`);
     console.log(`[W2/W7] Guardian downtime label: "${guardianDowntime?.trim()}"`);
     console.log(`[W2/W3] Ledger verify badge: "${verifyBadge?.trim()}"`);
 
-    if (!finalMode?.includes('UNFOLLOW')) {
-      throw new Error(`W3 FAIL: Expected UNFOLLOW mode at end of scenario, got ${finalMode}`);
+    if (!finalMode?.includes('On')) {
+      throw new Error(`W3 FAIL: Expected UNFOLLOW On at end of scenario, got ${finalMode}`);
     }
     const expectedTimingTag = isMock ? '(mock)' : '(emulated)';
     if (!sosLatency?.includes(expectedTimingTag)) {
@@ -340,33 +421,29 @@ async function main() {
         `W7/W6 FAIL: Guardian downtime missing "${expectedTimingTag}" label: ${guardianDowntime}`,
       );
     }
-    if (!verifyBadge?.includes('TAMPER DETECTED')) {
-      throw new Error(`W2/W3 FAIL: Expected TAMPER DETECTED badge, got ${verifyBadge}`);
+    if (!verifyBadge || !/Copy: edit caught at #\d+/.test(verifyBadge)) {
+      throw new Error(`W2/W3/F-12 FAIL: Expected copy-test badge "Copy: edit caught at #<n>", got ${verifyBadge}`);
     }
     if (!guardianText?.includes('Fail-closed')) {
       throw new Error('W2/W3 FAIL: Expected Guardian fail-closed restart confirmation.');
     }
 
-    // W12: Verify ProofCard in unfollow (tamper path red -> re-verify intact -> values match API)
+    // F-12 / W12: Verify ProofCard in unfollow (copy-test keeps live log verified & Receipts lamp unlit; re-verify clears copy-test)
     const proofCard = page.locator('[data-testid="proof-card"]');
     await proofCard.waitFor({ state: 'visible' });
-    const proofClassTampered = await proofCard.getAttribute('class');
-    const proofStatusTampered = (await page.textContent('[data-testid="proof-verify-status"]'))?.trim();
-    if (!proofClassTampered?.includes('proof-card-tampered')) {
-      throw new Error(`W12 FAIL: Proof card did not turn red on tamper: ${proofClassTampered}`);
+    const receiptsLamp = (await page.textContent('[data-testid="lamp-receipts"]'))?.trim();
+    if (!receiptsLamp?.includes('Verified')) {
+      throw new Error(`F-12 FAIL: Copy-test tamper must keep topbar Receipts lamp Verified, got: ${receiptsLamp}`);
     }
-    if (!proofStatusTampered || !/log altered at entry #\d+/.test(proofStatusTampered)) {
-      throw new Error(`W12 FAIL: Unexpected tamper status on proof card: ${proofStatusTampered}`);
-    }
-    console.log(`[W12] Proof card tamper state verified: "${proofStatusTampered}"`);
+    console.log(`[F-12/W12] Copy-test caught while live Receipts lamp stayed Verified.`);
 
-    // Re-verify intact chain and check live API numbers match ProofCard
+    // Re-verify intact chain and check live API numbers match ProofCard (bracketed for live refusal rate)
     await page.click('button:has-text("Verify Chain")');
     await page.waitForFunction(
       () =>
         document
-          .querySelector('[data-testid="proof-verify-status"]')
-          ?.textContent?.includes('signed log verified'),
+          .querySelector('[data-testid="ledger-verify-badge"]')
+          ?.textContent?.includes('Chain verified'),
       { timeout: 3000 },
     );
     const unfollowState = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
@@ -381,14 +458,10 @@ async function main() {
     if (!unfollowState.proof || !unfollowState.proof.verified || unfollowState.proof.cloud_disclosures !== 0) {
       throw new Error(`W12 FAIL: Unexpected /api/state proof: ${JSON.stringify(unfollowState.proof)}`);
     }
-    // The DOM follows /api/state on a 1.5 s poll. On a live QNX target the
-    // refused counter keeps moving (noncompliant cloud retries), so bracket the
-    // DOM read between two API reads: the card must show a value inside that
-    // window (it may lag by one poll), and cloud disclosures must match exactly.
     type ProofNow = { proof?: { refused: number; cloud_disclosures: number } };
     let lastSample = '';
     let matched = false;
-    let statePolls = 0; // page-side /api/state responses during this check
+    let statePolls = 0;
     const countPoll = (r: { url(): string }) => {
       if (r.url().endsWith('/api/state')) statePolls++;
     };
@@ -401,7 +474,6 @@ async function main() {
       const after = (await (await fetch(`${baseUrl}/api/state`)).json()) as ProofNow;
       lastSample = `DOM(refused=${domRefused}, cloud=${domCloud}) vs API before=${JSON.stringify(before.proof)} after=${JSON.stringify(after.proof)}; page state polls so far=${statePolls}`;
       if (before.proof && after.proof) {
-        // One 1.5 s poll of lag at the live refusal rate (~4/s on target B).
         const lo = Math.min(before.proof.refused, after.proof.refused) - 10;
         const hi = Math.max(before.proof.refused, after.proof.refused);
         matched = domRefused >= lo && domRefused <= hi && domCloud === after.proof.cloud_disclosures;
@@ -411,11 +483,19 @@ async function main() {
     if (!matched) {
       throw new Error(`W12 FAIL: ProofCard mismatch ${lastSample}`);
     }
-    console.log(
-      `[W12] Proof card intact verified ✓ (${lastSample})`,
-    );
+    console.log(`[W12] Proof card intact verified ✓ (${lastSample})`);
 
-    // W9a: Verify 403 enforcement on POST /api/control against mock/server
+    // W9a / N1: Verify 403 enforcement on POST /api/control against mock/server (incl. missing Origin per N1)
+    await assertRawHttp403(
+      baseUrl,
+      'missing Origin (N1)',
+      {
+        Host: new URL(baseUrl).host,
+        'Content-Type': 'application/json',
+        'X-Telltale-Driver': '1',
+      },
+      '{"action":"unfollow_off"}',
+    );
     await assert403(
       baseUrl,
       'form-encoded',
@@ -487,53 +567,50 @@ async function main() {
       '[W9] POST /api/control 403 rejections verified (form-encoded, headerless, foreign/null Origin, spoofed Host).',
     );
 
-    // W9b: Verify in-car 2-second hold confirmation for unfollow_off + required headers on UI POST
-    const resumeBtn = page.locator('[data-testid="hold-resume-sharing-btn"]');
-    await resumeBtn.waitFor({ state: 'visible' });
-    const preClickControls = controlRequests.length;
-    await resumeBtn.click();
-    await new Promise((r) => setTimeout(r, 350));
-    const modeAfterShortClick = await page.textContent('[data-testid="topbar-mode-pill"]');
-    if (!modeAfterShortClick?.includes('UNFOLLOW')) {
-      throw new Error(`W9 FAIL: Short click on Resume Sharing changed mode to ${modeAfterShortClick}`);
+    // W17 / D6: Switch back to Driver view via 'X' and verify D6 pending loosening + cancel_request
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="driver-view"]');
+    await page.click('[data-testid="driver-mode-sharing"]');
+    await page.waitForSelector('[data-testid="driver-pending-panel"]');
+    const pendDescribedBy = await page.getAttribute('[data-testid="driver-mode-sharing"]', 'aria-describedby');
+    if (pendDescribedBy !== 'pend-h') {
+      throw new Error(`D6/W20 FAIL: Expected aria-describedby="pend-h" on requested segment, got ${pendDescribedBy}`);
     }
-    if (controlRequests.length !== preClickControls) {
-      throw new Error('W9 FAIL: Short click should not send POST /api/control');
+    const pendingModeLamp = await page.textContent('[data-testid="topbar-mode-pill"]');
+    if (!pendingModeLamp?.includes('On')) {
+      throw new Error(`D6 FAIL: Mode must remain Unfollow while loosening is pending, got ${pendingModeLamp}`);
     }
+    await page.click('[data-testid="cancel-request-btn"]');
+    await page.waitForSelector('[data-testid="driver-pending-panel"]', { state: 'detached' });
 
-    // Now hold for 2.2s via pointer down -> wait -> pointer up
-    const box = await resumeBtn.boundingBox();
-    if (!box) throw new Error('W9 FAIL: Hold-to-Resume button has no bounding box');
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await new Promise((r) => setTimeout(r, 2250));
-    await page.mouse.up();
     if (externalTarget) {
-      await new Promise((r) => setTimeout(r, 400));
+      // Also verify real in-car console confirmation via ttctl (uid 205) on live QNX:
+      await page.click('[data-testid="driver-mode-sharing"]');
+      await page.waitForSelector('[data-testid="driver-pending-panel"]');
       await confirmIfHeld(baseUrl);
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelector('[data-testid="topbar-mode-pill"]')
+            ?.textContent?.includes('Off'),
+        { timeout: 4000 },
+      );
+      const proofAfterConfirm = await page.locator('[data-testid="proof-card"]').count();
+      if (proofAfterConfirm !== 0) {
+        throw new Error('W12/C1 FAIL: Proof card must disappear after in-car console confirms Sharing');
+      }
+      console.log('[C1/D6/W12] Live in-car console confirm (ttctl uid 205) -> Sharing + Proof card hidden verified.');
     }
-    await page.waitForFunction(
-      () =>
-        document
-          .querySelector('[data-testid="topbar-mode-pill"]')
-          ?.textContent?.includes('SHARING'),
-      { timeout: 3000 },
-    );
 
     const resumePost = controlRequests.find((r) => r.body.includes('unfollow_off'));
-    if (!resumePost) {
-      throw new Error('W9 FAIL: Expected POST /api/control unfollow_off after 2s hold');
+    const cancelPost = controlRequests.find((r) => r.body.includes('cancel_request'));
+    if (!resumePost || !cancelPost) {
+      throw new Error('D6/W17 FAIL: Expected POST /api/control unfollow_off and cancel_request');
     }
     if (!resumePost.contentType.includes('application/json') || resumePost.driverHeader !== '1') {
-      throw new Error(
-        `W9 FAIL: UI control POST missing headers: ${JSON.stringify(resumePost)}`,
-      );
+      throw new Error(`W9 FAIL: UI control POST missing headers: ${JSON.stringify(resumePost)}`);
     }
-    const proofAfterResume = await page.locator('[data-testid="proof-card"]').count();
-    if (proofAfterResume !== 0) {
-      throw new Error('W12 FAIL: Proof card must disappear after returning to sharing');
-    }
-    console.log('[W9/W12] 2s hold confirmation, headers, and proof card hide-on-sharing verified.');
+    console.log('[D6/W17] Driver pending loosening (unfollow_off -> held -> cancel_request -> cleared) verified.');
 
     // D4 & W13: Verify missing `source` renders NO badge, and QNX source + missing `e2e_latency_us`
     // renders `(emulated)` gracefully with zero errors.
@@ -576,7 +653,7 @@ async function main() {
         body: 'id: 9001\nevent: crash\ndata: {"latency_us":42,"ts_ms":1796382533470}\n\n',
       });
     });
-    await qnxProbePage.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+    await qnxProbePage.goto(`${baseUrl}/?view=xray`, { waitUntil: 'domcontentloaded' });
     await qnxProbePage.waitForSelector('[data-testid="sos-latency"]');
     const qnxBadgeCount = await qnxProbePage.locator('[data-testid="mock-data-badge"]').count();
     const qnxSosText = (await qnxProbePage.textContent('[data-testid="sos-latency"]'))?.trim();
@@ -593,13 +670,15 @@ async function main() {
     await qnxProbePage.close();
     console.log('[W13] source="qnx" "(emulated)" label + missing e2e_latency_us handled gracefully.');
 
-    // W4b: Verify all runtime requests after static load were strictly /api/*
-    const nonApiRuntime = runtimeRequests.filter((p) => !p.startsWith('/api/'));
+    // W4b: Verify all runtime requests after static load were strictly /api/* (or fonts)
+    const nonApiRuntime = runtimeRequests.filter(
+      (p) => !p.startsWith('/api/') && !p.startsWith('/fonts/'),
+    );
     if (nonApiRuntime.length > 0) {
       throw new Error(`W4 FAIL: Unexpected non-/api/* runtime requests: ${nonApiRuntime.join(', ')}`);
     }
     console.log(
-      `[W4] Runtime requests strictly same-origin /api/* (${runtimeRequests.length} requests, 0 external)`,
+      `[W4/W18] Runtime requests strictly same-origin /api/* + self-hosted fonts (${runtimeRequests.length} requests, 0 external)`,
     );
 
     // W3/W10: Console errors check
@@ -608,10 +687,10 @@ async function main() {
     }
     console.log('[W3/W10] 0 console errors and 0 page errors across full scenario + controls.');
 
-    // W6/W11: Honest-scope rules check on rendered UI text
+    // W6/W11/W21: Honest-scope rules check on rendered UI text
     for (const pat of FORBIDDEN_PATTERNS) {
       if (pat.test(bodyText)) {
-        throw new Error(`W6/W11 FAIL: Forbidden claim matched ${pat} in rendered UI text.`);
+        throw new Error(`W6/W11/W21 FAIL: Forbidden claim matched ${pat} in rendered UI text.`);
       }
     }
     const requiredPhrases = [
@@ -630,9 +709,9 @@ async function main() {
     if (!fs.existsSync(noticesPath)) {
       throw new Error('W10 FAIL: THIRD_PARTY_NOTICES.md missing.');
     }
-    console.log('[W6/W10/W11] Honest-scope footer, brand-free UI compliance, and THIRD_PARTY_NOTICES.md verified.');
+    console.log('[W6/W10/W11/W21] Honest-scope footer, brand-free UI compliance, and THIRD_PARTY_NOTICES.md verified.');
 
-    // W5: Screenshot files check
+    // W5 / W19: Screenshot files check
     const expectedScreenshots = [
       '01-sharing.png',
       '02-ai-discovery.png',
@@ -642,15 +721,61 @@ async function main() {
       '06-crash-sos-release.png',
       '07-guardian-restart.png',
       '08-ledger-tamper.png',
+      'Driver-Sharing.png',
+      'Driver-Discovery.png',
+      'Driver-Discreet.png',
+      'Driver-Unfollow.png',
+      'Driver-Pending.png',
+      'Driver-Crash.png',
+      'Driver-Unfollow-1440.png',
+      'Driver-Unfollow-1280.png',
+      'Xray-Sharing.png',
+      'Xray-Discreet.png',
+      'Xray-Unfollow.png',
+      'Xray-Noncompliant.png',
+      'Xray-Unfollow-1440.png',
+      'Xray-Unfollow-1280.png',
+      'Xray-Pending.png',
+      'Xray-CrashSOS.png',
+      'Xray-GuardianRestart.png',
+      'Xray-Tamper.png',
     ];
     for (const shot of expectedScreenshots) {
       const p = path.join(WEB_ROOT, 'screenshots', shot);
       if (!fs.existsSync(p) || fs.statSync(p).size < 10_000) {
-        throw new Error(`W5 FAIL: Missing or empty screenshot ${shot}`);
+        throw new Error(`W5/W19 FAIL: Missing or empty screenshot ${shot}`);
       }
     }
-    console.log(`[W5] All ${expectedScreenshots.length} storyboard 1920x1080 screenshots verified.`);
-    console.log('=== ALL ACCEPTANCE CRITERIA (W1–W15) PASSED ===');
+    console.log(`[W5/W19] All ${expectedScreenshots.length} screenshots verified.`);
+
+    // W22: 10 consecutive page loads against live QNX server if W22_LIVE_URL is set
+    if (w22LiveUrl) {
+      console.log(`[W22] Running 10 consecutive page loads against ${w22LiveUrl}...`);
+      let livePasses = 0;
+      for (let i = 1; i <= 10; i++) {
+        const liveCtx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+        const livePage = await liveCtx.newPage();
+        const liveErrs: string[] = [];
+        livePage.on('pageerror', (e) => liveErrs.push(e.message));
+        try {
+          await livePage.goto(`${w22LiveUrl}/`, { waitUntil: 'domcontentloaded', timeout: 12000 });
+          await livePage.waitForSelector('[data-testid="driver-view"]', { timeout: 10000 });
+          if (liveErrs.length > 0) {
+            throw new Error(`pageerror: ${liveErrs.join('; ')}`);
+          }
+          livePasses += 1;
+          console.log(`  W22 load ${i}/10: OK`);
+        } finally {
+          await liveCtx.close();
+        }
+      }
+      if (livePasses !== 10) {
+        throw new Error(`W22 FAIL: Only ${livePasses}/10 live page loads succeeded`);
+      }
+      console.log('[W22] 10/10 consecutive live page loads passed.');
+    }
+
+    console.log('=== ALL ACCEPTANCE CRITERIA (W1–W22) PASSED ===');
   } finally {
     await browser.close();
     if (closeAll) closeAll();
