@@ -219,6 +219,12 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    /* Refuse a wrong identity before showing anything that looks like a
+     * working button (B5). Other errors are handled by the loop below. */
+    struct request probe;
+    if (read_pending(&probe) == -1 && errno == EACCES)
+        refused_exit();
+
     say("tt_button: in-car confirm button (uid %d, %s). Ctrl-C to stop.\n"
         "Waiting for a request to turn tracking back on...\n",
         (int)getuid(), TT_CONFIRM);
