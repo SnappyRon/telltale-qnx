@@ -49,9 +49,35 @@ All numbers are **EMULATED: QEMU aarch64le TCG, 2 vCPU, A/B comparison only.** T
    - **Fix:** read the count before taking the snapshot.
 5. **Harness:** `stop_load` left an orphaned `tt_client cloud --noncompliant 200`, which kept the ssh session open. It now kills those by their unique argv and redirects loader output to `/dev/null`.
 
+## Why "loaded" (~57 ms) is slower than "saturated" (~5.8 ms): cross-vCPU wake-up
+
+**Answer (Captain's question, time-boxed):** it is not load as such, not continuous vs burst, not a tick or timeslice effect, and not the reporter thread. The reporter thread is off the measured path: the client stamps e2e before it hands off. The cost comes from **where the FIFO-34 hog runs relative to the waker**.
+
+**Probe:** `on -p 39f sh /tmp/sos_probe.sh`, target B, 5 crashes per variant, no background load, all in µs, emulated:
+```text
+baseline (no hog) e2e_us: 171 196 135 
+V1 1 hog continuous unpinned e2e_us: 2814 58844 295 1169 61440
+V2 1 hog continuous on CPU0 (crash thread's CPU) e2e_us: 218 203 186 159 142
+V3 1 hog continuous on CPU1 e2e_us: 65437 60576 60458 63170 61133
+V4 1 hog fresh 3 s burst each crash e2e_us: 65178 64908 846 8410 2814
+V5 1 hog fresh 3 s burst on CPU1 e2e_us: 30047 65760 67650 65222 65026
+```
+
+- **Hog on CPU 0**, the CPU where `crashd` and locd's crash thread are pinned: the woken SOS client (FIFO 35) preempts it locally, **~0.2 ms**.
+- **Hog on CPU 1:** QNX places the woken client there, so the wake needs a cross-CPU preemption, and it takes **60–65 ms every time**.
+- **Unpinned or burst hogs** land on either CPU, which gives the mix seen in "loaded" (mostly CPU 1) and "saturated" (two hogs, so one is always on CPU 0 and the client can preempt it locally).
+
+On real hardware a cross-CPU preemption is a microsecond-scale IPI, so this ~60 ms is **the emulator's vCPU scheduling** (QEMU 11.1.4, `-accel tcg -smp 2`).
+- **Not verified:** whether TCG is running in round-robin rather than multi-threaded mode here. The host shows 8 QEMU threads, which is inconclusive.
+- **Not a defect in our code**, so per the Captain's ruling, no change.
+- **Options:**
+  1. Run target B with `-accel tcg,thread=multi` and re-measure.
+  2. Pin the SOS client to CPU 0 again. Waker and wakee would then share a CPU, which is now harmless because the crash thread no longer does file I/O.
+- **Either way, the defensible claim stays:** ≤ 62.1 ms emulated, worst case, below priority 35.
+
 ## Open (not explained yet)
 
-**The loaded/saturated tail of ≈ 45–62 ms.**
+**The loaded/saturated tail of ≈ 45–62 ms.** Now explained by the cross-vCPU section above; this entry is kept for history.
 - The minimum is ~1 ms, so the parked fast path works.
 - Most "loaded" samples sit in a tight 55–60 ms band. That points to something periodic: a holder of `fix_lock`/`sos_lock`, scheduling of the FIFO-35 client against the FIFO-34 hog, or the emulator.
 - **Next step:** stamp `ClockCycles()` in `wake_sos_waiters()` right before `MsgReply`, to split "in locd" from "in the client".

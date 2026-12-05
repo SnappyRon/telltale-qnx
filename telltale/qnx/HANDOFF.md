@@ -296,4 +296,8 @@ With load below priority 35, including both vCPUs saturated, the SOS client had 
 ### Open
 
 - A ≈ 45–62 ms tail under load. Next step: stamp `ClockCycles()` in `wake_sos_waiters()` just before `MsgReply`, to split time spent in `locd` from time spent in the client.
-- The filesystem (devb-virtio workers at a fixed 21) bounds every *report* path under load above 21. That is image configuration, not our code.
+- **Explained (Captain's question):** the ≈ 45–62 ms tail is a cross-vCPU wake-up on QEMU TCG. With the hog on CPU 1 the wake takes ~60 ms; with it on CPU 0 it takes ~0.2 ms. See `SOS_LOAD_RESULTS.md` ("cross-vCPU wake-up").
+- **The dashboard can lag under extreme load (Deputy's C6, an `evtd` candidate).**
+  - The SOS fix keeps the *coordinates* path off the filesystem. Every *dashboard* event, however (crash, e2e, disclosure, mode, `mode_request`), still goes `tt_event()` → `events.jsonl` → `tt_httpd` polling the file.
+  - That path runs through devb-virtio, whose workers run at a **fixed priority of 21**. Under CPU load above 21, the UI shows events late even though the car-side action already happened.
+  - An `evtd` resource manager (events in memory, producer uid stamped by the kernel, readers served at their own priority) would remove both the polling and the priority-21 dependency.
