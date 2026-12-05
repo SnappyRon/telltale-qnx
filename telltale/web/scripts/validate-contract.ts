@@ -434,7 +434,7 @@ async function main() {
       }
       const insightRes = validator.schemas.get('https://telltale.qnx/contract/insight-response.schema.json')!;
       for (const [label, text, want] of [
-        ['accepted', 'The cloud read the location {F1.count} times on {F1.nights} nights.', 200],
+        ['accepted', 'The cloud received the location under {F1.count} on {F1.nights}.', 200],
         ['rejected', 'The cloud read the location 47 times.', 422],
       ] as const) {
         console.log(`\nTesting POST /api/insights (${label})...`);
