@@ -3,7 +3,7 @@ TARGET := -Vgcc_ntoaarch64le
 CPPFLAGS := -D_QNX_SOURCE -Iinclude -DTT_DEMO_BUILD # demo build: enables the console-only synthetic-week seeder (D-AI-01)
 CFLAGS := -std=gnu17 -O2 -Wall -Wextra -Werror
 BUILD := build
-PROGRAMS := tt_detect locd gnss_sim tt_client crashd tt_super ttctl tt_httpd obd_gw obd_sim ble_sim tt_m2_probe # T-CORE-2 Part C/D/E
+PROGRAMS := tt_detect locd gnss_sim tt_client crashd tt_super ttctl tt_httpd obd_gw obd_sim ble_sim tt_m2_probe tt_c5_probe # T-CORE-2 Part C/D/E; G1-02
 
 .PHONY: all clean
 all: $(addprefix $(BUILD)/,$(PROGRAMS))
@@ -31,6 +31,7 @@ $(BUILD)/obd_sim: $(addprefix $(BUILD)/,obd_sim.o common.o) # T-CORE-2 Part C/D
 $(BUILD)/ble_sim: $(addprefix $(BUILD)/,ble_sim.o common.o events.o) # T-CORE-2 Part C/D
 $(BUILD)/tt_m2_probe: $(addprefix $(BUILD)/,m2_probe.o common.o ipc.o)
 $(BUILD)/tt_m2_probe: LDLIBS := -lsocket
+$(BUILD)/tt_c5_probe: $(addprefix $(BUILD)/,c5_probe.o common.o) # G1-02
 
 $(addprefix $(BUILD)/,$(PROGRAMS)):
 	$(CC) $(TARGET) $^ $(LDLIBS) -o $@
