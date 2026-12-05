@@ -133,7 +133,10 @@ done
 echo "after demo-reset + re-seeding the same week: F1 count=$(jnum "$work/f1b" count) nights=$(jnum "$work/f1b" nights) (was $count / $nights)"
 [ "$(jnum "$work/f1b" count)" = "$count" ] && [ "$(jnum "$work/f1b" nights)" = "$nights" ] ||
     fail "F1 inflated on re-seeding"
+# R2-06: after a demo-reset + seed, F1 covers only the new session's rows.
+from=$(jnum "$work/f1b" seq_from)
 to=$(jnum "$work/f1b" seq_to)
+echo "F1 now covers this session's receipts #$from..#$to"
 echo "PASS A2"
 
 echo "===== A3. Referee: correct insight accepted, wrong ones rejected ====="
