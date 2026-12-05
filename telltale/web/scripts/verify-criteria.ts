@@ -280,9 +280,19 @@ async function main() {
     console.log('[W12] Proof card and API "proof" absent in sharing mode.');
 
     const histRes = await fetch(`${baseUrl}/api/history?hours=168`);
-    const histJson = (await histRes.json()) as { synthetic?: boolean };
-    if (histJson.synthetic !== true) {
-      throw new Error(`W8 FAIL: /api/history expected synthetic=true, got ${histJson.synthetic}`);
+    const histJson = (await histRes.json()) as { synthetic?: boolean; records?: { synthetic?: boolean }[] };
+    // W8 + D7 amendment (G3a-08): on QNX the top-level flag is computed - true
+    // exactly when every returned record comes from the labelled synthetic
+    // week. The mock's history is all synthetic, so it must still say true.
+    const recs = histJson.records ?? [];
+    const allSynthetic = recs.length > 0 && recs.every((r) => r.synthetic !== false);
+    if (typeof histJson.synthetic !== 'boolean' || histJson.synthetic !== allSynthetic) {
+      throw new Error(
+        `W8 FAIL: /api/history synthetic=${histJson.synthetic} but ${recs.filter((r) => r.synthetic === false).length} of ${recs.length} records are live`,
+      );
+    }
+    if (!externalTarget && histJson.synthetic !== true) {
+      throw new Error('W8 FAIL: the mock history must be all synthetic (synthetic=true)');
     }
     console.log(`[W8] /api/history returned synthetic=${histJson.synthetic}`);
 
