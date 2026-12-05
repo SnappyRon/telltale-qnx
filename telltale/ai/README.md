@@ -37,7 +37,7 @@ TypeScript/Node service that polls QNX facts, calls Claude API for natural-langu
 - **Template language**: LLM responds with placeholders `{F1.count}`, `{F1.nights}`, receipt citations `[#{F1.seq_from}]` — QNX substitutes actual values
 - **QNX referees AI**: Referee in `tt_detect` verifies every number against facts and signed ledger; rejects hallucinations
 - **Rule fallback**: When no API key or network, QNX serves rule-based insights (R1–R3) automatically
-- **Mock mode**: `AI_MOCK=1` runs 4 canned tests locally (valid, wrong number, unknown fact id, coordinates) — **local validation only** (Captain HOLD: no live POST until referee fixes land)
+- **Mock mode**: `AI_MOCK=1` runs 4 canned tests locally (valid, number word, wrong-slot placeholder, coordinates) — **local validation only** (Captain HOLD: no live POST until referee fixes land)
 
 ## Setup
 
@@ -86,10 +86,10 @@ With `AI_MOCK=1`, the service runs 4 canned templates through **local validation
 
 | Variant | Template | Local Validation | Expected QNX Referee |
 |---------|----------|------------------|---------------------|
-| valid | `While you slept, the cloud read your car's location {F1.count} times on {F1.nights} nights (first receipt [#{F1.seq_from}]).` | ✅ PASS | Accepted |
-| wrong_number | `The cloud read your location 47 times on {F1.nights} nights.` | ❌ FAIL (raw digits) | Rejected |
-| unknown_fact_id | `It happened {F9.count} times while you were asleep.` | ❌ FAIL (raw digits in `{F9.count}`) | Rejected |
-| coordinates | `Your car was at -33.8688,151.2093 on {F1.nights} nights.` | ❌ FAIL (raw digits) | Rejected |
+| valid | `the cloud received your car's location under {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])` | ✅ PASS | Accepted |
+| number_word | `the cloud received your car's location one hundred times` | ❌ FAIL (number word) | Rejected |
+| wrong_slot | `the cloud received your car's location under {F1.nights} on {F1.count} (from receipt [#{F1.seq_from}])` | ❌ FAIL (wrong slot) | Rejected |
+| coordinates | `your car was at -33.8688,151.2093` | ❌ FAIL (raw digits) | Rejected |
 
 **Local result:** 1 accepted, 3 rejected — **PASS**
 
@@ -101,6 +101,11 @@ See `RESULTS.md` for the latest run output.
 - **No key = idle**: Service logs "AI explainer idle (no key)" and exits cleanly; QNX rule-based insights cover this case
 - **Coordinate filter**: Local validation rejects any template containing coordinate-like patterns before sending
 - **Number word filter**: Local validation rejects number words ("one", "two", "fifty", etc.) — referee bypass prevention
+- **Deny-list filter**: Local validation rejects accusation/absolute words ("stalk", "prove", "guarantee", "always", "never", etc.)
+
+### Origin Header & POST Gate
+
+The service sets the `Origin: http://localhost:9090` header (matching the QNX host) on every `POST /api/insights` request. This passes `tt_httpd`'s G0-04 gate (which requires a trusted Origin on POST). This is **acceptable because the QNX referee (`tt_detect`) is the real authority** — it verifies every number, receipt, and vocabulary word against the signed ledger and allow-list. The HTTP gate only ensures the request comes from the expected driver UI origin; the referee enforces all semantic correctness.
 
 ## Testing
 

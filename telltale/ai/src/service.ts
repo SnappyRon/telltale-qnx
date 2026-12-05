@@ -13,7 +13,7 @@ export class AiExplainerService {
   private running: boolean = false;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private mockVariantIndex: number = 0;
-  private mockVariants: MockVariant[] = ['valid', 'wrong_number', 'unknown_fact_id', 'coordinates'];
+  private mockVariants: MockVariant[] = ['valid', 'number_word', 'wrong_slot', 'coordinates'];
 
   constructor(config: AIConfig) {
     this.config = config;

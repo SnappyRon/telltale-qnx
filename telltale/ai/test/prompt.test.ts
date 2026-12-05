@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import { validateTemplate } from '../src/prompt.js';
 
-test('valid template with placeholders and citations passes', () => {
-  const template = 'While you slept, the cloud read your car\'s location {F1.count} times on {F1.nights} nights (first receipt [#{F1.seq_from}]).';
+test('valid template with typed placeholders (no units after) passes', () => {
+  const template = 'the cloud received your car\'s location under {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])';
   const result = validateTemplate(template);
   assert.strictEqual(result.valid, true);
 });
@@ -38,6 +38,41 @@ test('template with "fifty" fails', () => {
   assert.ok(result.reason?.includes('number words'));
 });
 
+test('template with deny-list prefix "stalked" fails', () => {
+  const template = 'You are being stalked {F1.count}.';
+  const result = validateTemplate(template);
+  assert.strictEqual(result.valid, false);
+  assert.ok(result.reason?.includes('deny-list'));
+});
+
+test('template with deny-list prefix "proves" fails', () => {
+  const template = 'This proves {F1.count}.';
+  const result = validateTemplate(template);
+  assert.strictEqual(result.valid, false);
+  assert.ok(result.reason?.includes('deny-list'));
+});
+
+test('template with deny-list word "guarantee" fails', () => {
+  const template = 'We guarantee {F1.count}.';
+  const result = validateTemplate(template);
+  assert.strictEqual(result.valid, false);
+  assert.ok(result.reason?.includes('deny-list'));
+});
+
+test('template with deny-list word "always" fails', () => {
+  const template = 'This always happens {F1.count}.';
+  const result = validateTemplate(template);
+  assert.strictEqual(result.valid, false);
+  assert.ok(result.reason?.includes('deny-list'));
+});
+
+test('template with deny-list word "never" fails', () => {
+  const template = 'This never happens {F1.count}.';
+  const result = validateTemplate(template);
+  assert.strictEqual(result.valid, false);
+  assert.ok(result.reason?.includes('deny-list'));
+});
+
 test('template with coordinate-like pattern fails', () => {
   const template = 'Your car was at -33.8688,151.2093 on {F1.nights} nights.';
   const result = validateTemplate(template);
@@ -47,7 +82,7 @@ test('template with coordinate-like pattern fails', () => {
 });
 
 test('template with no fact reference fails', () => {
-  const template = 'Someone may be tracking you.';
+  const template = 'Something happened.';
   const result = validateTemplate(template);
   assert.strictEqual(result.valid, false);
   assert.ok(result.reason?.includes('cites no fact'));
@@ -55,33 +90,56 @@ test('template with no fact reference fails', () => {
 
 test('template exceeding 600 chars fails', () => {
   // Template with valid placeholders but too long
-  const template = 'While you slept, the cloud read your car\'s location {F1.count} times on {F1.nights} nights (first receipt [#{F1.seq_from}]).'.repeat(10);
+  const template = 'the cloud received your car\'s location under {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}]).'.repeat(10);
   const result = validateTemplate(template);
   assert.strictEqual(result.valid, false);
   assert.ok(result.reason?.includes('600') || result.reason?.includes('character'));
 });
 
 test('valid template with F2 and F3 placeholders passes', () => {
-  const template = 'Unknown tag {F2.tag} seen {F2.trips} times over {F2.days} days. Device {F3.device} (uid {F3.uid}) made {F3.requests} requests.';
-  const result = validateTemplate(template);
-  assert.strictEqual(result.valid, true);
-});
-
-test('template with receipt citation [#123] passes', () => {
-  const template = 'Proof: receipt [#123] shows {F1.count} reads.';
+  const template = 'unknown tag {F2.tag} seen {F2.trips} over {F2.days}. device {F3.device} uid {F3.uid} made {F3.requests} status {F3.status}';
   const result = validateTemplate(template);
   assert.strictEqual(result.valid, true);
 });
 
 test('template with fact-based receipt citation [#{F1.seq_from}] passes', () => {
-  const template = 'First receipt [#{F1.seq_from}] confirms {F1.count} reads.';
+  // "initial" instead of "first" (ordinals are rejected as number words)
+  const template = 'Initial receipt [#{F1.seq_from}] confirms {F1.count}';
   const result = validateTemplate(template);
   assert.strictEqual(result.valid, true);
 });
 
 test('template with number word in middle of word passes (e.g., "someone")', () => {
-  // "someone" contains "one" but should not trigger
-  const template = 'Someone may be tracking you {F1.count} times.';
+  // "someone" contains "one" but should not trigger word boundary
+  const template = 'Someone saw it {F1.count}.';
   const result = validateTemplate(template);
   assert.strictEqual(result.valid, true);
+});
+
+test('template with "tracking" (deny-list exact) fails', () => {
+  const template = 'This is tracking {F1.count}.';
+  const result = validateTemplate(template);
+  assert.strictEqual(result.valid, false);
+  assert.ok(result.reason?.includes('deny-list'));
+});
+
+test('template with "surveillance" (deny-list exact) fails', () => {
+  const template = 'This is surveillance {F1.count}.';
+  const result = validateTemplate(template);
+  assert.strictEqual(result.valid, false);
+  assert.ok(result.reason?.includes('deny-list'));
+});
+
+test('template with "criminal" (deny-list prefix) fails', () => {
+  const template = 'This is criminal activity {F1.count}.';
+  const result = validateTemplate(template);
+  assert.strictEqual(result.valid, false);
+  assert.ok(result.reason?.includes('deny-list'));
+});
+
+test('template with "all trackers" (deny-list exact phrase) fails', () => {
+  const template = 'All trackers are bad {F1.count}.';
+  const result = validateTemplate(template);
+  assert.strictEqual(result.valid, false);
+  assert.ok(result.reason?.includes('deny-list'));
 });
