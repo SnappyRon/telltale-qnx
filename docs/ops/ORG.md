@@ -211,3 +211,16 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
 - **Dec 5, ~21:35 AEDT.** **T-WEB-4 (Lampline dashboard) MERGED to main** (`6315d5d`). Captain verified on main: single-file build (30 KB gz) and verify W1–W22 PASS.
   - Account 1 is at 13% weekly (until ~Dec 11), so it is **reserved for final polish/video fixes**. T-WEB-5 will be reassigned (the designer subagent or Kilo) after T-AI-1 lands in main.
   - **Gate G3a** (the Principal Auditor on the T-AI-1 core, `tt/httpd` @ `1fd302c`) launched; the Deputy follows; then the T-AI-1 merge to main.
+- **Dec 5, ~21:50 AEDT. Gate G3a (AI core): PASS WITH ACTIONS.**
+  - Majors proven on target C:
+    - G3a-01: number words bypass the referee;
+    - G3a-02: a real value accepted in the wrong slot;
+    - G3a-03: no synthetic label on insights;
+    - G3a-04: F1 inflates on re-seeding.
+  - **Merge condition:** fix 01–04 before T-AI-2 posts anything to `POST /api/insights`, and before any "every number verified" claim.
+  - **Reviewer-quality incident:** Kilo (Nemotron) review T-AI-1-r1 cited `detect.c:1443–1480` in an 892-line file (Captain-verified) and missed both bypasses.
+  - **New review policy:**
+    - (a) every Kilo review must quote the code it cites, verbatim;
+    - (b) for security/AI-trust code, a second independent review is mandatory (the Auditor or a different strong model) before merge;
+    - (c) the Captain spot-checks citations.
+  - T-AI-1-r1 is treated as weak evidence.

@@ -68,3 +68,11 @@
   - `obd_unblock` → `{"ok":true,"pending":true}` until the uid-205 confirm.
 - **Captain note:** cache the chain verification behind `/api/facts`: re-verify only when the ledger head changes, so reads stay fast on QEMU. Owner: specialist, in T-AI-1.
 - Web follow-up: **T-WEB-5** (insights UI with a visible live rejection of a hallucination, receipt provenance per insight, and a counts-only flow diagram in the X-ray).
+
+## D7 amendment (Dec 5, ~22:00): AI referee hardening (APPROVED, additive)
+- As proposed in `tt/httpd:telltale/qnx/HANDOFF.md` ("G3a fixes"):
+  - typed placeholders that render their own units (an LLM never writes a number or a unit);
+  - number words, ordinals, percentages and the accusation/absolute words (the deny-list) rejected;
+  - every insight and verdict carries `synthetic`, `evidence` (`signed-receipts` | `simulator-counter` | `mixed`) and provenance (`chain_head`, `receipts`, `stale`);
+  - the `/api/history` top-level `synthetic` is computed.
+- Pending: the Principal Auditor's re-verification (G3a r2) before the merge.
