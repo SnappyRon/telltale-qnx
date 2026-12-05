@@ -230,3 +230,6 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - evidence on `72ec2ef`: QNX suites exit 0, contract mock 17/17 and live 21/21, verify passes on mock and live (one QEMU reset on the first live run).
   - Before any LLM connects: R2-01..03 + the allow-list referee (specialist, in progress). Before the video: R2-06.
   - T-WEB-5 (insights UI) → the designer subagent `tt-uiux-design-claude` (account 1 reserved), on `tt/web` after merging main.
+- **Dec 5, ~23:40:** the Principal QNX Specialist (separate Claude account) is **out of usage**; paused, not used until the Operator says otherwise. Its work is all committed: `tt/r2` `5706324` (allow-list referee, R2-01..06) and `tt/c5` `e0efb4d` (C5-lite: restart thread, web channel at the sender's priority). Nothing uncommitted; no target lock held.
+  - Reviews: G3a r3 first pass on `tt/r2` → `tt-core-httpd-rev-kilo`; C5 r1 first pass → `tt-core-devices-rev-kilo`; the Principal Auditor does the strong second review of both after the main-account reset.
+  - R2b vocab trim (Captain findings CPT-1..3: frequency words, implicit quantities, location nouns) → `tt-ai-explainer-kilo` on new branch `tt/r2b` (target B). T-AI-2 paused meanwhile.
