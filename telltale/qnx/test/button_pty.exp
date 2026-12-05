@@ -3,10 +3,27 @@
 # Runs on the Mac: drives /data/telltale/tt_button through a real pty on QNX
 # (ssh -tt), triggers requests the way the Screen does (POST /api/control to
 # tt_httpd, uid 200), and reads the ledger/state as the console would.
-# Usage: expect button_pty.exp LOGFILE SSH-ARGS...   (caller guards the target)
+# Usage: QNX_SSH_PORT=... QNX_TELEMETRY_PORT=... expect button_pty.exp LOGFILE SSH-ARGS...
+# TB-01: both ports come from the environment (export them after sourcing the
+# target's config/env file); it refuses to run if either is unset, and the
+# "-p" in SSH-ARGS must equal QNX_SSH_PORT, so a guarded run on target B or C
+# can never post Screen requests to another target. No port is hard-coded.
 # Test-only: no wrapper that pipes "y" into tt_button ships with the product.
 set logpath [lindex $argv 0]
 set sshargs [lrange $argv 1 end]
+foreach v {QNX_SSH_PORT QNX_TELEMETRY_PORT} {
+    if {![info exists env($v)] || ![string is digit -strict $env($v)]} {
+        puts stderr "button_pty.exp: $v is unset or not a port; source the target env and export it"
+        exit 2
+    }
+}
+set http_port $env(QNX_TELEMETRY_PORT)
+set pidx [lsearch -exact $sshargs -p]
+if {$pidx < 0 || [lindex $sshargs [expr {$pidx + 1}]] ne $env(QNX_SSH_PORT)} {
+    puts stderr "button_pty.exp: ssh args must contain -p $env(QNX_SSH_PORT) (QNX_SSH_PORT)"
+    exit 2
+}
+set base "http://localhost:$http_port"
 set timeout 25
 log_user 1
 log_file -noappend $logpath
@@ -23,8 +40,9 @@ proc verdict {id ok what} {
     note "VERDICT $id [expr {$ok ? {PASS} : {FAIL}}]: $what"
 }
 proc post {a} {
-    set out [exec curl -sS -m 10 -H "Origin: http://localhost:9090" -H "Content-Type: application/json" \
-        -H "X-Telltale-Driver: 1" --data "{\"action\":\"$a\"}" http://localhost:9090/api/control]
+    global base
+    set out [exec curl -sS -m 10 -H "Origin: $base" -H "Content-Type: application/json" \
+        -H "X-Telltale-Driver: 1" --data "{\"action\":\"$a\"}" $base/api/control]
     note "Screen POST /api/control $a -> $out"
     return $out
 }
@@ -41,7 +59,7 @@ proc mode {} {
 proc ledger_tail {n} { return [qnx "/data/telltale/ttctl as 200 cat /dev/location-ledger | tail -n $n | cut -d'|' -f1,3-5"] }
 proc fail_expect {id what} { verdict $id 0 "$what (timeout/eof)" }
 
-note "start; target ssh args: $sshargs"
+note "start; target ssh args: $sshargs; Screen requests to $base"
 post unfollow_on
 qnx "/data/telltale/ttctl as 200 /data/telltale/ttctl cancel 2>/dev/null; head -n 1 /dev/location-ctl | cut -d' ' -f1"
 
@@ -69,7 +87,7 @@ expect {
     timeout { set ok 0 }
 }
 set m [mode]
-set tail [ledger_tail 4]
+set tail [ledger_tail 8] ;# disclosures can land between the receipts
 verdict B1 [expr {$ok && $lat <= 1000 && $m eq "mode=sharing" && [regexp "$seq\\|driver\\|mode-request\\|sharing" $tail] && [regexp {in-car\|mode-confirm\|sharing} $tail] && [regexp {driver\|mode\|sharing} $tail]}] \
     "prompt in $lat ms (<= 1000), confirmed, $m, receipts driver|mode-request -> in-car|mode-confirm -> driver|mode"
 
@@ -233,6 +251,27 @@ expect {
 verdict B6b [expr {$ok && $m eq "mode=unfollow" && [regexp "mode-expired\\|sharing:$seq" $tail] && $ok2}] \
     "prompt #$seq open, guardian killed+restarted -> locd signed mode-expired, y -> 'no longer pending', $m; next request #$seq2 confirmed"
 
+# ---------- TB-02: Ctrl-\\ and Ctrl-Z are disabled in raw mode ----------
+note "TB-02 keys"
+post unfollow_on
+send "\034"
+after 800
+send "\032"
+after 800
+set alive [string trim [qnx "pidin -F '%a %n %J' | grep tt_button"]]
+post unfollow_off
+expect {
+    -re {Turn tracking back on \(Sharing\)\? Request #([0-9]+)} { set seq $expect_out(1,string); set ok 1 }
+    -re {Quit|core dumped|Stopped} { set ok 0; set seq -1 }
+    timeout { set ok 0; set seq -1 }
+}
+send "n\r"
+expect -re {Not confirmed}
+set m [mode]
+post cancel_request
+verdict TB02-keys [expr {$ok && $m eq "mode=unfollow" && [string match "*tt_button*" $alive] && ![string match "*STOPPED*" $alive]}] \
+    "Ctrl-\\ then Ctrl-Z: no quit, no stop (pidin: $alive); still answers (#$seq, n), nothing confirmed, $m"
+
 # ---------- Ctrl-C ----------
 note "Ctrl-C"
 post unfollow_on
@@ -244,6 +283,31 @@ expect {
 expect eof
 catch wait res
 verdict CTRL-C [expr {$ok}] "clean exit, wait status: $res"
+qnx "pidin -F '%a %n' | grep -c tt_button"
+
+# ---------- TB-02: SIGTSTP / SIGQUIT / SIGTERM by kill -> clean exit, terminal restored ----------
+# (stty -a into a pipe prints the flags in groups per line, hence the in-line tokens.)
+foreach sig {TSTP QUIT TERM} {
+    note "TB-02 SIG$sig"
+    spawn ssh -tt {*}$sshargs "/data/telltale/tt_button; echo rc=\$?; stty -a | grep -E 'icanon|echo'"
+    expect {
+        -re {Waiting for a request to turn tracking back on} {}
+        timeout { verdict TB02-$sig 0 "did not start"; continue }
+    }
+    after 600
+    qnx "kill -$sig \$(pidin -F '%a %n' | awk '\$2 ~ /tt_button\$/ {print \$1}')"
+    set ok 0; set rc ""; set icanon 0; set echo_ 0
+    expect {
+        -re {tt_button: stopped\. Nothing was confirmed on exit\.} { set ok 1; exp_continue }
+        -re {rc=([0-9]+)} { set rc $expect_out(1,string); exp_continue }
+        -re {\+icanon} { set icanon 1; exp_continue }
+        -re {\+echo\s} { set echo_ 1; exp_continue }
+        eof {}
+        timeout {}
+    }
+    catch wait
+    verdict TB02-$sig [expr {$ok && $rc eq "0" && $icanon && $echo_}] "kill -$sig: clean stop line, rc=$rc, terminal restored (+icanon=$icanon +echo=$echo_)"
+}
 qnx "pidin -F '%a %n' | grep -c tt_button"
 note "DONE fails=$fails"
 exit [expr {$fails ? 1 : 0}]

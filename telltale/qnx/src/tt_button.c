@@ -2,9 +2,8 @@
  *
  * A person starts it on the QNX console (never deploy.sh, never tt_super). It
  * stands in for a confirm control wired to the car: started as root it becomes
- * uid 205 (TT_HMI) before anything else, so the identity locd's guardian sees
- * on /dev/location-confirm is the kernel-verified in-car one, exactly as with
- * `ttctl confirm`. It adds no trusted path and no network path: the Screen
+ * uid 205 (TT_HMI) before anything else: the kernel supplies that uid to locd
+ * on /dev/location-confirm and locd checks it, exactly as with `ttctl confirm`. It adds no trusted path and no network path: the Screen
  * (tt_httpd, uid 200) can still only ASK to loosen; this program can only say
  * yes to the one request it printed, by its seq.
  *
@@ -121,8 +120,16 @@ static bool tty_raw;
 
 static void restore_tty(void)
 {
-    if (tty_raw && tcsetattr(STDIN_FILENO, TCSADRAIN, &saved_tio) == -1)
+    if (!tty_raw)
+        return;
+    /* TB-02: never get stopped (SIGTTOU) while restoring, e.g. if the shell
+     * moved us to the background; restore the old disposition afterwards. */
+    struct sigaction ign = {.sa_handler = SIG_IGN}, old;
+    bool ignored = sigemptyset(&ign.sa_mask) == 0 && sigaction(SIGTTOU, &ign, &old) == 0;
+    if (tcsetattr(STDIN_FILENO, TCSADRAIN, &saved_tio) == -1)
         perror("tt_button: restore terminal");
+    if (ignored && sigaction(SIGTTOU, &old, NULL) == -1)
+        perror("tt_button: sigaction SIGTTOU");
     tty_raw = false;
 }
 
@@ -134,7 +141,14 @@ static int setup_tty(void)
         return -1;
     struct termios t = saved_tio;
     t.c_lflag &= ~(tcflag_t)(ICANON | ECHO | ECHOE | ECHOK | ECHONL);
-    t.c_lflag |= ISIG; /* Ctrl-C still stops it */
+    t.c_lflag |= ISIG; /* Ctrl-C still stops it, through the clean exit */
+    /* TB-02: Ctrl-\ (core dump, no restore) and Ctrl-Z (a stopped uid-205
+     * process left on the console) are disabled; only VINTR stays live. */
+    t.c_cc[VQUIT] = _POSIX_VDISABLE;
+    t.c_cc[VSUSP] = _POSIX_VDISABLE;
+#ifdef VDSUSP
+    t.c_cc[VDSUSP] = _POSIX_VDISABLE;
+#endif
     t.c_cc[VMIN] = 1;
     t.c_cc[VTIME] = 0;
     if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &t) == -1)
@@ -317,8 +331,11 @@ int main(int argc, char **argv)
         }
     }
     struct sigaction sa = {.sa_handler = on_stop}; /* no SA_RESTART: poll/nanosleep return EINTR */
+    /* TB-02: SIGQUIT and SIGTSTP sent by kill take the same clean exit, which
+     * restores the terminal and never confirms anything. */
     if (sigemptyset(&sa.sa_mask) == -1 || sigaction(SIGINT, &sa, NULL) == -1 ||
-        sigaction(SIGTERM, &sa, NULL) == -1 || sigaction(SIGHUP, &sa, NULL) == -1) {
+        sigaction(SIGTERM, &sa, NULL) == -1 || sigaction(SIGHUP, &sa, NULL) == -1 ||
+        sigaction(SIGQUIT, &sa, NULL) == -1 || sigaction(SIGTSTP, &sa, NULL) == -1) {
         perror("tt_button: sigaction");
         return 1;
     }

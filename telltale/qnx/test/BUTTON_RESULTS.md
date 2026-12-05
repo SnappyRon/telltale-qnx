@@ -25,7 +25,7 @@ How each check was driven:
 | B2c | Deputy rule: input typed **before** the prompt is discarded | A `y` typed 1.5 s before the request did not confirm it; it expired, `mode=unfollow`. **On the real console this failed in the first design. That defect was found and fixed in this task (below)** | PASS (`94c294b`) |
 | B3 | OBD unblock, same flow | `obd_block` → `obd_unblock` → `Unblock the port device? Request #…  [y/N]  (15 s)`. While prompting, `/dev/obd` still says `blocked`. `y` → `Confirmed request #…: the port device is unblocked.` → `flagged`; receipt `in-car\|obd-unblock-confirm\|uid-271:…` | PASS |
 | B4 | Superseded request → ESTALE message, no wrong confirm | Prompted `#1434`. The Screen then asked for Discreet (`#1436`; locd signs `driver\|mode-cancel\|sharing:1434`). `y` → `That request is no longer pending (expired, cancelled or replaced). Nothing changed.` No `in-car\|mode-confirm` receipt; `mode=unfollow`. Then it prompts for `#1436` | PASS |
-| B5 | Run as uid 200 → refused (EACCES) with a clear message | `ttctl as 200 tt_button` → `tt_button: refused by the guardian (EACCES). Only the in-car control identity (uid 205) may confirm. Start it as root on the QNX console; it switches to uid 205 itself.` rc=3. The same for uid 220. locd logs `refused in-car confirm from uid=200 (only uid 205)`. `tt_button --yes` → usage, rc=2 (no auto-yes) | PASS |
+| B5 | Run as uid 200 → refused (EACCES) with a clear message | `/data/telltale/ttctl as 200 /data/telltale/tt_button` → `tt_button: refused by the guardian (EACCES). Only the in-car control identity (uid 205) may confirm. Start it as root on the QNX console; it switches to uid 205 itself.` rc=3. The same for uid 220. locd logs `refused in-car confirm from uid=200 (only uid 205)`. `/data/telltale/tt_button --yes` → usage, rc=2 (no auto-yes) | PASS |
 | B6 | locd restart while waiting → recovers and keeps waiting | (a) Supervisor paused 2 s with locd SIGKILLed, so the path is really gone: `tt_button: guardian not reachable (No such file or directory); still waiting.` → `tt_button: guardian is back; waiting for a request.` (new locd pid); the next request is confirmed. (b) Guardian killed **while a prompt is open**: locd's restart signs `guardian\|mode-expired\|sharing:1443`; `y` → "no longer pending"; the next request is confirmed | PASS |
 | — | Ctrl-C | `tt_button: stopped. Nothing was confirmed on exit.`; no `tt_button` left in `pidin`. Also SIGINT/SIGTERM sent by `kill`: same message, process gone. I couldn't capture tt_button's own exit code through the QNX shell; the code path returns 0 | PASS |
 | — | Identity | `pidin -F '%a %U %W %Y %n'`: `… 205 205 205 data/telltale/tt_button` (uid, euid and saved uid all 205). After dropping, the program checks that `setuid(0)` fails, and refuses to run if it succeeds | PASS |
@@ -93,7 +93,7 @@ Waiting for a request to turn tracking back on...
 tt_button: stopped. Nothing was confirmed on exit.
 #
 ```
-The matching receipts (`ttctl as 200 cat /dev/location-ledger`; fields seq|client|precision|data):
+The matching receipts (`/data/telltale/ttctl as 200 cat /dev/location-ledger`; fields seq|client|precision|data):
 ```text
 1452|driver|mode-request|sharing
 1453|in-car|mode-confirm|sharing:1452
@@ -118,7 +118,7 @@ The matching receipts (`ttctl as 200 cat /dev/location-ledger`; fields seq|clien
 
 **What it is:**
 - A native QNX program that a **person starts on the QNX console**: `/data/telltale/tt_button`, as root. It is never started by `deploy.sh` or `tt_super`.
-- It becomes **uid 205** (`TT_HMI`) before touching anything. The guardian then sees the same kernel-verified in-car identity as with `ttctl confirm`.
+- It becomes **uid 205** (`TT_HMI`) before touching anything. The kernel supplies that uid to locd and locd checks it, exactly as with `/data/telltale/ttctl confirm`. (Keep "kernel-verified" out of README and video wording.)
 - It uses the **same** device and checks as `ttctl confirm` (`/dev/location-confirm`, `confirm <seq>`). There is no new trusted path, nothing goes through `tt_httpd`, and it has no options (so there is no auto-yes).
 
 **How it works (QNX APIs, `src/tt_button.c`):**
@@ -145,7 +145,7 @@ The matching receipts (`ttctl as 200 cat /dev/location-ledger`; fields seq|clien
 - Only tt_button writes the prompt. locd writes nothing to `/dev/console` (R3 item 7 is reduced to slog2 by the Deputy review), so prompts are not garbled.
 - locd's stderr goes to `super.log`, not the console.
 
-**Demo use:** start `/data/telltale/tt_button` in the console window before the take. Tap a loosening on the Screen, then answer `y` in the console within 15 s. `ttctl confirm` remains the scriptable equivalent for tests.
+**Demo use:** start `/data/telltale/tt_button` (full path: `ttctl as` uses `execvp`, so a bare name only works if `/data/telltale` is on `PATH`) in the console window before the take. Tap a loosening on the Screen, then answer `y` in the console within 15 s. `/data/telltale/ttctl confirm` remains the scriptable equivalent for tests.
 
 **Docs used (QNX SDP 8.0):**
 - `lib_ref/topic/r/readcond.html` (min/time/timeout, tenths of a second, RAW-mode semantics);
@@ -156,3 +156,6 @@ The matching receipts (`ttctl as 200 cat /dev/location-ledger`; fields seq|clien
 **Open, for review:**
 - the exact io-char edit-mode mechanism behind the defect (I observed it and worked around it; I didn't explain it);
 - an `io_notify` upgrade after the freeze.
+
+## TB fixes (Auditor actions on `AUDIT-T-CORE-5.md`), branch `tt/button-fix`
+See `BUTTON_TB_RESULTS.md`.
