@@ -34,6 +34,7 @@ struct location_ocb {
     uint64_t generation;
     uint64_t sos_cycles_served;
     off_t ledger_end;
+    int64_t sim_ts_ms; /* T-AI-1: >0 = the next read is a labelled synthetic replay */
 };
 
 /* The dispatch thread owns policy, receipts, and proof counters. fix_lock and
@@ -889,6 +890,21 @@ static int read_location(resmgr_context_t *ctp, struct location_ocb *ocb, size_t
     if (want < (size_t)n || ctp->info.dstmsglen < n)
         return EMSGSIZE; /* Avoid splitting a disclosure across changes in policy. */
 
+    if (client == CLOUD && ocb->sim_ts_ms > 0) {
+        /* T-AI-1: one fresh signed receipt per synthetic read (no lease), data
+         * labelled with the simulated time. Historical replay: no live
+         * disclosure event, no live served/proof counters. */
+        char sdata[128];
+        int sn = snprintf(sdata, sizeof sdata, "syn@%" PRId64 ":%s", ocb->sim_ts_ms, data);
+        ocb->sim_ts_ms = 0;
+        int64_t now = tt_ms(CLOCK_REALTIME);
+        if (sn < 0 || (size_t)sn >= sizeof sdata)
+            return EOVERFLOW;
+        if (tt_receipt(&ledger, now, client_name[client], precision, sdata) == -1)
+            return EIO;
+        ledger_attr.nbytes = ledger.chain.size;
+        return read_reply(ctp, ocb, text, (size_t)n);
+    }
     if (client != NAV) {
         /* Navigation stays inside the car, so only leaving flows need receipts. */
         int64_t now = tt_ms(CLOCK_REALTIME);
@@ -1185,10 +1201,37 @@ static int close_ocb_device(resmgr_context_t *ctp, void *reserved, struct locati
     return iofunc_close_ocb_default(ctp, reserved, (iofunc_ocb_t *)ocb);
 }
 
+/* T-AI-1 (C7): only the cloud uid may mark its next read as a synthetic
+ * replay, only for a past time within 30 days. The receipt is still signed at
+ * the real time, through the normal policy, and labelled "syn@<ts>:" in data. */
+static int replay_tick(resmgr_context_t *ctp, struct location_ocb *ocb)
+{
+    uid_t uid;
+    int status = tt_client_uid(ctp->info.scoid, &uid);
+    if (status != EOK)
+        return status;
+    if (uid != TT_CLOUD || ocb->uid != TT_CLOUD)
+        return EACCES;
+    struct tt_replay_tick tick;
+    if (ctp->info.srcmsglen != sizeof tick || ctp->info.msglen != sizeof tick)
+        return EINVAL;
+    ssize_t n = resmgr_msgget(ctp, &tick, sizeof tick, 0);
+    if (n != (ssize_t)sizeof tick)
+        return n < 0 ? errno : EINVAL;
+    int64_t now = tt_ms(CLOCK_REALTIME);
+    if (now < 0 || tick.sim_ts_ms <= 0 || tick.sim_ts_ms > now ||
+        tick.sim_ts_ms < now - INT64_C(30) * 86400000)
+        return EINVAL;
+    ocb->sim_ts_ms = tick.sim_ts_ms;
+    return EOK;
+}
+
 static int msg_device(resmgr_context_t *ctp, io_msg_t *msg, struct location_ocb *ocb)
 {
     if (ocb->base.attr != &location_attr)
         return ENOSYS;
+    if (msg->i.mgrid == TT_SOS_MGRID && msg->i.subtype == TT_REPLAY_SUB_TICK)
+        return replay_tick(ctp, ocb);
     if (msg->i.mgrid != TT_SOS_MGRID || msg->i.subtype != TT_SOS_SUB_E2E)
         return ENOSYS;
 

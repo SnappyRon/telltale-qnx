@@ -9,7 +9,16 @@
  * measured end-to-end SOS wake-up latency when events.jsonl is 0640 root:200. */
 enum {
     TT_SOS_MGRID = _IOMGR_PRIVATE_BASE + 0x54,
-    TT_SOS_SUB_E2E = 1
+    TT_SOS_SUB_E2E = 1,
+    TT_REPLAY_SUB_TICK = 2 /* T-AI-1: synthetic-week replay (uid 220) */
+};
+
+/* T-AI-1 (C7): before each read, tt_replay (uid 220) names the simulated time
+ * that read represents. locd still signs the receipt at the REAL time and
+ * records the simulated one in the data, labelled: "syn@<sim_ts_ms>:<data>". */
+struct tt_replay_tick {
+    struct _io_msg hdr;
+    int64_t sim_ts_ms;
 };
 
 struct tt_sos_e2e_msg {
