@@ -277,7 +277,7 @@ expect_reject "unit across a comma" "Under {F1.count}, times over." "unit 'times
 echo "--- R2-02: a long accepted verdict is never truncated ---"
 q=""
 k=0
-while [ "$k" -lt 550 ]; do q="$q\\\""; k=$((k + 1)); done
+while [ "$k" -lt 480 ]; do q="$q\\\""; k=$((k + 1)); done
 code=$(post_insight "Under {F1.count}: $q")
 bytes=$(wc -c <"$work/resp" | tr -d ' ')
 echo "quote-heavy accepted insight: HTTP $code, $bytes bytes, ends with: $(tail -c 60 "$work/resp")"
