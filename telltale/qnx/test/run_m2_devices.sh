@@ -155,7 +155,13 @@ done
 
 # Driver unblocks 271 -> dongle resumes gps reads.
 ev_before=$(wc -l <"$E")
-as 200 sh -c "printf 'unblock 271\n' > $OBD"
+# G1-C6: the driver UI can no longer unblock directly (a loosening); it asks
+# locd, which holds the request until the in-car console (uid 205) confirms.
+if as 200 sh -c "printf 'unblock 271\n' > $OBD" 2>/dev/null; then fail "uid 200 unblocked directly (G1-C6)"; fi
+as 200 sh -c "printf 'obd unblock 271\n' > /dev/location-ctl"
+grep '^pending obd_unblock uid=271 ' /dev/location-ctl || fail "OBD unblock not held by locd"
+as 200 cat "$OBD" | grep -q '"uid":271.*"status":"blocked"' || fail "held unblock already unblocked the dongle"
+"$CTL" confirm
 as 200 cat "$OBD" >"$work/obd-unblocked.json"
 cat "$work/obd-unblocked.json"
 grep -q '"device":"unknown-dongle","uid":271.*"status":"flagged"' "$work/obd-unblocked.json" ||

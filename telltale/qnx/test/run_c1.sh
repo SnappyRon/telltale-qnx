@@ -129,7 +129,10 @@ mode_is sharing || fail "uid 205 confirm did not commit"
 no_pending || fail "pending line still present after commit"
 ledger | cut -d'|' -f1-5 | tail -n 2
 ledger_has "\|in-car\|mode-confirm\|sharing:${seq}$" || fail "missing signed in-car|mode-confirm"
-[ "$(ledger | tail -n 1 | cut -d'|' -f3-5)" = "driver|mode|sharing" ] || fail "last entry is not driver|mode|sharing"
+# The entry right after the in-car confirm must be the signed mode change. (A
+# live cloud read may append its own receipt immediately after it.)
+after_confirm=$(ledger | awk -F'|' -v s="$seq" 'found { print $3 "|" $4 "|" $5; exit } $3 == "in-car" && $4 == "mode-confirm" && $5 == "sharing:" s { found = 1 }')
+[ "$after_confirm" = "driver|mode|sharing" ] || fail "entry after the in-car confirm is '$after_confirm', not driver|mode|sharing"
 mode_request_event committed "$seq" "$ev" || fail "missing mode_request committed event"
 events_since mode "$ev"
 status 0 cloud_reads

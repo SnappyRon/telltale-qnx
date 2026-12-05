@@ -305,7 +305,8 @@ async function main() {
     'insight-request.schema.json',
     'insight-response.schema.json',
     'fact.schema.json',
-    'insight.schema.json'
+    'insight.schema.json',
+    'obd_request.schema.json' // G1-C6
   ];
 
   console.log('Loading schemas...');
@@ -554,6 +555,7 @@ async function main() {
       mode_request: validator.schemas.get('https://telltale.qnx/contract/mode_request.schema.json')!,
       fact: validator.schemas.get('https://telltale.qnx/contract/fact.schema.json')!,
       insight: validator.schemas.get('https://telltale.qnx/contract/insight.schema.json')!,
+      obd_request: validator.schemas.get('https://telltale.qnx/contract/obd_request.schema.json')!,
       crash: validator.schemas.get('https://telltale.qnx/contract/crash.schema.json')!,
       guardian_restart: validator.schemas.get('https://telltale.qnx/contract/guardian_restart.schema.json')!,
       obd: validator.schemas.get('https://telltale.qnx/contract/obd.schema.json')!,

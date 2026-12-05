@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telltale.qnx/contract/obd_request.schema.json",
+  "title": "SSE obd_request event (G1-C6): OBD unblock held for the in-car confirm",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "action",
+    "device_uid",
+    "status",
+    "seq",
+    "ts_ms"
+  ],
+  "properties": {
+    "action": {
+      "const": "unblock"
+    },
+    "device_uid": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "held",
+        "committed",
+        "expired",
+        "cancelled"
+      ]
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "ts_ms": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

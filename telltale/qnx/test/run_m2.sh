@@ -320,10 +320,12 @@ rc=0
 as 271 "$OBD_SIM" dongle --once gps >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 3 ] || fail "B6 blocked dongle read must fail with EACCES (got $rc)"
 as 270 "$OBD_SIM" scanner --once vin >/dev/null || fail "B6 scanner failed while dongle blocked"
-ctl_post obd_unblock >/dev/null
-"$CURL" -fsS "$URL/api/state" | grep -q '"device":"unknown-dongle".*"status":"flagged"' || fail "B6 state not unblocked"
+ctl_post obd_unblock | grep -q '"pending":true' || fail "G1-C6 obd_unblock must be held (pending:true)"
+"$CURL" -fsS "$URL/api/state" | grep -q '"device":"unknown-dongle".*"status":"blocked"' || fail "G1-C6 unblock applied without the in-car confirm"
+as 205 "$CTL" confirm >/dev/null
+"$CURL" -fsS "$URL/api/state" | grep -q '"device":"unknown-dongle".*"status":"flagged"' || fail "B6 state not unblocked after confirm"
 as 271 "$OBD_SIM" dongle --once gps >/dev/null || fail "B6 unblocked dongle failed"
-echo "B6 + C4 PASS: direct /dev/obd block/unblock enforced on uid 271 while scanner uid 270 unaffected."
+echo "B6 + C4 + G1-C6 PASS: block is immediate; unblock held until the uid-205 confirm; scanner uid 270 unaffected."
 
 reset_sharing
 echo "M2 + G1 target checks complete."

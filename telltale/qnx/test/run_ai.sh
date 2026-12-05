@@ -35,21 +35,32 @@ uname -a
 pidin -F '%a %n %U %J' | awk '$2 ~ /tt_detect$/'
 pidin -F '%U %n' | awk '$2 ~ /tt_detect$/ {print $1}' | grep -qx 290 || fail "tt_detect is not running as uid 290"
 
-echo "===== A1. Synthetic week through locd (real signed receipts, labelled) ====="
+echo "===== A1. Synthetic week seeded by the guardian (real signed receipts, labelled) ====="
+# D-AI-01: no client can add history. Only the console (root) can ask locd to
+# seed the demo week; uid 200 (driver UI) and uid 220 (cloud) are refused.
+for uid in 200 220; do
+    if as "$uid" sh -c 'printf "seed week 7\n" >/dev/location-ctl' 2>/dev/null; then
+        fail "uid $uid was allowed to seed history"
+    fi
+done
+echo "seed refused for uid 200 and uid 220 (console/root only)"
 before=$(as 200 cat "$L" | grep -c '|syn@' || :)
-as 200 "$CTL" mode sharing
-"$CTL" confirm >/dev/null          # the in-car confirm (C1): uid 205
-mode_is sharing || fail "sharing not committed"
-as 220 "$D/tt_replay" 7 | tee "$work/replay"
-made=$(sed -n 's/^tt_replay: \([0-9]*\) synthetic polls.*/\1/p' "$work/replay")
-as 200 "$CTL" mode unfollow
-code=0; as 220 "$D/tt_replay" 1 >/dev/null 2>&1 || code=$?
-[ "$code" -eq 3 ] || fail "replay in unfollow must be refused by locd (got $code)"
-echo "replay while in unfollow: refused by locd (EACCES), as policy requires"
+seeded=1
+"$CTL" seed-week 7 2>"$work/seed.err" || seeded=0
+if [ "$seeded" -eq 0 ]; then
+    cat "$work/seed.err"
+    grep -q 'busy' "$work/seed.err" || fail "seed-week failed"
+    echo "(seeded less than an hour ago: rate limit holds; using the existing synthetic week)"
+fi
+grep 'seeded [0-9]* synthetic cloud receipts' "$D/super.log" | tail -n 1
+made=$(grep 'seeded [0-9]* synthetic cloud receipts' "$D/super.log" | tail -n 1 | sed 's/.*seeded \([0-9]*\) synthetic.*/\1/')
 after=$(as 200 cat "$L" | grep -c '|syn@' || :)
-echo "synthetic receipts in the ledger: $before -> $after"
-[ -n "$made" ] && [ "$made" -ge 84 ] && [ $((after - before)) -eq "$made" ] ||
-    fail "expected $made new synthetic receipts (one signed receipt per replayed poll)"
+echo "synthetic receipts in the ledger: $before -> $after (guardian|seed-synthetic marks each seeding)"
+as 200 cat "$L" | grep '|guardian|seed-synthetic|' | tail -n 1 | cut -d'|' -f1-5
+[ -n "$made" ] && [ "$made" -ge 84 ] || fail "guardian did not seed a week"
+if [ "$seeded" -eq 1 ]; then
+    [ $((after - before)) -eq "$made" ] || fail "expected $made new signed synthetic receipts"
+fi
 as 200 cat "$L" | grep '|syn@' | tail -n 2 | cut -d'|' -f1-5
 "$CTL" verify "$D/ledger.log" | tee "$work/v"
 grep -q '"ok":true' "$work/v" || fail "ledger verify"
@@ -89,6 +100,13 @@ echo "independent : count=$icount nights=$inights receipts #$ifrom..#$ito"
 as 200 cat "$L" | awk -F'|' -v a="$from" -v b="$to" '$1 == a || $1 == b {print $1 "|" $3 "|" $4 "|" substr($5, 1, 18) "..."}'
 if grep -Eq -- '-?[0-9]+\.[0-9]{3,}' "$work/facts"; then fail "coordinates found in facts"; fi
 echo "no coordinate pattern in /api/facts"
+# D-AI-02: every fact says what it rests on.
+grep -q '"evidence":"signed-receipts"' "$work/f1" || fail "F1 must be evidence=signed-receipts"
+for id in F2 F3; do
+    tr '}' '\n' <"$work/facts" | grep "\"id\":\"$id\"" | grep -q '"evidence":"simulator-counter"' ||
+        fail "$id must be evidence=simulator-counter"
+done
+echo "evidence: F1=signed-receipts, F2/F3=simulator-counter"
 echo "PASS A2"
 
 echo "===== A3. Referee: correct insight accepted, wrong ones rejected ====="
@@ -111,13 +129,22 @@ expect_reject "no fact cited" "Someone may be tracking you." "cites no fact"
 rej=$(grep -c '"client":"ai","reason":"insight-rejected"' "$E" || :)
 echo "rejections logged as refusal events (client=ai): $rej"
 grep -c 'REJECTED ai insight' "$D/detect.log" | sed 's/^/rejections in detect.log: /'
+# D-AI-03: a writer may only submit source=ai; rules text comes from QNX.
+as 200 sh -c 'exec 3<>/dev/detect-verify; printf "source=rules\nFake rule: {F1.count}." >&3; cat <&3' >"$work/rules-forge"
+cat "$work/rules-forge"
+grep -q 'source=rules is produced only by QNX' "$work/rules-forge" || fail "a writer could submit source=rules"
 echo "PASS A3"
 
 echo "===== A4. Rules fallback (no AI needed) ====="
 grep -o '{"id":"R[0-9]*","source":"rules"[^}]*}' "$work/ins" | tee "$work/rules"
-grep -q "\"id\":\"R1\".*received this car's location $count times on $nights different nights" "$work/rules" ||
+grep -q "\"id\":\"R1\".*under $count signed receipts on $nights different nights" "$work/rules" ||
     fail "R1 rule summary missing or wrong"
 grep -q 'Rule-based summary' "$work/rules" || fail "rules not labelled"
+grep -q 'simulated Bluetooth scanner' "$work/rules" && grep -q 'simulated OBD gateway' "$work/rules" ||
+    fail "F2/F3 rules must say they rest on simulator counters (D-AI-02)"
+# Referee scope stated on every insight.
+[ "$(grep -o '"verified":"numbers-and-receipts"' "$work/ins" | wc -l | tr -d ' ')" -eq \
+  "$(grep -o '"source":"' "$work/ins" | wc -l | tr -d ' ')" ] || fail "an insight lacks its verification scope"
 echo "PASS A4"
 
 echo "===== A5. Privacy and access control ====="

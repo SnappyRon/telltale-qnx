@@ -377,6 +377,13 @@ static int write_obd(resmgr_context_t *ctp, io_write_t *msg, struct obd_ocb *ocb
     command[len] = '\0';
 
     if (tt_driver(uid)) {
+        /* G1-C6: unblocking is a loosening. Only root - the guardian, after
+         * the in-car confirm (uid 205) - may unblock; the driver UI can block. */
+        if (uid != 0 && strncmp(command, "unblock", 7) == 0) {
+            fprintf(stderr, "obd_gw: refused '%s' from uid=%u (unblock needs the in-car confirm)\n",
+                    command, (unsigned)uid);
+            return EACCES;
+        }
         status = handle_driver_command(command);
         if (status != EOK)
             return status;

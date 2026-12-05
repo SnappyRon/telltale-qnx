@@ -34,7 +34,6 @@ struct location_ocb {
     uint64_t generation;
     uint64_t sos_cycles_served;
     off_t ledger_end;
-    int64_t sim_ts_ms; /* T-AI-1: >0 = the next read is a labelled synthetic replay */
 };
 
 /* The dispatch thread owns policy, receipts, and proof counters. fix_lock and
@@ -89,6 +88,8 @@ struct pending_request {
     uint64_t seq;         /* seq of the driver|mode-request receipt */
     int64_t since_ts_ms;  /* CLOCK_REALTIME, for the API */
     int64_t expires_ms;   /* CLOCK_MONOTONIC */
+    bool obd;             /* G1-C6: an OBD unblock request instead of a mode */
+    unsigned obd_uid;
 };
 static struct pending_request pending;
 static timer_t pending_timer;
@@ -386,10 +387,16 @@ static void arm_pending_timer(int64_t ms)
 /* Ends the held request with a signed outcome and its D6 event. Expiry and
  * cancellation keep the stricter mode, so they end the hold even if the
  * receipt cannot be written (fail closed); the failure is logged. */
+static void end_obd_pending(const char *status, const char *actor, const char *kind);
+
 static void end_pending(const char *status, const char *actor, const char *kind)
 {
     if (!pending.active)
         return;
+    if (pending.obd) {
+        end_obd_pending(status, actor, kind);
+        return;
+    }
     int64_t now = tt_ms(CLOCK_REALTIME);
     if (now < 0 || sign_request_outcome(actor, kind, tt_mode_name[pending.target],
                                         pending.seq, now) == -1)
@@ -401,8 +408,84 @@ static void end_pending(const char *status, const char *actor, const char *kind)
     emit_mode_request(status, pending.target, pending.seq, now < 0 ? 0 : now);
 }
 
+/* ---- G1-C6: an OBD unblock is a loosening too: held for the in-car confirm ---- */
+
+static void emit_obd_request(const char *status, unsigned uid, uint64_t seq, int64_t ts)
+{
+    tt_event(events_fd, "{\"type\":\"obd_request\",\"action\":\"unblock\",\"device_uid\":%u,"
+             "\"status\":\"%s\",\"seq\":%" PRIu64 ",\"ts_ms\":%" PRId64 "}", uid, status, seq, ts);
+}
+
+static void end_obd_pending(const char *status, const char *actor, const char *kind)
+{
+    /* "mode-cancel" -> "obd-unblock-cancel", "mode-expired" -> "obd-unblock-expired" */
+    char okind[32], target[16];
+    snprintf(okind, sizeof okind, "obd-unblock-%s", strncmp(kind, "mode-", 5) == 0 ? kind + 5 : kind);
+    snprintf(target, sizeof target, "uid-%u", pending.obd_uid);
+    int64_t now = tt_ms(CLOCK_REALTIME);
+    if (now < 0 || sign_request_outcome(actor, okind, target, pending.seq, now) == -1)
+        perror("sign OBD request outcome");
+    arm_pending_timer(0);
+    pending.active = false;
+    pending.obd = false;
+    fprintf(stderr, "locd: OBD unblock request seq=%" PRIu64 " for uid %u %s\n",
+            pending.seq, pending.obd_uid, status);
+    emit_obd_request(status, pending.obd_uid, pending.seq, now < 0 ? 0 : now);
+}
+
+static int request_obd_unblock(unsigned uid)
+{
+    if (pending.active)
+        return EBUSY; /* one held request at a time */
+    int64_t now = tt_ms(CLOCK_REALTIME), mono = tt_ms(CLOCK_MONOTONIC);
+    if (now < 0 || mono < 0)
+        return EIO;
+    char target[16];
+    snprintf(target, sizeof target, "uid-%u", uid);
+    uint64_t seq = ledger.chain.entries;
+    if (tt_receipt(&ledger, now, "driver", "obd-unblock-request", target) == -1)
+        return EIO;
+    ledger_attr.nbytes = ledger.chain.size;
+    pending = (struct pending_request){
+        .active = true, .seq = seq, .since_ts_ms = now, .expires_ms = mono + TT_PENDING_MS,
+        .obd = true, .obd_uid = uid, .target = mode
+    };
+    arm_pending_timer(TT_PENDING_MS);
+    fprintf(stderr, "locd: holding OBD unblock of uid %u (seq=%" PRIu64 ") for in-car confirm\n", uid, seq);
+    emit_obd_request("held", uid, seq, now);
+    return EOK;
+}
+
+/* On the in-car confirm, the guardian (root) performs the unblock; obd_gw
+ * accepts "unblock" only from root, so HTTP (uid 200) cannot bypass this. */
+static int confirm_obd(int64_t now)
+{
+    char target[16], cmd[32];
+    snprintf(target, sizeof target, "uid-%u", pending.obd_uid);
+    if (sign_request_outcome("in-car", "obd-unblock-confirm", target, pending.seq, now) == -1)
+        return EIO;
+    struct pending_request held = pending;
+    pending.active = false;
+    pending.obd = false;
+    arm_pending_timer(0);
+    int n = snprintf(cmd, sizeof cmd, "unblock %u\n", held.obd_uid);
+    int fd = open(TT_OBD, O_WRONLY | O_CLOEXEC);
+    if (n < 0 || fd == -1 || tt_close(fd, tt_write_all(fd, cmd, (size_t)n)) == -1) {
+        int err = errno != 0 ? errno : EIO;
+        perror("locd: unblock OBD device");
+        pending = held;
+        end_pending("cancelled", "guardian", "mode-cancel");
+        return err;
+    }
+    fprintf(stderr, "locd: OBD unblock of uid %u committed by uid %d\n", held.obd_uid, TT_HMI);
+    emit_obd_request("committed", held.obd_uid, held.seq, now);
+    return EOK;
+}
+
 static int request_loosening(enum tt_mode target)
 {
+    if (pending.active && pending.obd)
+        return EBUSY; /* G1-C6: an OBD unblock is waiting for the console */
     if (pending.active) {
         if (pending.target == target)
             return EOK; /* the same request is already held; keep its seq */
@@ -436,6 +519,8 @@ static int mode_command(enum tt_mode next)
 {
     if (next > mode)
         return request_loosening(next);
+    if (pending.active && pending.obd)
+        return change_mode(next); /* a tightening never touches a held OBD unblock */
     /* Any write that is not a loosening ends a hold. Re-asserting the current
      * mode only cancels: it must not restart the signed unfollow window. */
     if (pending.active) {
@@ -480,6 +565,8 @@ static int confirm_pending(uint64_t seq)
     int64_t now = tt_ms(CLOCK_REALTIME);
     if (now < 0)
         return EIO;
+    if (pending.obd)
+        return confirm_obd(now);
     if (sign_request_outcome("in-car", "mode-confirm", tt_mode_name[pending.target],
                              pending.seq, now) == -1) {
         int err = errno;
@@ -524,6 +611,58 @@ static void log_confirm_refusal(uid_t uid)
     tt_event(events_fd, "{\"type\":\"refusal\",\"client\":\"uid-%u\",\"reason\":\"not-in-car\""
              ",\"ts_ms\":%" PRId64 "}", (unsigned)uid, now);
 }
+
+#ifdef TT_DEMO_BUILD
+/* T-AI-1 / D-AI-01 (C7): the GUARDIAN seeds the synthetic overnight week
+ * itself, on a console command from root (uid 0) in demo builds only. No
+ * client - in particular not the cloud app, the adversary - can choose
+ * receipt times or add history. Each simulated poll becomes a cloud receipt
+ * signed at the REAL time, labelled with the time it represents:
+ * "syn@<sim_ts_ms>:<lat>,<lon>". Rate-limited to one seeding per hour. */
+static int seed_synthetic_week(int nights)
+{
+    static int64_t last_seed_mono = -1;
+    int64_t mono = tt_ms(CLOCK_MONOTONIC), now = tt_ms(CLOCK_REALTIME);
+    if (mono < 0 || now < 0 || !ledger.writable)
+        return EIO;
+    if (last_seed_mono >= 0 && mono - last_seed_mono < INT64_C(3600000))
+        return EBUSY;
+    if (pthread_mutex_lock(&fix_lock) != EOK)
+        return EIO;
+    struct tt_fix cur = fix;
+    (void)pthread_mutex_unlock(&fix_lock);
+    if (!tt_valid_fix(&cur))
+        return EAGAIN;
+    char data[96];
+    int n = snprintf(data, sizeof data, "nights:%d", nights);
+    if (n < 0 || (size_t)n >= sizeof data ||
+        tt_receipt(&ledger, now, "guardian", "seed-synthetic", data) == -1)
+        return EIO;
+    const int64_t min_ms = 60000, day_ms = 86400000;
+    const int64_t tz = (int64_t)TT_LOCAL_UTC_OFFSET_MIN * min_ms;
+    int64_t today = ((now + tz) / day_ms) * day_ms - tz;
+    static const int day_mins[3] = {9 * 60, 13 * 60, 17 * 60 + 30};
+    unsigned signed_n = 0;
+    for (int d = nights; d >= 1; --d) {
+        int64_t midnight = today - (int64_t)(d - 1) * day_ms;
+        for (int k = 0; k < 15; ++k) {
+            int64_t ts = k < 12 ? midnight + (20 + 12 * k) * min_ms : midnight + day_mins[k - 12] * min_ms;
+            if (ts >= now)
+                continue;
+            n = snprintf(data, sizeof data, "syn@%" PRId64 ":%.6f,%.6f", ts,
+                         cur.lat_e6 / 1e6, cur.lon_e6 / 1e6);
+            if (n < 0 || (size_t)n >= sizeof data || tt_receipt(&ledger, now, "cloud", "exact", data) == -1)
+                return EIO;
+            ++signed_n;
+        }
+    }
+    ledger_attr.nbytes = ledger.chain.size;
+    last_seed_mono = mono;
+    fprintf(stderr, "locd: seeded %u synthetic cloud receipts (%d nights) on a console command\n",
+            signed_n, nights);
+    return EOK;
+}
+#endif
 
 /* C2/F03: reset_demo reaches the guardian as a control write from tt_super
  * instead of tt_super writing the mode file. locd clears the demo counters,
@@ -684,10 +823,15 @@ static int read_control(resmgr_context_t *ctp, struct location_ocb *ocb, size_t 
     if (pending.active) { /* C1/D6: present only while a loosening is held */
         int64_t mono = tt_ms(CLOCK_MONOTONIC);
         int64_t left = mono < 0 || mono >= pending.expires_ms ? 0 : pending.expires_ms - mono;
-        int m = snprintf(buffer + n, sizeof buffer - (size_t)n,
-                         "pending mode=%s since_ts_ms=%" PRId64 " seq=%" PRIu64
-                         " remaining_ms=%" PRId64 "\n",
-                         tt_mode_name[pending.target], pending.since_ts_ms, pending.seq, left);
+        int m = pending.obd
+            ? snprintf(buffer + n, sizeof buffer - (size_t)n,
+                       "pending obd_unblock uid=%u since_ts_ms=%" PRId64 " seq=%" PRIu64
+                       " remaining_ms=%" PRId64 "\n",
+                       pending.obd_uid, pending.since_ts_ms, pending.seq, left)
+            : snprintf(buffer + n, sizeof buffer - (size_t)n,
+                       "pending mode=%s since_ts_ms=%" PRId64 " seq=%" PRIu64
+                       " remaining_ms=%" PRId64 "\n",
+                       tt_mode_name[pending.target], pending.since_ts_ms, pending.seq, left);
         if (m < 0 || (size_t)m >= sizeof buffer - (size_t)n)
             return EOVERFLOW;
         n += m;
@@ -709,9 +853,13 @@ static int read_confirm(resmgr_context_t *ctp, struct location_ocb *ocb, size_t 
     if (pending.active) {
         int64_t mono = tt_ms(CLOCK_MONOTONIC);
         int64_t left = mono < 0 || mono >= pending.expires_ms ? 0 : pending.expires_ms - mono;
-        n = snprintf(buffer, sizeof buffer,
-                     "pending mode=%s since_ts_ms=%" PRId64 " seq=%" PRIu64 " remaining_ms=%" PRId64 "\n",
-                     tt_mode_name[pending.target], pending.since_ts_ms, pending.seq, left);
+        n = pending.obd
+            ? snprintf(buffer, sizeof buffer,
+                       "pending obd_unblock uid=%u since_ts_ms=%" PRId64 " seq=%" PRIu64 " remaining_ms=%" PRId64 "\n",
+                       pending.obd_uid, pending.since_ts_ms, pending.seq, left)
+            : snprintf(buffer, sizeof buffer,
+                       "pending mode=%s since_ts_ms=%" PRId64 " seq=%" PRIu64 " remaining_ms=%" PRId64 "\n",
+                       tt_mode_name[pending.target], pending.since_ts_ms, pending.seq, left);
     } else {
         n = snprintf(buffer, sizeof buffer, "none\n");
     }
@@ -890,21 +1038,6 @@ static int read_location(resmgr_context_t *ctp, struct location_ocb *ocb, size_t
     if (want < (size_t)n || ctp->info.dstmsglen < n)
         return EMSGSIZE; /* Avoid splitting a disclosure across changes in policy. */
 
-    if (client == CLOUD && ocb->sim_ts_ms > 0) {
-        /* T-AI-1: one fresh signed receipt per synthetic read (no lease), data
-         * labelled with the simulated time. Historical replay: no live
-         * disclosure event, no live served/proof counters. */
-        char sdata[128];
-        int sn = snprintf(sdata, sizeof sdata, "syn@%" PRId64 ":%s", ocb->sim_ts_ms, data);
-        ocb->sim_ts_ms = 0;
-        int64_t now = tt_ms(CLOCK_REALTIME);
-        if (sn < 0 || (size_t)sn >= sizeof sdata)
-            return EOVERFLOW;
-        if (tt_receipt(&ledger, now, client_name[client], precision, sdata) == -1)
-            return EIO;
-        ledger_attr.nbytes = ledger.chain.size;
-        return read_reply(ctp, ocb, text, (size_t)n);
-    }
     if (client != NAV) {
         /* Navigation stays inside the car, so only leaving flows need receipts. */
         int64_t now = tt_ms(CLOCK_REALTIME);
@@ -1038,6 +1171,34 @@ static int write_control(resmgr_context_t *ctp, io_write_t *msg, struct location
         end_pending("cancelled", "driver", "mode-cancel");
         _IO_SET_WRITE_NBYTES(ctp, n);
         return EOK;
+    }
+    if (strncmp(command, "obd unblock ", 12) == 0) { /* G1-C6 */
+        char *end;
+        unsigned long target = strtoul(command + 12, &end, 10);
+        if (end == command + 12 || *end != '\0' || target != TT_OBD_DONGLE)
+            return EINVAL;
+        status = request_obd_unblock((unsigned)target);
+        if (status != EOK)
+            return status;
+        _IO_SET_WRITE_NBYTES(ctp, n);
+        return EOK;
+    }
+    if (strncmp(command, "seed week ", 10) == 0) { /* D-AI-01: console (root) only */
+        if (uid != 0)
+            return EACCES;
+#ifdef TT_DEMO_BUILD
+        char *end;
+        long nights = strtol(command + 10, &end, 10);
+        if (end == command + 10 || *end != '\0' || nights < 1 || nights > 14)
+            return EINVAL;
+        status = seed_synthetic_week((int)nights);
+        if (status != EOK)
+            return status;
+        _IO_SET_WRITE_NBYTES(ctp, n);
+        return EOK;
+#else
+        return ENOTSUP;
+#endif
     }
     if (strcmp(command, "reset demo") == 0) { /* C2 */
         status = reset_demo();
@@ -1201,37 +1362,10 @@ static int close_ocb_device(resmgr_context_t *ctp, void *reserved, struct locati
     return iofunc_close_ocb_default(ctp, reserved, (iofunc_ocb_t *)ocb);
 }
 
-/* T-AI-1 (C7): only the cloud uid may mark its next read as a synthetic
- * replay, only for a past time within 30 days. The receipt is still signed at
- * the real time, through the normal policy, and labelled "syn@<ts>:" in data. */
-static int replay_tick(resmgr_context_t *ctp, struct location_ocb *ocb)
-{
-    uid_t uid;
-    int status = tt_client_uid(ctp->info.scoid, &uid);
-    if (status != EOK)
-        return status;
-    if (uid != TT_CLOUD || ocb->uid != TT_CLOUD)
-        return EACCES;
-    struct tt_replay_tick tick;
-    if (ctp->info.srcmsglen != sizeof tick || ctp->info.msglen != sizeof tick)
-        return EINVAL;
-    ssize_t n = resmgr_msgget(ctp, &tick, sizeof tick, 0);
-    if (n != (ssize_t)sizeof tick)
-        return n < 0 ? errno : EINVAL;
-    int64_t now = tt_ms(CLOCK_REALTIME);
-    if (now < 0 || tick.sim_ts_ms <= 0 || tick.sim_ts_ms > now ||
-        tick.sim_ts_ms < now - INT64_C(30) * 86400000)
-        return EINVAL;
-    ocb->sim_ts_ms = tick.sim_ts_ms;
-    return EOK;
-}
-
 static int msg_device(resmgr_context_t *ctp, io_msg_t *msg, struct location_ocb *ocb)
 {
     if (ocb->base.attr != &location_attr)
         return ENOSYS;
-    if (msg->i.mgrid == TT_SOS_MGRID && msg->i.subtype == TT_REPLAY_SUB_TICK)
-        return replay_tick(ctp, ocb);
     if (msg->i.mgrid != TT_SOS_MGRID || msg->i.subtype != TT_SOS_SUB_E2E)
         return ENOSYS;
 

@@ -303,7 +303,8 @@ static bool valid_sse_type(const char *t)
     static const char *const types[] = {
         "disclosure", "refusal", "mode", "mode_request", "crash",
         "guardian_restart", "obd", "ble", "ledger_verify",
-        "fact", "insight" /* T-AI-1 */
+        "fact", "insight", /* T-AI-1 */
+        "obd_request" /* G1-C6 */
     };
     for (size_t i = 0; i < sizeof types / sizeof types[0]; ++i)
         if (strcmp(t, types[i]) == 0)
@@ -1232,7 +1233,9 @@ static void run_work_job(const struct work_job *job, struct work_result *res)
     } else if (strcmp(action, "obd_block") == 0) {
         rc = write_device_cmd(TT_OBD, "block 271\n");
     } else if (strcmp(action, "obd_unblock") == 0) {
-        rc = write_device_cmd(TT_OBD, "unblock 271\n");
+        /* G1-C6: held by locd until the in-car confirm (uid 205). */
+        rc = write_device_cmd(TT_CONTROL, "obd unblock 271\n");
+        may_hold = true;
     } else if (strcmp(action, "crash") == 0) {
         rc = call_super_worker(TT_SUP_CRASH, NULL, &rep);
     } else if (strcmp(action, "kill_guardian") == 0) {

@@ -53,6 +53,46 @@ struct detect_ocb {
 static iofunc_attr_t facts_attr, insights_attr, verify_attr;
 static uint8_t key[TT_KEY_BYTES];
 static int ledger_fd = -1, events_fd = -1;
+/* Minor (Captain G1 decisions): the process that parses untrusted insight text
+ * does not hold the HMAC key. A forked verifier child keeps the key and the
+ * ledger fd and answers "verify the chain" over a pipe; the parent wipes its
+ * copy. If the child dies, verification fails closed (chain_ok = false). */
+static int verify_req = -1, verify_rep = -1;
+struct verify_result {
+    int32_t status;   /* tt_verify(): 0 intact, 1 bad entry, -1 error */
+    uint64_t entries;
+    int64_t size;
+};
+
+static void verifier_loop(void)
+{
+    char op;
+    for (;;) {
+        ssize_t n = read(verify_req, &op, 1);
+        if (n == -1 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            _exit(0); /* parent gone */
+        struct tt_chain chain;
+        int st = tt_verify(ledger_fd, key, &chain);
+        struct verify_result r = {.status = st, .entries = chain.entries, .size = (int64_t)chain.size};
+        if (tt_write_all(verify_rep, &r, sizeof r) == -1)
+            _exit(1);
+    }
+}
+
+static int request_verify(struct verify_result *r)
+{
+    char op = 'v';
+    if (verify_req == -1 || tt_write_all(verify_req, &op, 1) == -1 ||
+        tt_read_exact(verify_rep, r, sizeof *r) == -1) {
+        r->status = -1;
+        r->entries = 0;
+        r->size = 0;
+        return -1;
+    }
+    return 0;
+}
 
 /* ---------- facts ---------- */
 
@@ -90,8 +130,10 @@ static int64_t effective_ts(int64_t ts, const char *data)
 /* F1: cloud receipts whose (simulated) local time is 00:00-05:00. */
 static void scan_ledger(struct facts *f)
 {
-    struct tt_chain chain;
-    int status = tt_verify(ledger_fd, key, &chain);
+    struct verify_result vr;
+    (void)request_verify(&vr);
+    struct tt_chain chain = {.entries = vr.entries, .size = (off_t)vr.size};
+    int status = vr.status;
     f->chain_ok = status == 0;
     f->chain_entries = chain.entries;
     if (status < 0)
@@ -294,7 +336,7 @@ static int facts_json(const struct facts *f, char *out, size_t cap)
                      "{\"id\":\"F1\",\"kind\":\"overnight_polling\",\"client\":\"cloud\",\"count\":%" PRIu64
                      ",\"nights\":%" PRIu64 ",\"window_start_h\":0,\"window_end_h\":5,\"first_ts_ms\":%" PRId64
                      ",\"last_ts_ms\":%" PRId64 ",\"seq_from\":%" PRIu64 ",\"seq_to\":%" PRIu64
-                     ",\"synthetic\":%s,\"chain_verified\":%s,\"source\":\"ledger\"}\n",
+                     ",\"synthetic\":%s,\"chain_verified\":%s,\"source\":\"ledger\",\"evidence\":\"signed-receipts\"}\n",
                      f->f1_count, f->f1_nights, f->f1_first_ts, f->f1_last_ts, f->f1_seq_from,
                      f->f1_seq_to, f->f1_synthetic ? "true" : "false", f->chain_ok ? "true" : "false");
         if (n < 0 || (size_t)n >= cap - o)
@@ -304,7 +346,7 @@ static int facts_json(const struct facts *f, char *out, size_t cap)
     if (f->f2) {
         n = snprintf(out + o, cap - o,
                      "{\"id\":\"F2\",\"kind\":\"ble_following\",\"tag\":\"%s\",\"trips\":%" PRIu64
-                     ",\"days\":%" PRIu64 ",\"source\":\"ble\"}\n", f->f2_tag, f->f2_trips, f->f2_days);
+                     ",\"days\":%" PRIu64 ",\"source\":\"ble\",\"evidence\":\"simulator-counter\"}\n", f->f2_tag, f->f2_trips, f->f2_days);
         if (n < 0 || (size_t)n >= cap - o)
             return -1;
         o += (size_t)n;
@@ -312,7 +354,7 @@ static int facts_json(const struct facts *f, char *out, size_t cap)
     if (f->f3) {
         n = snprintf(out + o, cap - o,
                      "{\"id\":\"F3\",\"kind\":\"obd_location_requests\",\"device\":\"%s\",\"uid\":%" PRIu64
-                     ",\"requests\":%" PRIu64 ",\"status\":\"%s\",\"source\":\"obd\"}\n",
+                     ",\"requests\":%" PRIu64 ",\"status\":\"%s\",\"source\":\"obd\",\"evidence\":\"simulator-counter\"}\n",
                      f->f3_device, f->f3_uid, f->f3_requests, f->f3_status);
         if (n < 0 || (size_t)n >= cap - o)
             return -1;
@@ -475,13 +517,13 @@ static void refresh_facts(void)
 
     /* Rules fallback: the same facts, rule-worded, through the same referee. */
     static const char *const tpl[3] = {
-        "Rule-based summary: the cloud service received this car's location {F1.count} times on "
-        "{F1.nights} different nights between midnight and {F1.window_end_h} am "
-        "(signed receipts #{F1.seq_from} to #{F1.seq_to}).",
-        "Rule-based summary: an unknown Bluetooth tag ({F2.tag}) has travelled with this car on "
-        "{F2.trips} trips over {F2.days} days.",
-        "Rule-based summary: an unknown OBD device (uid {F3.uid}) asked for the car's location "
-        "{F3.requests} times; status: {F3.status}."
+        "Rule-based summary: this car's location went to the cloud service under {F1.count} "
+        "signed receipts on {F1.nights} different nights between midnight and {F1.window_end_h} am "
+        "(receipts #{F1.seq_from} to #{F1.seq_to}).",
+        "Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): "
+        "an unknown tag ({F2.tag}) was seen on {F2.trips} trips over {F2.days} days.",
+        "Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): an "
+        "unknown device (uid {F3.uid}) made {F3.requests} location requests; status: {F3.status}."
     };
     const bool present[3] = {cur.f1, cur.f2, cur.f3};
     for (int i = 0; i < 3; ++i) {
@@ -506,28 +548,30 @@ static int insight_json(const struct insight *in, char *out, size_t cap)
 {
     char esc[TEXT_MAX * 2];
     json_escape(esc, sizeof esc, in->text);
-    return snprintf(out, cap, "{\"id\":\"%s\",\"source\":\"%s\",\"facts\":\"%s\",\"text\":\"%s\",\"ts_ms\":%" PRId64 "}\n",
+    /* "verified" states the referee's scope honestly: it checks every number
+     * and receipt against facts and the signed chain, not interpretations. */
+    return snprintf(out, cap, "{\"id\":\"%s\",\"source\":\"%s\",\"facts\":\"%s\",\"text\":\"%s\","
+                    "\"verified\":\"numbers-and-receipts\",\"ts_ms\":%" PRId64 "}\n",
                     in->id, in->source, in->facts, esc, in->ts_ms);
 }
 
 /* Parses "source=ai|rules\n<template>", referees it, records and answers. */
 static void verify_insight(struct detect_ocb *ocb, char *msg)
 {
-    const char *source = NULL;
-    if (strncmp(msg, "source=ai\n", 10) == 0)
-        source = "ai";
-    else if (strncmp(msg, "source=rules\n", 13) == 0)
-        source = "rules";
+    /* D-AI-03: writers may only submit source=ai; rules text is produced by
+     * QNX itself (refresh_facts), never accepted from a writer. */
+    const char *source = strncmp(msg, "source=ai\n", 10) == 0 ? "ai" : NULL;
     char reasons[6][96], cited[32];
     char rendered[TEXT_MAX + 1];
     int nr;
     if (source == NULL) {
         nr = 1;
-        snprintf(reasons[0], 96, "missing source=ai|rules line");
+        snprintf(reasons[0], 96, strncmp(msg, "source=rules\n", 13) == 0
+                     ? "source=rules is produced only by QNX; writers may submit source=ai"
+                     : "missing source=ai line");
     } else {
         refresh_facts();
-        const char *tpl = msg + (source[0] == 'a' ? 10 : 13);
-        nr = referee(&cur, tpl, rendered, sizeof rendered, reasons, 6, cited, sizeof cited);
+        nr = referee(&cur, msg + 10, rendered, sizeof rendered, reasons, 6, cited, sizeof cited);
     }
     int n;
     if (nr > 0) {
@@ -700,6 +744,44 @@ int main(void)
         perror("tt_detect: open ledger or event log");
         return EXIT_FAILURE;
     }
+    int to_child[2], to_parent[2];
+    if (pipe(to_child) == -1 || pipe(to_parent) == -1) {
+        perror("tt_detect: pipe");
+        return EXIT_FAILURE;
+    }
+    pid_t child = fork();
+    if (child == -1) {
+        perror("tt_detect: fork verifier");
+        return EXIT_FAILURE;
+    }
+    if (child == 0) {
+        /* Verifier: keeps the key and the ledger fd, nothing else. */
+        (void)close(to_child[1]);
+        (void)close(to_parent[0]);
+        (void)close(events_fd);
+        verify_req = to_child[0];
+        verify_rep = to_parent[1];
+        /* A-m1: never hold super.log as a non-root process. */
+        int null_fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+        if (null_fd == -1 || dup2(null_fd, STDOUT_FILENO) == -1 || dup2(null_fd, STDERR_FILENO) == -1)
+            _exit(1);
+        (void)close(null_fd);
+        if (tt_set_identity(TT_DETECT) == -1 ||
+            procmgr_ability(0, PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY |
+                            PROCMGR_AOP_LOCK | PROCMGR_AID_EOL) != EOK)
+            _exit(1);
+        verifier_loop();
+    }
+    (void)close(to_child[0]);
+    (void)close(to_parent[1]);
+    verify_req = to_child[1];
+    verify_rep = to_parent[0];
+    if (fcntl(verify_req, F_SETFD, FD_CLOEXEC) == -1 || fcntl(verify_rep, F_SETFD, FD_CLOEXEC) == -1)
+        perror("tt_detect: cloexec verifier pipe");
+    /* The parser side no longer holds the key. */
+    volatile uint8_t *k = key;
+    for (size_t i = 0; i < sizeof key; ++i)
+        k[i] = 0;
 
     dispatch_t *dpp = dispatch_create();
     if (dpp == NULL) {

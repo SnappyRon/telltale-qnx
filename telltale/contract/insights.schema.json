@@ -40,6 +40,10 @@
           "ts_ms": {
             "type": "integer",
             "minimum": 0
+          },
+          "verified": {
+            "const": "numbers-and-receipts",
+            "description": "Referee scope: every number and receipt checked against facts and the signed chain; not interpretations"
           }
         },
         "description": "Accepted by the QNX referee; numbers rendered by QNX from facts."
