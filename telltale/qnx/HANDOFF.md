@@ -430,3 +430,39 @@ Results: `test/AI_RESULTS.md`; tests: `test/run_ai.sh`. Implements the T-AI-1 ca
 - `/api/history` is built on `tt_httpd`'s worker thread (G3a-08).
 
 **For T-AI-2:** prompt with the placeholder table above and expect 422s. Example of an accepted template: "the cloud received your car's location under {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])".
+
+---
+
+## G1-02 / C5-lite: web work below locd; FIFO 30 only supervises (Dec 5, `tt-qnx-principal-claude`, branch `tt/c5`)
+
+Results: `test/C5_RESULTS.md`. Tools: `test/run_c5.sh`, `src/c5_probe.c` (`tt_c5_probe`), and the HTTP-flood row in `test/run_sos_load.sh`.
+
+### Design (`tt_super.c`)
+
+- **Web thread.**
+  - uid-200 actions (`TT_SUP_*` from `tt_httpd` and `ttctl`) arrive on the named channel `telltale_super`.
+  - `name_attach()` now creates that channel **without** `_NTO_CHF_FIXED_PRIORITY`.
+  - A dedicated thread with a low base priority (SCHED_OTHER 10) serves it. Through message-driven priority inheritance it runs each request at the **sender's** priority: `tt_httpd`'s 10, below `locd`'s 25.
+  - Under an HTTP flood, `pidin` shows tid 2 at `10o`. Before, the single thread showed `30f RUNNING`/`READY`.
+- **Supervisor thread (FIFO 30).** Only supervises: reap, restart, readiness, rotation.
+  - It waits on a **private** channel (`ChannelCreate(0)`, not named).
+  - Process deaths arrive as pulses: `SIGEV_PULSE_INIT` + `SIGEV_MAKE_UPDATEABLE`, then `MsgRegisterEvent(&ev, SYSMGR_COID)`, then `procmgr_event_notify(PROCMGR_EVENT_PROCESS_DEATH, &ev)`. The startup line reports "death pulses on".
+  - SIGCHLD and the timed loop remain as a fallback.
+- **Shared state.**
+  - `children[]` and the restart counters are guarded by `sup_lock`, a `PTHREAD_PRIO_INHERIT` mutex.
+  - It is held only for short updates (status snapshot, kill-guardian, cloud restart, reset counters) and **never** across a blocking web operation (`TT_SUP_CRASH`, which can wait about 6.5 s for `crashd`; `VERIFY_LEDGER`; `TAMPER_DEMO`; `RESET_DEMO`'s `locd` write).
+- **Effect:** a long ledger verify or a `TT_SUP_CRASH` in flight can no longer delay a restart, because they run on another thread at a lower priority. Measured in `C5_RESULTS.md`: with `TT_SUP_CRASH` in flight at the guardian's death, the restart median went from 1 229.5 ms to tens of ms (emulated).
+
+### QNX 8.0 doc citations
+
+- [ChannelCreate()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/channelcreate.html): `_NTO_CHF_FIXED_PRIORITY` "Suppress priority inheritance when receiving messages". The web channel no longer sets it.
+- [Priority inheritance and messages](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Priority_inheritance_messages.html): receiving threads "inherit the priorities of the sending threads".
+- [Server boost](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Server_boost.html): "the server should always have at least one RECEIVE-blocked thread". The supervisor now always is one, on its own channel.
+- [procmgr_event_notify()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/procmgr_event_notify.html): `PROCMGR_EVENT_PROCESS_DEATH` delivered as a pulse.
+- [MsgRegisterEvent()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgregisterevent.html): registers the pulse as a secure event (`SYSMGR_COID`).
+- [pthread_mutexattr_setprotocol()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/pthread_mutexattr_setprotocol.html): `PTHREAD_PRIO_INHERIT` for `sup_lock`.
+
+### Notes
+
+- The exact `MsgRegisterEvent`/`procmgr_event_notify` sequence follows the official example, which a research subagent read (`SIGEV_MAKE_UPDATEABLE`, `SYSMGR_COID`); target B confirms it works ("death pulses on").
+- `TT_SUP_CRASH` still blocks the **web** thread for up to about 6.5 s, so other web actions queue behind it. That is acceptable (web work, below `locd`), and `tt_httpd`'s worker already keeps its event loop free (C8).
