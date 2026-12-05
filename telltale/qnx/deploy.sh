@@ -43,7 +43,7 @@ if [[ ${1:-} == --stop ]]; then
   exit
 fi
 
-files=(locd gnss_sim crashd tt_client tt_super ttctl tt_httpd obd_gw obd_sim ble_sim tt_m2_probe tt_detect) # T-AI-1: tt_detect
+files=(locd gnss_sim crashd tt_client tt_super ttctl tt_httpd obd_gw obd_sim ble_sim tt_m2_probe tt_detect tt_ai_probe) # T-AI-1: tt_detect
 staged=()
 for file in "${files[@]}"; do
   if [[ ! -x "$here/build/$file" ]]; then

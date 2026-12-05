@@ -140,7 +140,8 @@ struct facts {
     uint64_t f1_count, f1_nights, f1_seq_from, f1_seq_to;
     uint64_t f1_count_synthetic, f1_count_live; /* G3a-04: split, deduplicated */
     int64_t f1_first_ts, f1_last_ts;
-    bool f1_synthetic;  /* true only if EVERY counted receipt is synthetic */
+    bool f1_synthetic;  /* R2-03: true if ANY counted receipt is synthetic */
+    bool f1_mixed;      /* R2-03: live receipts counted alongside synthetic ones */
     /* F2 */
     bool f2;
     char f2_tag[32];
@@ -164,7 +165,33 @@ static int64_t effective_ts(int64_t ts, const char *data)
     return ts;
 }
 
-/* F1: cloud receipts whose (simulated) local time is 00:00-05:00. */
+/* F1: cloud receipts whose (simulated) local time is 00:00-05:00, scoped to
+ * the current demo session (R2-06): synthetic rows count only after the last
+ * guardian|seed-synthetic receipt, live rows only after the last
+ * driver|demo-reset. Each simulated time counts once (G3a-04). */
+struct f1_tally {
+    uint64_t count, seq_from, seq_to;
+    int64_t first_ts, last_ts;
+    uint64_t nights[64];
+    size_t nn;
+};
+
+static void tally_add(struct f1_tally *t, uint64_t seq, int64_t ts, uint64_t night)
+{
+    if (t->count == 0) {
+        t->seq_from = seq;
+        t->first_ts = ts;
+    }
+    ++t->count;
+    t->seq_to = seq;
+    t->last_ts = ts;
+    bool seen = false;
+    for (size_t j = 0; j < t->nn; ++j)
+        seen = seen || t->nights[j] == night;
+    if (!seen && t->nn < sizeof t->nights / sizeof t->nights[0])
+        t->nights[t->nn++] = night;
+}
+
 static void scan_ledger(struct facts *f)
 {
     struct verify_result vr;
@@ -176,12 +203,11 @@ static void scan_ledger(struct facts *f)
     if (status < 0)
         return;
     const int64_t day = 86400000, hour = 3600000, tz = (int64_t)TT_LOCAL_UTC_OFFSET_MIN * 60000;
-    uint64_t nights[64];
-    size_t nn = 0;
-    /* G3a-04: a re-seeded week repeats the same simulated times. Count each
-     * distinct syn@<ts> once, and live receipts separately. */
+    static struct f1_tally syn, live;
     static int64_t seen_syn[4096];
     size_t nseen = 0;
+    memset(&syn, 0, sizeof syn);
+    memset(&live, 0, sizeof live);
     char buf[4096], line[LINE_MAX_LEDGER + 1];
     size_t len = 0;
     off_t off = 0;
@@ -212,44 +238,64 @@ static void scan_ledger(struct facts *f)
                 if (p != NULL)
                     *p++ = '\0';
             }
-            if (k < 6 || strcmp(fld[2], "cloud") != 0)
+            if (k < 6)
+                continue;
+            /* R2-06: session boundaries */
+            if (strcmp(fld[2], "guardian") == 0 && strcmp(fld[3], "seed-synthetic") == 0) {
+                memset(&syn, 0, sizeof syn);
+                nseen = 0;
+                continue;
+            }
+            if (strcmp(fld[2], "driver") == 0 && strcmp(fld[3], "demo-reset") == 0) {
+                memset(&live, 0, sizeof live);
+                continue;
+            }
+            if (strcmp(fld[2], "cloud") != 0)
                 continue;
             uint64_t seq = strtoull(fld[0], NULL, 10);
             int64_t ts = effective_ts(strtoll(fld[1], NULL, 10), fld[4]);
             int64_t local = ts + tz;
             if (local < 0 || (local % day) >= 5 * hour)
                 continue;
-            bool syn = strncmp(fld[4], "syn@", 4) == 0;
-            if (syn) {
+            bool is_syn = strncmp(fld[4], "syn@", 4) == 0;
+            if (is_syn) {
                 bool dup = false;
                 for (size_t j = 0; j < nseen && !dup; ++j)
                     dup = seen_syn[j] == ts;
                 if (dup)
-                    continue; /* the same simulated poll, seeded again */
+                    continue;
                 if (nseen < sizeof seen_syn / sizeof seen_syn[0])
                     seen_syn[nseen++] = ts;
-                ++f->f1_count_synthetic;
-            } else {
-                ++f->f1_count_live;
             }
-            if (!f->f1) {
-                f->f1 = true;
-                f->f1_seq_from = seq;
-                f->f1_first_ts = ts;
-            }
-            ++f->f1_count;
-            f->f1_seq_to = seq;
-            f->f1_last_ts = ts;
-            uint64_t night = (uint64_t)(local / day);
-            bool seen = false;
-            for (size_t j = 0; j < nn; ++j)
-                seen = seen || nights[j] == night;
-            if (!seen && nn < sizeof nights / sizeof nights[0])
-                nights[nn++] = night;
+            tally_add(is_syn ? &syn : &live, seq, ts, (uint64_t)(local / day));
         }
     }
-    f->f1_nights = nn;
-    f->f1_synthetic = f->f1_count_synthetic > 0 && f->f1_count_live == 0;
+    f->f1_count_synthetic = syn.count;
+    f->f1_count_live = live.count;
+    f->f1_count = syn.count + live.count;
+    f->f1 = f->f1_count > 0;
+    if (!f->f1)
+        return;
+    const struct f1_tally *a1 = syn.count ? &syn : &live, *b1 = syn.count && live.count ? &live : a1;
+    f->f1_seq_from = a1->seq_from < b1->seq_from ? a1->seq_from : b1->seq_from;
+    f->f1_seq_to = a1->seq_to > b1->seq_to ? a1->seq_to : b1->seq_to;
+    f->f1_first_ts = a1->first_ts < b1->first_ts ? a1->first_ts : b1->first_ts;
+    f->f1_last_ts = a1->last_ts > b1->last_ts ? a1->last_ts : b1->last_ts;
+    /* nights: the union of both tallies */
+    uint64_t all[128];
+    size_t na = 0;
+    for (size_t j = 0; j < syn.nn; ++j)
+        all[na++] = syn.nights[j];
+    for (size_t j = 0; j < live.nn; ++j) {
+        bool seen = false;
+        for (size_t q = 0; q < na; ++q)
+            seen = seen || all[q] == live.nights[j];
+        if (!seen && na < sizeof all / sizeof all[0])
+            all[na++] = live.nights[j];
+    }
+    f->f1_nights = na;
+    f->f1_synthetic = syn.count > 0;               /* R2-03 */
+    f->f1_mixed = syn.count > 0 && live.count > 0;
 }
 
 static ssize_t slurp(const char *path, char *buf, size_t cap)
@@ -345,6 +391,8 @@ struct placeholder {
 };
 static const struct placeholder placeholders[] = {
     {"F1.count", PH_COUNT, "signed receipt", "signed receipts"},
+    {"F1.count_live", PH_COUNT, "live signed receipt", "live signed receipts"},           /* R2-03 */
+    {"F1.count_synthetic", PH_COUNT, "synthetic signed receipt", "synthetic signed receipts"},
     {"F1.nights", PH_COUNT, "night", "nights"},
     {"F1.seq_from", PH_SEQ, NULL, NULL},
     {"F1.seq_to", PH_SEQ, NULL, NULL},
@@ -375,6 +423,8 @@ static bool fact_raw(const struct facts *f, const char *id, uint64_t *u, const c
     if (strncmp(id, "F2.", 3) == 0 && !f->f2) return false;
     if (strncmp(id, "F3.", 3) == 0 && !f->f3) return false;
     if (!strcmp(id, "F1.count")) *u = f->f1_count;
+    else if (!strcmp(id, "F1.count_live")) *u = f->f1_count_live;
+    else if (!strcmp(id, "F1.count_synthetic")) *u = f->f1_count_synthetic;
     else if (!strcmp(id, "F1.nights")) *u = f->f1_nights;
     else if (!strcmp(id, "F1.seq_from")) *u = f->f1_seq_from;
     else if (!strcmp(id, "F1.seq_to")) *u = f->f1_seq_to;
@@ -437,10 +487,11 @@ static int facts_json(const struct facts *f, char *out, size_t cap)
                      "{\"id\":\"F1\",\"kind\":\"overnight_polling\",\"client\":\"cloud\",\"count\":%" PRIu64
                      ",\"nights\":%" PRIu64 ",\"window_start_h\":0,\"window_end_h\":5,\"first_ts_ms\":%" PRId64
                      ",\"last_ts_ms\":%" PRId64 ",\"seq_from\":%" PRIu64 ",\"seq_to\":%" PRIu64
-                     ",\"synthetic\":%s,\"count_synthetic\":%" PRIu64 ",\"count_live\":%" PRIu64
+                     ",\"synthetic\":%s,\"mixed\":%s,\"count_synthetic\":%" PRIu64 ",\"count_live\":%" PRIu64
                      ",\"chain_verified\":%s,\"source\":\"ledger\",\"evidence\":\"signed-receipts\"}\n",
                      f->f1_count, f->f1_nights, f->f1_first_ts, f->f1_last_ts, f->f1_seq_from,
-                     f->f1_seq_to, f->f1_synthetic ? "true" : "false", f->f1_count_synthetic,
+                     f->f1_seq_to, f->f1_synthetic ? "true" : "false", f->f1_mixed ? "true" : "false",
+                     f->f1_count_synthetic,
                      f->f1_count_live, f->chain_ok ? "true" : "false");
         if (n < 0 || (size_t)n >= cap - o)
             return -1;
@@ -485,25 +536,27 @@ struct insight {
 static struct insight ai_insights[AI_MAX], rules_insights[3];
 static unsigned ai_next, insight_counter;
 
-/* G3a-01: numbers written as words are numbers too. */
-static const char *const number_words[] = {
-    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
-    "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
-    "hundred", "hundreds", "thousand", "thousands", "million", "millions", "billion", "billions",
-    "dozen", "dozens", "score", "once", "twice", "thrice", "half", "quarter", "couple", "percent",
-    "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
-    "eleventh", "twelfth", "twentieth",
-};
-/* G3a-02: a unit word right after a rendered value (the value has its own). */
+/* ADR-0021 allow-list (Deputy; Captain G3a decisions). AI wording may use
+ * ONLY these lowercase words; unknown words fail closed (vocab.h lists what
+ * is deliberately absent: number words, multipliers, absolutes, accusations). */
+#include "vocab.h"
+/* Capitalised tokens other than sentence starts: these acronyms only. */
+static const char *const acronyms[] = {"AI", "GPS", "ID", "OBD", "QNX", "SOS"};
+/* G3a-02 / R2-05: a unit word right after a rendered value (it has its own). */
 static const char *const unit_words[] = {
     "time", "times", "night", "nights", "trip", "trips", "day", "days", "request", "requests",
-    "receipt", "receipts", "read", "reads", "poll", "polls", "visit", "visits", "uid",
+    "receipt", "receipts", "read", "reads", "poll", "polls", "visit", "visits", "uid", "am", "pm",
 };
-/* G3a-06: interpretations the referee cannot verify are not allowed. */
-static const char *const interpretation_prefixes[] = {
-    "stalk", "prove", "proof", "guarantee", "illegal", "police", "always", "never", "criminal",
-};
+
+static int cmp_word(const void *k, const void *e)
+{
+    return strcmp((const char *)k, *(const char *const *)e);
+}
+
+static bool in_vocab(const char *lower)
+{
+    return bsearch(lower, vocab, sizeof vocab / sizeof vocab[0], sizeof vocab[0], cmp_word) != NULL;
+}
 
 static bool word_in(const char *w, const char *const *list, size_t n)
 {
@@ -513,12 +566,14 @@ static bool word_in(const char *w, const char *const *list, size_t n)
     return false;
 }
 
-/* Lower-cased next word (letters only) starting at p; returns its length. */
-static size_t next_word(const char *p, char *w, size_t cap)
+/* Next token: letters, with an apostrophe allowed between letters (car's,
+ * don't). Copies it as-is into w; returns its length in the template. */
+static size_t next_token(const char *p, char *w, size_t cap)
 {
     size_t n = 0;
-    while (isalpha((unsigned char)p[n]) && n + 1 < cap) {
-        w[n] = (char)tolower((unsigned char)p[n]);
+    while (n + 1 < cap && (isalpha((unsigned char)p[n]) ||
+                           (p[n] == '\'' && n > 0 && isalpha((unsigned char)p[n + 1])))) {
+        w[n] = p[n];
         ++n;
     }
     w[n] = '\0';
@@ -542,17 +597,20 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
 #define REASON(...) do { if (nr < max_reasons) snprintf(reasons[nr++], 96, __VA_ARGS__); } while (0)
     if (!f->chain_ok)
         REASON("signed ledger fails verification at entry %" PRIu64, f->chain_entries);
-    /* G3a-06: phrases checked on the lower-cased template. */
-    char low[TEXT_MAX + 1];
-    size_t tl = strlen(tpl);
-    for (size_t i = 0; i <= tl && i < sizeof low; ++i)
-        low[i] = (char)tolower((unsigned char)tpl[i]);
-    low[sizeof low - 1] = '\0';
-    if (!internal && (strstr(low, "rule-based") || strstr(low, "rule based")))
-        REASON("interpretation not allowed: only QNX writes 'Rule-based' text");
-    if (strstr(low, "all trackers"))
-        REASON("interpretation not allowed: 'all trackers'");
-    bool after_value = false; /* the previous token was a rendered count */
+    /* R2-04: the "Rule-based" label check runs on letters only, lower case,
+     * so "Rule  based", "Rulebased", "Rules-based" are all caught. ("rule" is
+     * also outside the vocabulary, so the allow-list fails them anyway.) */
+    char norm[TEXT_MAX + 1];
+    size_t nl = 0;
+    for (const char *q = tpl; *q != '\0' && nl + 1 < sizeof norm; ++q)
+        if (isalpha((unsigned char)*q))
+            norm[nl++] = (char)tolower((unsigned char)*q);
+    norm[nl] = '\0';
+    if (!internal && (strstr(norm, "rulebased") || strstr(norm, "rulesbased")))
+        REASON("only QNX writes 'Rule-based' text");
+    bool after_value = false;    /* the previous token was a rendered number */
+    bool sentence_start = true;  /* capitals are allowed only here */
+    bool non_ascii_reported = false;
     for (const char *p = tpl; *p != '\0';) {
         if (o + 48 >= cap) {
             REASON("insight too long");
@@ -577,7 +635,9 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
                 char fid[3] = {id[0], id[1], '\0'};
                 cite(cited, cited_cap, fid);
                 /* G3a-02: no unit may follow ANY rendered number (count, receipt, uid). */
-                after_value = ph->kind == PH_COUNT || ph->kind == PH_SEQ || ph->kind == PH_UID;
+                after_value = ph->kind == PH_COUNT || ph->kind == PH_SEQ || ph->kind == PH_UID ||
+                              ph->kind == PH_HOUR; /* R2-05: hours too */
+                sentence_start = false;
             }
             p = e + 1;
             continue;
@@ -622,7 +682,8 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
                 o += (size_t)snprintf(out + o, cap - o, "#%llu", seq);
                 cite(cited, cited_cap, "F1");
             }
-            after_value = false;
+            after_value = true; /* R2-05: "#105 times" is a wrong slot too */
+            sentence_start = false;
             p = close + 1;
             continue;
         }
@@ -643,23 +704,51 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
             ++p;
             continue;
         }
-        if (isalpha((unsigned char)*p)) {
-            char w[32];
-            size_t wl = next_word(p, w, sizeof w);
-            if (word_in(w, number_words, sizeof number_words / sizeof number_words[0]))
-                REASON("number word '%s' is not from a fact (use a placeholder)", w);
-            else if (after_value && word_in(w, unit_words, sizeof unit_words / sizeof unit_words[0]))
-                REASON("unit '%s' after a rendered value (placeholders include their unit)", w);
-            for (size_t i = 0; i < sizeof interpretation_prefixes / sizeof interpretation_prefixes[0]; ++i)
-                if (strncmp(w, interpretation_prefixes[i], strlen(interpretation_prefixes[i])) == 0)
-                    REASON("interpretation not allowed: '%s'", w);
+        /* R2-01: ASCII only - Unicode digits (٤٧, ４７, ²), smart punctuation
+         * and homoglyphs never reach a reader as "verified". */
+        unsigned char ch = (unsigned char)*p;
+        if (ch >= 0x80 || (ch < 0x20 && ch != ' ' && ch != '\t')) {
+            if (!non_ascii_reported)
+                REASON("non-ASCII or control byte 0x%02x is not allowed (ASCII only)", ch);
+            non_ascii_reported = true;
+            ++p;
+            continue;
+        }
+        if (isalpha(ch)) {
+            char w[48], lw[48];
+            size_t wl = next_token(p, w, sizeof w);
+            size_t upper = 0;
+            for (size_t i = 0; i < wl; ++i) {
+                lw[i] = (char)tolower((unsigned char)w[i]);
+                upper += isupper((unsigned char)w[i]) != 0;
+            }
+            lw[wl] = '\0';
+            if (!internal) {
+                bool capitalised = upper == 1 && isupper((unsigned char)w[0]);
+                if (after_value && word_in(lw, unit_words, sizeof unit_words / sizeof unit_words[0]))
+                    REASON("unit '%.30s' after a rendered value (placeholders include their unit)", lw);
+                else if (wl == 1 && !(lw[0] == 'a' && (upper == 0 || sentence_start)))
+                    REASON("single letter '%.30s' is not allowed", w);
+                else if (upper >= 2 && upper == wl) {
+                    if (!word_in(w, acronyms, sizeof acronyms / sizeof acronyms[0]))
+                        REASON("uppercase token '%.30s' is not allowed (e.g. Roman numerals)", w);
+                } else if (upper > 0 && !(capitalised && sentence_start)) {
+                    REASON("%s '%.30s' is not allowed here", capitalised ? "capitalised word" : "mixed-case token", w);
+                } else if (!in_vocab(lw)) {
+                    REASON("word '%.30s' is not in the allowed vocabulary", lw);
+                }
+            }
             memcpy(out + o, p, wl);
             o += wl;
             p += wl;
             after_value = false;
+            sentence_start = false;
             continue;
         }
-        if (*p != ' ' && *p != '\t')
+        if (*p == '.' || *p == '!' || *p == '?')
+            sentence_start = true;
+        /* R2-05: punctuation between a value and a unit does not hide it. */
+        if (*p != ' ' && *p != '\t' && *p != ',' && *p != ';' && *p != ':')
             after_value = false;
         out[o++] = *p++;
     }
@@ -753,7 +842,11 @@ static void refresh_facts(void)
     /* Rules fallback: the same facts, rule-worded, through the same referee. */
     /* G3a-02/03: units come from the placeholders; synthetic data says so. */
     const char *const tpl[3] = {
-        cur.f1_synthetic
+        cur.f1_mixed
+            ? "Rule-based summary (synthetic demo week, plus {F1.count_live} from this car): this "
+              "car's location went to the cloud service under {F1.count} on {F1.nights} between "
+              "{F1.window_start_h} and {F1.window_end_h} (receipts [#{F1.seq_from}] to [#{F1.seq_to}])."
+        : cur.f1_synthetic
             ? "Rule-based summary (synthetic demo week): this car's location went to the cloud "
               "service under {F1.count} on {F1.nights} between {F1.window_start_h} and "
               "{F1.window_end_h} (receipts [#{F1.seq_from}] to [#{F1.seq_to}])."
