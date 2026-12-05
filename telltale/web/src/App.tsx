@@ -7,6 +7,7 @@ import {
   verifyLedger,
 } from './api';
 import { DetectionsPanel } from './components/DetectionsPanel';
+import { DriverView } from './components/DriverView';
 import { OwnerPhoneMock, type CloudAppObservation } from './components/OwnerPhoneMock';
 import { ProofCard } from './components/ProofCard';
 import { ReceiptsLedger } from './components/ReceiptsLedger';
@@ -16,6 +17,7 @@ import {
   SosGuardianPanel,
 } from './components/SosGuardianPanel';
 import { TelltaleControl } from './components/TelltaleControl';
+import { type DashboardView, TopBar } from './components/TopBar';
 import {
   type FlowActivityState,
   XRayStage,
@@ -96,15 +98,31 @@ function parseCoordsFromLedgerData(data: string): { lat: number; lon: number } |
   return { lat, lon };
 }
 
+function getInitialView(): DashboardView {
+  try {
+    const param = new URLSearchParams(window.location.search).get('view');
+    if (param === 'xray') return 'xray';
+  } catch {
+    // Ignore URL parse errors.
+  }
+  return 'driver';
+}
+
 export function App() {
+  const [view, setView] = useState<DashboardView>(getInitialView);
   const [state, setState] = useState<TelltaleState | null>(null);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [verifyState, setVerifyState] = useState<LedgerVerifyResult | null>(null);
+  const [liveVerify, setLiveVerify] = useState<LedgerVerifyResult | null>(null);
   const [historyRecords, setHistoryRecords] = useState<HistoryRecord[]>([]);
   const [historySynthetic, setHistorySynthetic] = useState<boolean>(false);
-  const [sseStatus, setSseStatus] = useState<ConnectionStatus>('connecting');
+  const [_sseStatus, setSseStatus] = useState<ConnectionStatus>('connecting');
   const [apiError, setApiError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [busyAction, setBusyAction] = useState<ControlAction | null>(null);
+  const [lastEventTsByClient, setLastEventTsByClient] = useState<Partial<Record<ClientId, number>>>(
+    {},
+  );
 
   const [activity, setActivity] = useState<Record<ClientId, FlowActivityState>>(
     createInitialActivity,
@@ -196,19 +214,26 @@ export function App() {
 
     async function bootstrap() {
       try {
-        const [st, led, ver, hist] = await Promise.all([
-          fetchState(),
-          fetchLedger(),
-          verifyLedger(),
-          fetchHistory(168),
-        ]);
+        // W22: fetch /api/state first so the dashboard renders immediately without
+        // saturating QEMU user-mode networking with 5+ simultaneous requests.
+        const st = await fetchState();
         if (!active) return;
         setState(st);
+        setApiError(null);
+
+        const led = await fetchLedger();
+        if (!active) return;
         setLedger(led.entries);
+
+        const ver = await verifyLedger();
+        if (!active) return;
         setVerifyState(ver);
+        setLiveVerify(ver);
+
+        const hist = await fetchHistory(168);
+        if (!active) return;
         setHistoryRecords(hist.records);
         setHistorySynthetic(hist.synthetic === true);
-        setApiError(null);
 
         const lastCloud = [...led.entries].reverse().find((e) => e.client === 'cloud');
         if (lastCloud) {
@@ -255,6 +280,10 @@ export function App() {
       switch (type) {
         case 'disclosure': {
           const ev = payload as SSEEventMap['disclosure'];
+          setLastEventTsByClient((prev) => ({
+            ...prev,
+            [ev.client]: typeof ev.ts_ms === 'number' ? ev.ts_ms : eventLocalNow,
+          }));
           setActivity((prev) => ({
             ...prev,
             [ev.client]: {
@@ -339,18 +368,39 @@ export function App() {
           const ev = payload as SSEEventMap['mode'];
           setState((prev) => {
             if (!prev) return prev;
-            const resetSharing = ev.mode === 'sharing' && prev.mode !== 'sharing';
             return {
               ...prev,
               mode: ev.mode,
+              pending: undefined,
               flows: prev.flows.map((f) => ({
                 ...f,
                 precision: precisionForClientInMode(f.client, ev.mode, prev.sos_released),
               })),
             };
-            void resetSharing;
           });
           void syncStateAndHistory(false);
+          scheduleLedgerSync();
+          break;
+        }
+
+        case 'mode_request': {
+          const ev = payload as SSEEventMap['mode_request'];
+          setState((prev) => {
+            if (!prev) return prev;
+            if (ev.status === 'held') {
+              return {
+                ...prev,
+                pending: {
+                  mode: ev.mode,
+                  since_ts_ms: ev.ts_ms,
+                  seq: ev.seq,
+                },
+              };
+            }
+            return { ...prev, pending: undefined };
+          });
+          void syncStateAndHistory(false);
+          scheduleLedgerSync();
           break;
         }
 
@@ -495,8 +545,26 @@ export function App() {
     };
   }, [scheduleLedgerSync, syncLedger, syncStateAndHistory]);
 
+  // Keyboard shortcut 'X' switches between Driver and QNX X-ray views on the same moment.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key !== 'x' && e.key !== 'X') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+      e.preventDefault();
+      setView((prev) => (prev === 'driver' ? 'xray' : 'driver'));
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const handleControl = useCallback(
     async (action: ControlAction) => {
+      setBusyAction(action);
       try {
         const res = await sendControl(action);
         if (res.verifyResult) {
@@ -507,15 +575,14 @@ export function App() {
           setRestartInfo({ modeRestored: null, atMs: null });
           setActivity(createInitialActivity());
           setUnknownRefusals({ count: 0, lastAt: 0 });
-          const [st, led, ver, hist] = await Promise.all([
-            fetchState(),
-            fetchLedger(),
-            verifyLedger(),
-            fetchHistory(168),
-          ]);
+          const st = await fetchState();
+          const led = await fetchLedger();
+          const ver = await verifyLedger();
+          const hist = await fetchHistory(168);
           setState(st);
           setLedger(led.entries);
           setVerifyState(ver);
+          setLiveVerify(ver);
           setHistoryRecords(hist.records);
           setHistorySynthetic(hist.synthetic === true);
           setCloudObs({
@@ -532,6 +599,8 @@ export function App() {
         await syncLedger();
       } catch (err) {
         setApiError(err instanceof Error ? err.message : `Control failed: ${action}`);
+      } finally {
+        setBusyAction(null);
       }
     },
     [syncLedger, syncStateAndHistory],
@@ -539,9 +608,11 @@ export function App() {
 
   const handleManualVerify = useCallback(async () => {
     try {
-      const [led, ver] = await Promise.all([fetchLedger(), verifyLedger()]);
+      const led = await fetchLedger();
+      const ver = await verifyLedger();
       setLedger(led.entries);
       setVerifyState(ver);
+      setLiveVerify(ver);
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Ledger verification failed');
     }
@@ -587,148 +658,108 @@ export function App() {
         ? 'known'
         : 'none';
 
+  const guardianRestartRecent =
+    restartInfo.atMs !== null && nowMs - restartInfo.atMs < 60_000;
+
   return (
-    <div class="cockpit-shell" data-mode={state.mode}>
-      {/* Top Instrument Header */}
-      <header class="topbar">
-        <div class="brand-cluster">
-          <svg class="brand-icon" viewBox="0 0 32 32" aria-hidden="true">
-            <rect width="32" height="32" rx="7" fill="#101824" stroke="#25364B" />
-            <path
-              d="M16 8C10.8 8 6.4 11.2 4.8 16C6.4 20.8 10.8 24 16 24C21.2 24 25.6 20.8 27.2 16C25.6 11.2 21.2 8 16 8Z"
-              stroke="#38BDF8"
-              stroke-width="1.9"
-              fill="none"
-            />
-            <circle cx="16" cy="16" r="4" stroke="#38BDF8" stroke-width="1.8" fill="none" />
-            <line
-              x1="7"
-              y1="25"
-              x2="25"
-              y2="7"
-              stroke="#38BDF8"
-              stroke-width="2"
-              stroke-linecap="round"
-            />
-          </svg>
-          <div class="brand-copy">
-            <span class="brand-name">TELLTALE</span>
-            <span class="brand-tagline">
-              See who&rsquo;s tracking your car, cut them off, and get proof it&rsquo;s off — while
-              SOS keeps working
-            </span>
-          </div>
-        </div>
+    <div class="cockpit-shell ll-shell" data-mode={state.mode} data-view={view}>
+      {/* Shared Lampline Top Bar (pixel-identical geometry across Driver and QNX X-ray) */}
+      <TopBar
+        state={state}
+        view={view}
+        onViewChange={setView}
+        liveVerify={liveVerify}
+        guardianRestartRecent={guardianRestartRecent}
+      />
 
-        <div class="topbar-telemetry">
-          {state.source === 'mock' && (
-            <span
-              class="mock-data-badge"
-              data-testid="mock-data-badge"
-              title="Telemetry served by the local §4 mock server (not QNX hardware or QEMU)"
-            >
-              MOCK DATA
-            </span>
-          )}
-
-          <span
-            class={`mode-banner-pill mode-${state.mode}`}
-            data-testid="topbar-mode-pill"
-          >
-            {state.mode === 'unfollow'
-              ? 'MODE: UNFOLLOW (CUT OFF)'
-              : state.mode === 'discreet'
-                ? 'MODE: DISCREET (CITY)'
-                : 'MODE: SHARING'}
-          </span>
-
-          <span class="telemetry-chip mono-cell">
-            {`locd PID ${state.guardian.pid} · Restarts: ${state.guardian.restarts}`}
-          </span>
-
-          <span class="telemetry-chip mono-cell">{`Uptime ${state.uptime_s}s`}</span>
-
-          <span
-            class={`sse-indicator sse-${sseStatus}`}
-            title={`SSE stream /api/events: ${sseStatus}`}
-          >
-            <span class="sse-dot" />
-            {sseStatus === 'connected' ? 'SSE LIVE' : sseStatus.toUpperCase()}
-          </span>
-        </div>
-      </header>
-
-      {/* Main 1920x1080 3-Column Automotive HMI Grid */}
-      <main class="cockpit-grid">
-        <div class="col-left">
-          <TelltaleControl mode={state.mode} onControl={handleControl} />
-          {state.mode === 'unfollow' && state.proof && (
-            <ProofCard
-              proof={state.proof}
-              verifyState={verifyState}
-              nowMs={nowMs}
-              onInspectLedger={handleInspectLedger}
-            />
-          )}
-          <DetectionsPanel
-            ble={state.ble}
-            obd={state.obd}
+      <div key={view} class="ll-view-stage">
+        {view === 'driver' ? (
+          <DriverView
+            state={state}
+            ledger={ledger}
+            liveVerify={liveVerify}
             historySummary={historySummary}
             historySynthetic={historySynthetic}
+            lastEventTsByClient={lastEventTsByClient}
+            busyAction={busyAction}
             onControl={handleControl}
           />
-        </div>
+        ) : (
+          /* QNX X-ray view (Phase 1 preserves live X-ray panels under the shared Lampline shell; Phase 2 upgrades to full Lampline X-ray schematic) */
+          <main class="cockpit-grid" data-testid="xray-view">
+            <div class="col-left">
+              <TelltaleControl mode={state.mode} onControl={handleControl} />
+              {state.mode === 'unfollow' && state.proof && (
+                <ProofCard
+                  proof={state.proof}
+                  verifyState={verifyState}
+                  nowMs={nowMs}
+                  onInspectLedger={handleInspectLedger}
+                />
+              )}
+              <DetectionsPanel
+                ble={state.ble}
+                obd={state.obd}
+                historySummary={historySummary}
+                historySynthetic={historySynthetic}
+                onControl={handleControl}
+              />
+            </div>
 
-        <div class="col-center">
-          <XRayStage
-            mode={state.mode}
-            sosReleased={state.sos_released}
-            position={state.position}
-            flows={state.flows}
-            activity={activity}
-            unknownRefusals={unknownRefusals}
-            bleFlagged={bleFlagged}
-            obdStatus={obdSummaryStatus}
-            nowMs={nowMs}
-          />
-          <ReceiptsLedger
-            entries={ledger}
-            verifyState={verifyState}
-            onVerify={handleManualVerify}
-            onControl={handleControl}
-          />
-        </div>
+            <div class="col-center">
+              <XRayStage
+                mode={state.mode}
+                sosReleased={state.sos_released}
+                position={state.position}
+                flows={state.flows}
+                activity={activity}
+                unknownRefusals={unknownRefusals}
+                bleFlagged={bleFlagged}
+                obdStatus={obdSummaryStatus}
+                nowMs={nowMs}
+              />
+              <ReceiptsLedger
+                entries={ledger}
+                verifyState={verifyState}
+                onVerify={handleManualVerify}
+                onControl={handleControl}
+              />
+            </div>
 
-        <div class="col-right">
-          <OwnerPhoneMock
-            mode={state.mode}
-            cloudFlowPrecision={cloudFlow.precision}
-            cloudRefusedCount={cloudFlow.refused}
-            actualPosition={state.position}
-            observation={cloudObs}
-            nowMs={nowMs}
-          />
-          <SosGuardianPanel
-            source={state.source}
-            mode={state.mode}
-            sosReleased={state.sos_released}
-            position={state.position}
-            crashInfo={crashInfo}
-            guardian={state.guardian}
-            restartInfo={restartInfo}
-            onControl={handleControl}
-          />
-        </div>
-      </main>
+            <div class="col-right">
+              <OwnerPhoneMock
+                mode={state.mode}
+                cloudFlowPrecision={cloudFlow.precision}
+                cloudRefusedCount={cloudFlow.refused}
+                actualPosition={state.position}
+                observation={cloudObs}
+                nowMs={nowMs}
+              />
+              <SosGuardianPanel
+                source={state.source}
+                mode={state.mode}
+                sosReleased={state.sos_released}
+                position={state.position}
+                crashInfo={crashInfo}
+                guardian={state.guardian}
+                restartInfo={restartInfo}
+                onControl={handleControl}
+              />
+            </div>
+          </main>
+        )}
+      </div>
 
-      {/* Honest-Scope & Prior-Art Footer (ARCHITECTURE §6 & T-WEB-1; brand-free per COMPLIANCE C8) */}
-      <footer class="honest-footer">
-        <span class="footer-primary">
-          BLE, OBD and GNSS are simulated · QEMU timings are emulated (A/B only) · Applies to
-          architectures where QNX owns GNSS
+      {/* Shared Honest-Scope & Prior-Art Footer (ARCHITECTURE §6, COMPLIANCE C8, DESIGN-SPEC v0.3) */}
+      <footer class="ll-footer">
+        <span class="ll-footer-primary">
+          BLE, OBD and GNSS are simulated · QEMU timings are emulated · Values are illustrative ·
+          Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT
         </span>
-        <span class="footer-credits">
-          Prior art: automaker privacy modes · US10531341B1 · US12696094 · IETF DULT
+        <span class="ll-footer-hint">
+          {view === 'driver'
+            ? 'Press X for the QNX X-ray of this moment'
+            : 'Press X for the Driver view of this moment'}
         </span>
       </footer>
     </div>

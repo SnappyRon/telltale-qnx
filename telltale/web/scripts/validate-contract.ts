@@ -25,7 +25,6 @@ interface Schema {
   title?: string;
   description?: string;
   pattern?: string;
-  const?: unknown;
 }
 
 interface ValidationError {
@@ -34,7 +33,7 @@ interface ValidationError {
 }
 
 class Validator {
-  private schemas = new Map<string, Schema>();
+  public schemas = new Map<string, Schema>();
 
   loadSchema(filePath: string): Schema {
     const absPath = path.isAbsolute(filePath) ? filePath : path.resolve(CONTRACT_DIR, filePath);
