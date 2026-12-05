@@ -30,3 +30,10 @@
 - [ ] B5: run as uid 200 (`ttctl as 200 tt_button`) → refused (EACCES) with a clear message.
 - [ ] B6: locd restart while waiting → `tt_button` recovers and keeps waiting.
 - [ ] B7: results in `telltale/qnx/test/BUTTON_RESULTS.md` (real output, target A or B under lock + guard); README/HANDOFF section updated.
+
+## Deputy review (Dec 6; `docs/architecture/DEPUTY-CONFIRM-UX.md` "Addendum: tt_button review"), binding
+- **One console writer:** `tt_button` is the only thing that writes the prompt. locd does **not** write to `/dev/console` (R3 item 7 is reduced to a slog2 record only).
+- **Discovery:** read `/dev/location-confirm` at 2 Hz while idle (no locd change before the freeze). `ionotify`/`poll` is a possible post-freeze upgrade.
+- The prompt shows the request seq. Discard anything typed before the prompt appears (flush stdin when the prompt opens). No auto-yes flag.
+- A person starts it on the console. Never from `deploy.sh` or `tt_super`.
+- The SOS path is untouched. Cost about 1 day including review; it lands before the Dec 11 freeze.
