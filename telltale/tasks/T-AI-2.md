@@ -1,4 +1,4 @@
-# T-AI-2: the explainer service (Claude explains QNX facts; QNX referees)
+# T-AI-2: the explainer service (an LLM explains QNX facts; QNX referees). Provider: Gemini by default (D10), Claude optional
 
 **Owner:** `tt-contract-impl-kilo` (Kilo, Nemotron Ultra). **Branch:** new `tt/ai` from `tt/httpd` (it contains T-AI-1). **Code:** `telltale/ai/` (TypeScript, Node; no new dependencies unless MIT/BSD/Apache).
 **Reviewer:** a different model (Agy/Gemini or Kilo VL), then gate G3.

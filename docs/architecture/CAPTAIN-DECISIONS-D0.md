@@ -125,3 +125,16 @@
 - Approved the Deputy's B-lite: a native QNX program (uid 205) on the console that asks "Turn tracking back on? [y/N]" and confirms through the same `/dev/location-confirm` path as `ttctl confirm`.
 - It changes nothing about the trust model: the Screen still only requests. Its purpose is to make the demo's in-car step clear and honest.
 - Task card `telltale/tasks/T-CORE-5.md`. Owner: Principal QNX Specialist, after G2. Must land before the feature freeze (Dec 11).
+
+## D10 (Dec 6, ~02:15): Gemini as the explainer's LLM provider (Operator APPROVED)
+- **Inputs:** Deputy (architecture: claim unchanged) and Principal Auditor (compliance: OK WITH CONDITIONS).
+- **Build:** a provider switch `EXPLAINER_PROVIDER=gemini|claude`, with Gemini as the default. Gemini REST via Node's built-in `fetch`, no new dependencies. The Claude path is kept.
+- **Conditions (binding):**
+  - the key goes only in a request header, never in the URL, never logged, never committed (grep proof as I2, for `GEMINI_API_KEY` too);
+  - the explainer may fetch only `/api/facts` (an allowlist in code; never `/api/history` or `/api/state`);
+  - ASCII-normalise output before posting; low temperature; grammar plus one accepted example in the prompt; JSON output;
+  - 429 or a network error → idle (the rules fallback covers it); call only when facts change; cache per snapshot;
+  - never retry by forcing a label; at most one retry with the referee's reasons fed back.
+- **Disclosure:** README + Devpost name "Google Gemini API" in plain text only, plus the note "only counts are sent; free-tier prompts may be used by the provider". No logos or AI Studio page in the UI or video; the UI keeps "Explained by AI". Update COMPLIANCE.md B5 + the scorecard, and every "Claude" mention in T-AI-2 docs, to the provider actually used.
+- **Operator:** creates the AI Studio key on a project **without billing**, reads Google's Gemini API terms once, and loads the key via the clipboard command (never in chat).
+- **Unchanged:** the claim "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown."
