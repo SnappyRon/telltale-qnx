@@ -69,7 +69,8 @@ enum job_kind {
     JOB_LOG_REFUSAL = 3,
     JOB_FACTS = 4,          /* T-AI-1: GET /api/facts */
     JOB_INSIGHTS_GET = 5,   /* T-AI-1: GET /api/insights */
-    JOB_INSIGHT_POST = 6    /* T-AI-1: POST /api/insights (QNX referee) */
+    JOB_INSIGHT_POST = 6,   /* T-AI-1: POST /api/insights (QNX referee) */
+    JOB_HISTORY = 7         /* G3a-08: GET /api/history off the poll() thread */
 };
 
 struct work_job {
@@ -945,18 +946,13 @@ static int cmp_hist(const void *a, const void *b)
     return (ra->ts_ms > rb->ts_ms) - (ra->ts_ms < rb->ts_ms);
 }
 
-static void handle_get_history(struct http_conn *c, const char *query, int64_t now_ms)
+static bool enqueue_job(size_t conn_idx, enum job_kind kind, const char *arg, uint64_t *id_out);
+static size_t conn_index(const struct http_conn *c);
+
+/* G3a-08: built on the worker thread (it reads the whole ledger), never on
+ * the poll() thread. Returns a heap JSON string, or NULL. */
+static char *build_history_json(long hours)
 {
-    long hours = 168;
-    if (query != NULL) {
-        const char *hp = strstr(query, "hours=");
-        if (hp != NULL) {
-            char *end = NULL;
-            long parsed = strtol(hp + 6, &end, 10);
-            if (end != hp + 6 && parsed > 0)
-                hours = parsed > 720 ? 720 : parsed;
-        }
-    }
 
     int64_t wall_ms = tt_ms(CLOCK_REALTIME);
     if (wall_ms < 0)
@@ -973,10 +969,8 @@ static void handle_get_history(struct http_conn *c, const char *query, int64_t n
     enum { HIST_ROWS_MAX = 4096, HIST_OUT_MAX = 1000 };
     size_t rcap = 512, nrecs = 0;
     struct hist_rec *recs = malloc(rcap * sizeof *recs);
-    if (recs == NULL) {
-        respond_error(c, 500, NULL, "Out of memory", now_ms);
-        return;
-    }
+    if (recs == NULL)
+        return NULL;
     int fd = open(TT_LEDGER, O_RDONLY | O_CLOEXEC);
     if (fd != -1) {
         char chunk[4096], line[320];
@@ -1046,25 +1040,51 @@ static void handle_get_history(struct http_conn *c, const char *query, int64_t n
     struct dynbuf out;
     if (!buf_init(&out, 8192)) {
         free(recs);
-        respond_error(c, 500, NULL, "Out of memory", now_ms);
-        return;
+        return NULL;
     }
-    bool ok = buf_append(&out, "{\"synthetic\":true,\"records\":[", 29);
+    /* G3a-08 (D7 amendment): the top-level flag is computed - true only if
+     * every returned record comes from the labelled synthetic week. */
+    bool all_syn = nrecs > first;
+    for (size_t i = first; i < nrecs; ++i)
+        all_syn = all_syn && recs[i].synthetic;
+    bool ok = buf_printf(&out, "{\"synthetic\":%s,\"records\":[", all_syn ? "true" : "false");
     for (size_t i = first; ok && i < nrecs; ++i) {
         ok = buf_printf(&out,
             "%s{\"ts_ms\":%" PRId64 ",\"client\":\"cloud\",\"lat\":%.6f,\"lon\":%.6f,\"parked\":%s,\"synthetic\":%s}",
             i == first ? "" : ",", recs[i].ts_ms, recs[i].lat, recs[i].lon,
             recs[i].parked ? "true" : "false", recs[i].synthetic ? "true" : "false");
     }
-    ok = ok && buf_append(&out, "]}", 2);
+    ok = ok && buf_append(&out, "]}", 2) && buf_append(&out, "", 1);
     free(recs);
     if (!ok) {
         free(out.data);
-        respond_error(c, 500, NULL, "History serialization failed", now_ms);
+        return NULL;
+    }
+    return out.data;
+}
+
+static void handle_get_history(struct http_conn *c, const char *query, int64_t now_ms)
+{
+    long hours = 168;
+    if (query != NULL) {
+        const char *hp = strstr(query, "hours=");
+        if (hp != NULL) {
+            char *end = NULL;
+            long parsed = strtol(hp + 6, &end, 10);
+            if (end != hp + 6 && parsed > 0)
+                hours = parsed > 720 ? 720 : parsed;
+        }
+    }
+    char arg[16];
+    snprintf(arg, sizeof arg, "%ld", hours);
+    uint64_t jid = 0;
+    if (!enqueue_job(conn_index(c), JOB_HISTORY, arg, &jid)) {
+        respond_error(c, 503, NULL, "Control queue busy", now_ms);
         return;
     }
-    respond_bytes(c, 200, "application/json; charset=utf-8", NULL, out.data, out.len, now_ms);
-    free(out.data);
+    c->state = CONN_PENDING_WORK;
+    c->job_id = jid;
+    c->deadline_ms = now_ms + WORK_TIMEOUT_MS;
 }
 
 /* Worker-side helpers (never run on the poll() thread). */
@@ -1124,7 +1144,7 @@ static char *ndjson_array(const char *dev, const char *key)
     int fd = open(dev, O_RDONLY | O_CLOEXEC);
     if (fd == -1)
         return NULL;
-    size_t cap = 20000, len = 0;
+    size_t cap = 40000, len = 0; /* tt_detect's OUT_CAP is 32 KiB */
     char *raw = malloc(cap);
     if (raw == NULL) {
         (void)close(fd);
@@ -1134,7 +1154,12 @@ static char *ndjson_array(const char *dev, const char *key)
         ssize_t n = read(fd, raw + len, cap - 1 - len);
         if (n == -1 && errno == EINTR)
             continue;
-        if (n <= 0)
+        if (n == -1) { /* G3a-05: an error is a 500, never an empty list */
+            (void)close(fd);
+            free(raw);
+            return NULL;
+        }
+        if (n == 0)
             break;
         len += (size_t)n;
         if (len + 1 >= cap)
@@ -1210,6 +1235,13 @@ static void run_work_job(const struct work_job *job, struct work_result *res)
         return;
     }
 
+    if (job->kind == JOB_HISTORY) {
+        res->big = build_history_json(strtol(job->arg, NULL, 10));
+        res->http_code = res->big != NULL ? 200 : 500;
+        if (res->big == NULL)
+            snprintf(res->json, sizeof res->json, "{\"ok\":false,\"error\":\"History unavailable\"}");
+        return;
+    }
     if (job->kind == JOB_FACTS || job->kind == JOB_INSIGHTS_GET || job->kind == JOB_INSIGHT_POST) {
         run_ai_job(job, res);
         return;
