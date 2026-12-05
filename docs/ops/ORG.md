@@ -182,3 +182,9 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - **Real-time weakness found:** under saturation below priority 35, the SOS client's e2e path collapses, while the FIFO-40 release holds. The specialist has resumed the SOS load study to root-cause and fix it.
   - G1 departmental review → `tt-core-httpd-rev-kilo` (Nemotron Ultra, target C); then the Auditor + Deputy.
   - `tt-web-impl-agy` (account 1; 24% weekly left) is building Lampline (T-WEB-4 phase 1).
+- **Dec 5, ~19:20 AEDT. SOS-under-attack study done** (`cb07f0b`).
+  - Root causes: re-wakes on every GNSS fix; a filesystem (devb, fixed priority 21) wait on the re-arm path; CPU-0 pinning.
+  - Fix: SOS parks on the FIFO-40 crash channel.
+  - **Claim:** below priority 35, the SOS client has coordinates ≤ 62 ms (emulated; median 5.8 ms saturated); the FIFO-40 release stays ≤ 103 µs; above 35 it's delayed (~1 s), as QNX priorities dictate.
+  - Open: the ~57 ms loaded-median question (time-boxed); the UI event path via devb lags under extreme load (C6/evtd stretch).
+  - G1 review r1: CHANGES REQUESTED (N1 Origin, N2 SSE burst) → specialist.
