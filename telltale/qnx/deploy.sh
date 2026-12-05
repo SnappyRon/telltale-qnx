@@ -35,7 +35,7 @@ stop_remote='
     exit 1
   }
   stop_group tt_super
-  stop_group "locd|gnss_sim|crashd|tt_client|tt_httpd|obd_gw|obd_sim|ble_sim"
+  stop_group "locd|gnss_sim|crashd|tt_client|tt_httpd|obd_gw|obd_sim|ble_sim|tt_detect"
 '
 if [[ ${1:-} == --stop ]]; then
   "$ssh_helper" "$stop_remote"
@@ -43,7 +43,7 @@ if [[ ${1:-} == --stop ]]; then
   exit
 fi
 
-files=(locd gnss_sim crashd tt_client tt_super ttctl tt_httpd obd_gw obd_sim ble_sim tt_m2_probe tt_replay) # T-AI-1: tt_replay
+files=(locd gnss_sim crashd tt_client tt_super ttctl tt_httpd obd_gw obd_sim ble_sim tt_m2_probe tt_replay tt_detect) # T-AI-1: tt_replay, tt_detect
 staged=()
 for file in "${files[@]}"; do
   if [[ ! -x "$here/build/$file" ]]; then
