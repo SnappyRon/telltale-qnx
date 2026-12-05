@@ -76,7 +76,9 @@ int main(int argc, char **argv)
         }
         printf("trial %2d: restart_ms=%lld\n", i, (long long)(t1 - t0));
         fflush(stdout);
-        (void)tt_sleep_ms(1500);
+        /* > 5 s of healthy run, so tt_super's crash-loop backoff resets and
+         * every kill is measured as a first death (restart at once). */
+        (void)tt_sleep_ms(6000);
     }
     return 0;
 }
