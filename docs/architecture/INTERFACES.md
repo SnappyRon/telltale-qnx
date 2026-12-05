@@ -17,6 +17,55 @@ The contract today is spread across six places:
 
 None of them is machine-checkable. That is the root cause of the two Dec 5 seam failures.
 
+## 0. G1 status update (Dec 5 evening, pinned to `tt/httpd` @ `938706d`)
+
+The D0 tables below are kept as the baseline. This section supersedes their **Status** column. T-AI-1 rows read the WIP commit `bfc42c7`, and are marked WIP.
+
+| Row | D0 status | G1 status | Evidence at `938706d` |
+|---|---|---|---|
+| Q1 `/dev/location` SOS reply format | UNDOC | **Superseded** by Q19 for SOS | SOS now waits on the crash channel. The reply text format stays code-only (`format_sos_reply`) |
+| Q2 `/dev/location-ctl` read | UNDOC | **UNDOC (grown)** | New lines `proof_meta since_ts_ms=…` and `pending mode= since_ts_ms= seq=`, all parsed by `sscanf` in `tt_httpd.c:676-715`. No grammar exists in `telltale/contract/` |
+| Q3 `/dev/location-ctl` write | UNDOC | UNDOC | Adds the reset and cancel commands (C2, D6) |
+| Q9 `telltale_super` | UNDOC | UNDOC (smaller) | The OBD ops are gone (C4). The verify, crash and reset ops remain, at fixed priority 30 (G1-02) |
+| Q10 `telltale_obd` | MISMATCH | **RETIRED (fixed)** | `obd_gw` no longer `name_attach`es it; `tt_super` has no OBD code |
+| Q11 `/dev/obd` read | MISMATCH | **FIXED** | `append_ndjson_file_array(TT_OBD)`; `run_m2.sh` B2 (recorded) |
+| Q12 `/dev/obd` write | OK, unused | **OK, used** | `tt_httpd` `write_device_cmd("block 271")`; errors map to 500 |
+| Q13 `/dev/ble` read | MISMATCH | **FIXED** | `append_ndjson_file_array(TT_BLE_DEV)` |
+| Q14 `state` file | MISMATCH | **FIXED** | `tt_super` never writes `TT_MODE_FILE`. `reset_demo` goes to `locd` (signed `demo-reset`, then held). `reconcile_mode()` makes the signed ledger win over the file |
+| Q15 `obd_blocked` | UNDOC (2 writers) | **FIXED** (single writer `obd_gw`) | `tt_super.c` has no `TT_OBD_BLOCK_FILE` reference |
+| Q17 `events.jsonl` | UNDOC | **MISMATCH (reliability)** | G1-04: non-root producers (`ble_sim` uid 280; also `tt_detect` uid 290 in the WIP) cannot reopen the 0640 root:200 file after a rotation, so their events are lost |
+| **Q19 (new)** crash channel `TT_MSG_SOS_WAIT` | — | OK | `sos_msg.h` (`struct tt_sos_wait`), uid 240 only, `_PULSE_CODE_UNBLOCK` handled (`locd.c:1325-1404`) |
+| **Q20 (new)** `/dev/location-confirm` | — | OK, UNDOC in contract | uid 205 only, re-checked per write. Grammar `confirm <seq>`, per `run_c1.sh` and HANDOFF |
+| **Q21 (new)** `super.state` file | — | **UNDOC** | `tt_super.c:399-411` writes it; `tt_httpd.c:634-658` parses it with `sscanf`. Add a grammar (G1D-01) |
+| **Q22 (new, WIP)** `/dev/detect`, `/dev/detect-insights`, `/dev/detect-verify` | — | WIP | `detect.c` (`bfc42c7`). The verdict is read back on the same OCB |
+| **Q23 (new, WIP)** `/dev/location` replay tick `TT_REPLAY_SUB_TICK` | — | **OBJECT** (D-AI-01) | It is accepted from uid 220, the cloud app: an adversary-supplied timestamp goes into signed rows, and those disclosures produce no live event or counter |
+| H2 `state.obd/ble` | MISMATCH | **FIXED** | F6 |
+| H3 `state.source` | MISMATCH | **FIXED** | `{"source":"qnx",…` (`tt_httpd.c:738`) |
+| H4 `state.proof` incl. `since_ts_ms` | MISMATCH | **FIXED** | from the `proof_meta` line |
+| H5 `proof.verified` meaning | MISMATCH | **OPEN** (G1-05) | still `ledger.writable` |
+| H6 policy re-derived in `tt_httpd` | UNDOC | **OPEN** (G1D-02) | `tt_httpd.c:717` |
+| H7 mock ledger behaviour | MISMATCH | **FIXED in mock on `tt/web`** (T-WEB-4: lease model) | not merged at `938706d` |
+| H8 `entries` semantics | OK/inconsistent | unchanged | — |
+| H9 control gating | MISMATCH | **FIXED for POST; OPEN for GET** (G1-01) | `check_g0_04` `tt_httpd.c:1480-1521` |
+| H10 JSON body parsing | MISMATCH | **FIXED** | the key may appear at any position (`tt_httpd.c:1247`) |
+| H12 error propagation | MISMATCH | **FIXED** | C4 |
+| H13 `/api/history` | not grounded | **OPEN at `938706d`** (literal); WIP moves it to the ledger, but via D-AI-01 | `tt_httpd.c:949` |
+| H14 in-car confirmation | MISMATCH | **FIXED** (C1, D6) | `{"ok":true,"pending":true}`; commits only from uid 205 |
+| **H15 (new)** `state.pending`, `cancel_request` | — | OK | D6; `state.schema.json` |
+| **H16 (new, WIP)** `/api/facts`, `/api/insights` (GET, POST) | — | WIP | D7 schemas. Fields used by templates but missing from the schema: `window_end_h`, `evidence`, a facts epoch |
+| S1 SSE `id` | MISMATCH | **OPEN** | `next_event_id = 1` per process (`tt_httpd.c:127`) |
+| S2 navigation disclosures | MISMATCH | **FIXED in mock** (T-WEB-4); the design uses `flows` counters for navigation | `tt/web` `mock/server.ts:293` |
+| S4 two `crash` events | UNDOC | UNDOC | Still two per crash: `on_crash_note_pulse` plus the e2e report |
+| S5 `mode_restored` | MISMATCH (mock) | **FIXED in mock** (`tt/web` `mock/server.ts:505`). The `938706d` contract run still shows the old failure | — |
+| **S10 (new)** `mode_request` | — | OK | D6 schema |
+| **S11 (new, WIP)** `fact`, `insight` events | — | WIP | D7 schemas; at risk from G1-04 |
+
+**Contract tests at G1:** the HTTP-level schemas, the mock validation (17/17) and the live read-only checks (9/9) exist; the schemas caught S5 (good). **Still missing** from D0 §5:
+- the producer-side `run_contract.sh` on QNX (the `/dev` NDJSON lines, the `/dev/location-ctl` and `super.state` grammars, the `name_attach` presence probe);
+- golden QNX fixtures replayed by the mock.
+
+`telltale/contract/README.md` is a dated results dump rather than the contract index (G1D-04).
+
 ## 1. QNX-internal interfaces (path / channel / message / pulse)
 
 | ID | Interface | Kind | Producer → Consumer | Source of truth | Status | Note |

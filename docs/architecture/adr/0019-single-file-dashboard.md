@@ -1,0 +1,23 @@
+# ADR-0019: The dashboard ships as a single self-contained `index.html` (W22)
+
+- **Status:** Accepted (`T-WEB-4.md`, "Added Dec 5, 18:58"). Implemented on `tt/web` (W22 10/10 page loads on target B per the web HANDOFF; not verified by me).
+- **Context:**
+  - From the Mac, QEMU user-mode port forwarding reset 7 of 120 connections in parallel bursts of 6; in-guest it was 0 of 120 (`M2_RESULTS.md` root cause 1).
+  - About 70% of page loads lost one asset.
+  - Judges who run the repo will use the same forwarder.
+- **Decision:**
+  - Inline JS and CSS into one `index.html` at build time, with the fonts preloaded.
+  - Bounded fetch retry (max 3; a POST is retried only on a pre-response connection error).
+  - The SSE client reconnects with `Last-Event-ID`.
+- **Alternatives:**
+  - (a) HTTP/1.1 keep-alive in `tt_httpd`, so one TCP connection serves several requests. Today every response is `Connection: close` (`tt_httpd.c:495`), so each fetch opens a new forwarded connection.
+  - (b) A bridged or vmnet QEMU network (needs host privileges; bad for judges).
+  - (c) Serving the dashboard from the Mac (breaks "served by QNX").
+- **Consequences:**
+  - Fewer requests and a robust first paint. The bundle stays under budget.
+  - It does not reduce connections made by the state, ledger and history fetches and the SSE reconnects.
+  - `Last-Event-ID` replay interacts with S1 (ids reset when `tt_httpd` restarts; R-12).
+- **Deputy, concur with note:**
+  - Keep it, and **also** add bounded keep-alive to `tt_httpd`: up to N requests per connection, idle timeout of about 5 s, counted against `MAX_CONNS`. About 2 h.
+  - Re-run the 6×20 burst. If the resets are tied to connection setup, which the curl exit 7 "could not connect" cases suggest, this removes the cause rather than the symptom.
+  - Fix S1 before relying on `Last-Event-ID`.

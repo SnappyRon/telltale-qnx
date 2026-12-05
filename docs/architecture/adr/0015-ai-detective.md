@@ -29,3 +29,13 @@
   - Core about 1.5 days (detector + facts resmgr + insight validator).
   - AI about 1 day (prompt, schema, client, fallback).
   - Web about 0.5 day.
+
+## G1 update (Dec 5 evening)
+- **Status: Accepted** (`CAPTAIN-DECISIONS-D0.md`). Implementation in progress (T-AI-1, WIP `94cfd3c`/`bfc42c7`): `tt_detect` uid 290, `/dev/detect*`, slot-filling referee in C, rules fallback inside `tt_detect`.
+- **Deputy findings on the WIP:** D-AI-01..06 in `G1-DEPUTY-VERDICT.md` §B.
+  - The tracked app writes the history (MAJOR).
+  - Only F1 is grounded (MAJOR).
+  - The `source=rules` label can be forged (MAJOR).
+  - The receipts-vs-"times" wording.
+  - Wider HMAC key custody.
+  - No claim or tone check.

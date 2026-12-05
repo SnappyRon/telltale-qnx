@@ -12,3 +12,6 @@
 - **Deputy: DISSENT.**
   1. `tt_httpd` (uid 200) should write `block 271` directly to `/dev/obd`. That path exists, is kernel-uid-gated, and propagates errors through `write()`'s errno for free. Delete `set_obd_blocked`'s file write, so `obd_gw` is the single writer. The ruling optimized for "no churn on the day of the merge", but it leaves a privilege hop and a double writer in the design permanently.
   2. Split simulation from detection. `ble_sim` should publish raw sightings (rotating address, payload signature, trip id). A detector (ADR-0015) should correlate them against **`locd`'s ignition-based trips** from `gnss_sim`, so "uses the car's own trip history" (brief) becomes literally true, and the sim is replaceable by a real radio.
+
+## G1 update
+Item 1 is **accepted and implemented** (C4): `tt_httpd` writes `/dev/obd` directly, the `telltale_obd` channel is retired, and `obd_gw` is the single writer of `obd_blocked`. Item 2 (BLE detection inside `ble_sim`) is **still open**. It now matters for T-AI-1 F2 (D-AI-02).
