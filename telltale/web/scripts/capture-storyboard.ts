@@ -120,7 +120,7 @@ async function main() {
       }
     });
 
-    // 1. Capture Lampline Phase 1 Driver states (deterministic via §4 API controls)
+    // 1. Capture Lampline Driver + X-ray states (deterministic via §4 API controls)
     resetDemoState(false);
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-testid="driver-view"]');
@@ -128,7 +128,13 @@ async function main() {
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Sharing.png') });
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '01-sharing.png') });
-    console.log('Captured Driver-Sharing.png + 01-sharing.png');
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="xray-view"]');
+    await sleep(350);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Xray-Sharing.png') });
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="driver-view"]');
+    console.log('Captured Driver-Sharing.png + Xray-Sharing.png + 01-sharing.png');
 
     await postControl(baseUrl, 'discover_demo');
     await sleep(700);
@@ -140,61 +146,90 @@ async function main() {
     await sleep(700);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Discreet.png') });
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '03-discreet-mode.png') });
-    console.log('Captured Driver-Discreet.png + 03-discreet-mode.png');
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="xray-view"]');
+    await sleep(350);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Xray-Discreet.png') });
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="driver-view"]');
+    console.log('Captured Driver-Discreet.png + Xray-Discreet.png + 03-discreet-mode.png');
 
     await postControl(baseUrl, 'unfollow_on');
     await postControl(baseUrl, 'cloud_noncompliant_on');
     await sleep(1600);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Unfollow.png') });
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '04-unfollow-cutoff.png') });
-    console.log('Captured Driver-Unfollow.png + 04-unfollow-cutoff.png');
 
-    // Capture laptop sizes (1440x900 and 1280x800) for Driver-Unfollow
+    // Capture Xray-Unfollow at 1920, 1440, and 1280 + Driver-Unfollow at 1440 and 1280
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="xray-view"]');
+    await sleep(350);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Xray-Unfollow.png') });
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '05-noncompliant-refused.png') });
+
     await page.setViewportSize({ width: 1440, height: 900 });
     await sleep(300);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Xray-Unfollow-1440.png') });
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="driver-view"]');
+    await sleep(300);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Unfollow-1440.png') });
-    console.log('Captured Driver-Unfollow-1440.png');
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await sleep(300);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Unfollow-1280.png') });
-    console.log('Captured Driver-Unfollow-1280.png');
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="xray-view"]');
+    await sleep(300);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Xray-Unfollow-1280.png') });
+    console.log('Captured Driver/Xray Unfollow at 1920, 1440, and 1280');
 
-    // Return to 1920x1080 and capture D6 Pending state
+    // Return to 1920x1080 Driver and capture D6 Pending in both views
     await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="driver-view"]');
     await sleep(250);
     await page.click('[data-testid="driver-mode-sharing"]');
     await page.waitForSelector('[data-testid="driver-pending-panel"]');
     await sleep(350);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Pending.png') });
-    console.log('Captured Driver-Pending.png');
-
-    // Cancel pending, trigger Crash/SOS
-    await page.click('[data-testid="cancel-request-btn"]');
-    await sleep(350);
-    await postControl(baseUrl, 'crash');
-    await sleep(600);
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Crash.png') });
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '06-crash-sos-release.png') });
-    console.log('Captured Driver-Crash.png + 06-crash-sos-release.png');
-
-    // Switch to QNX X-ray via keyboard 'X' on the same moment for X-ray storyboard shots
     await page.keyboard.press('x');
     await page.waitForSelector('[data-testid="xray-view"]');
-    await sleep(400);
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Xray-Unfollow.png') });
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '05-noncompliant-refused.png') });
-    console.log('Captured Xray-Unfollow.png + 05-noncompliant-refused.png');
+    await sleep(350);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Xray-Pending.png') });
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="driver-view"]');
+    console.log('Captured Driver-Pending.png + Xray-Pending.png');
 
-    await postControl(baseUrl, 'kill_guardian');
-    await sleep(600);
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '07-guardian-restart.png') });
-    console.log('Captured 07-guardian-restart.png');
+    // Cancel pending, capture Tamper (copy), GuardianRestart, and Crash/SOS
+    await page.click('[data-testid="cancel-request-btn"]');
+    await sleep(350);
 
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="xray-view"]');
     await postControl(baseUrl, 'tamper_demo');
-    await sleep(500);
+    await sleep(450);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Xray-Tamper.png') });
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '08-ledger-tamper.png') });
-    console.log('Captured 08-ledger-tamper.png');
+    console.log('Captured Xray-Tamper.png + 08-ledger-tamper.png');
+
+    await page.click('button:has-text("Verify Chain")');
+    await sleep(350);
+    await postControl(baseUrl, 'kill_guardian');
+    await sleep(550);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Xray-GuardianRestart.png') });
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '07-guardian-restart.png') });
+    console.log('Captured Xray-GuardianRestart.png + 07-guardian-restart.png');
+
+    await postControl(baseUrl, 'crash');
+    await sleep(550);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Xray-CrashSOS.png') });
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="driver-view"]');
+    await sleep(350);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Crash.png') });
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '06-crash-sos-release.png') });
+    console.log('Captured Xray-CrashSOS.png + Driver-Crash.png + 06-crash-sos-release.png');
 
     if (consoleErrors.length > 0) {
       throw new Error(`Console errors encountered:\n${consoleErrors.join('\n')}`);

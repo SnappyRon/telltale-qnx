@@ -355,33 +355,29 @@ async function main() {
           `W7/W6 FAIL: Guardian downtime missing "${expectedTimingTag}" label: ${guardianDowntime}`,
         );
       }
-      if (!verifyBadge?.includes('TAMPER DETECTED')) {
-        throw new Error(`W2/W3 FAIL: Expected TAMPER DETECTED badge, got ${verifyBadge}`);
+      if (!verifyBadge?.includes('Copy: edit caught at #2')) {
+        throw new Error(`W2/W3/F-12 FAIL: Expected copy-test badge "Copy: edit caught at #2", got ${verifyBadge}`);
       }
       if (!guardianText?.includes('Fail-closed')) {
         throw new Error('W2/W3 FAIL: Expected Guardian fail-closed restart confirmation.');
       }
 
-      // W12: Verify ProofCard in unfollow (tamper path red -> re-verify intact -> values match API)
+      // F-12 / W12: Verify ProofCard in unfollow (copy-test keeps live log verified & Receipts lamp unlit; re-verify clears copy-test)
       const proofCard = page.locator('[data-testid="proof-card"]');
       await proofCard.waitFor({ state: 'visible' });
-      const proofClassTampered = await proofCard.getAttribute('class');
-      const proofStatusTampered = (await page.textContent('[data-testid="proof-verify-status"]'))?.trim();
-      if (!proofClassTampered?.includes('proof-card-tampered')) {
-        throw new Error(`W12 FAIL: Proof card did not turn red on tamper: ${proofClassTampered}`);
+      const receiptsLamp = (await page.textContent('[data-testid="lamp-receipts"]'))?.trim();
+      if (!receiptsLamp?.includes('Verified')) {
+        throw new Error(`F-12 FAIL: Copy-test tamper must keep topbar Receipts lamp Verified, got: ${receiptsLamp}`);
       }
-      if (!proofStatusTampered?.includes('log altered at entry #2')) {
-        throw new Error(`W12 FAIL: Unexpected tamper status on proof card: ${proofStatusTampered}`);
-      }
-      console.log(`[W12] Proof card tamper state verified: "${proofStatusTampered}"`);
+      console.log(`[F-12/W12] Copy-test caught at #2 while live Receipts lamp stayed Verified.`);
 
       // Re-verify intact chain and check live API numbers match ProofCard
       await page.click('button:has-text("Verify Chain")');
       await page.waitForFunction(
         () =>
           document
-            .querySelector('[data-testid="proof-verify-status"]')
-            ?.textContent?.includes('signed log verified'),
+            .querySelector('[data-testid="ledger-verify-badge"]')
+            ?.textContent?.includes('Chain verified'),
         { timeout: 3000 },
       );
       const unfollowState = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
@@ -656,7 +652,15 @@ async function main() {
       'Driver-Crash.png',
       'Driver-Unfollow-1440.png',
       'Driver-Unfollow-1280.png',
+      'Xray-Sharing.png',
+      'Xray-Discreet.png',
       'Xray-Unfollow.png',
+      'Xray-Unfollow-1440.png',
+      'Xray-Unfollow-1280.png',
+      'Xray-Pending.png',
+      'Xray-CrashSOS.png',
+      'Xray-GuardianRestart.png',
+      'Xray-Tamper.png',
     ];
     for (const shot of expectedScreenshots) {
       const p = path.join(WEB_ROOT, 'screenshots', shot);

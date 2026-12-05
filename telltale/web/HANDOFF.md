@@ -1,6 +1,44 @@
-# Telltale Web Handoff (`T-WEB-4 Phase 1` + `T-WEB-1`–`T-WEB-3`)
+# Telltale Web Handoff (`T-WEB-4 Phase 1 + Phase 2` + `T-WEB-1`–`T-WEB-3`)
 
 **Branch:** `tt/web` · **Directory:** `telltale/web/` · **Design:** Lampline v0.3 (`telltale/design/DESIGN-SPEC.md`, `docs/ops/DESIGN.md` conditions M1–M3) · **Contract:** `telltale/contract/*.schema.json`, `ARCHITECTURE.md` §4/§6, decisions R1–R6, D3–D6, W16–W22.
+
+---
+
+## T-WEB-4 Phase 2 Summary (QNX X-ray View — Ready for Review)
+
+### Implemented in Phase 2 (`src/components/XrayView.tsx`, `src/lampline.css`, `src/App.tsx`)
+1. **QNX X-ray Schematic (`role="region" aria-label="QNX data-flow schematic"`):**
+   - Accurate QNX callouts only (DESIGN-SPEC v0.3): `gnss_sim` (`MsgSend →`), `locd FIFO 25 /dev/location` (`UID VIA CONNECTCLIENTINFO`), `tt_super supervisor` (POSIX label, not claimed as QNX), `crashd FIFO 40` (`MsgSendPulse · prio 40`), `hmi_button · uid 205 → /dev/location-confirm` (when `state.pending` is active), `FD REVOKED · EACCES` (Unfollow only, NOT Discreet), `REPLY-BLOCKED · rcvid parked` / `MSGREPLY · EXACT` (`_RESMGR_NOREPLY`).
+   - Gate verdicts: `nav` bound strictly to `S.flows.navigation.served` (counter-bound, never `E:disclosure`, no packet on nav lane); off-car verdicts (`cloud`, `insurer`, `sos`) bound to live SSE events + refusal counts; `nav` rendered as an in-cabin endpoint card **left of** the Vehicle Boundary.
+   - Motion: `transform`/`opacity` only, `prefers-reduced-motion: reduce` honored, one-shot disclosure packets (`1000ms linear 1 forwards`, zero `infinite` animations), staggered 60 ms refusal burst ticks + `Retrying · n in 10 s`.
+2. **Right Rail & Special States:**
+   - Proof It Is Off card with chain-head fingerprint (`head #n · mac8`, F-16 X-ray only) and F-12 copy-test callout (big `0` stays green and topbar Receipts lamp stays unlit during copy-test).
+   - SOS Released card with µs timeline bar (`clamp(8%, latency/e2e*100%, 92%)`, hidden when `e2e_latency_us` absent), `latency_us` + `e2e_latency_us` labelled `(mock)` / `(emulated)`, and `⊘ CLOUD STILL CUT OFF`.
+   - Standalone 4-step Guardian Restart card (`Killed pid → Respawned pid → Mode reloaded <mode> → Serving <ms>`).
+3. **Receipts Strip & Grouped Fault Controls:**
+   - 5 receipt tickets at 1920 (4 at 1440/1280) with pinned Proof Anchor, `⧗ HELD · NEEDS UID 205` on pending requests, and red 2 px border + `× EDITED · MAC MISMATCH` centered on `bad_entry` during copy-test.
+   - Footer `INJECT` fault group (`Retry cloud`, `Crash pulse`, `Kill guardian`, red icons + `--ll-fault-border`) visually separated from `Reset (signed)`.
+4. **Laptop Layouts (1440×900 & 1280×800):**
+   - Left rail collapses cleanly into a top summary strip (live 3-way mode control │ `/dev/obd` + `Block uid 271` │ `/dev/ble` + M1 chip), yielding a 2-column body (schematic │ right rail), 4 receipt tickets, legend hidden, zero horizontal scroll.
+
+### Phase 2 Verification Outputs (Unedited)
+- **`npm run build`:** `dist/index.html  123.44 kB │ gzip: 30.02 kB` (dropped from 35.85 KB after removing legacy X-ray components; 20% of W18 150 KB limit; 0 TypeScript errors).
+- **`npm run screenshots && npm run verify`:**
+```text
+[W4/W10/W18] dist/ total raw: 212.23 KB, total gzipped: 120.93 KB (limit 500 KB), JS+CSS+HTML gzipped: 29.59 KB (W18 limit: 150 KB)
+[M3/W22] 5 self-hosted OFL woff2 fonts + single-file inlined dist/index.html verified.
+[F-04/W17/W20] Shared 88px TopBar geometry identical across X toggle (Δx=0, Δh=0).
+[F-12/W12] Copy-test caught at #2 while live Receipts lamp stayed Verified.
+[W9] POST /api/control 403 rejections verified (form-encoded, headerless, foreign/null Origin, spoofed Host).
+[D6/W17] Driver pending loosening (unfollow_off -> held -> cancel_request -> cleared) verified.
+[W3/W10] 0 console errors and 0 page errors across full scenario + controls.
+[W5/W19] All 25 screenshots verified.
+=== ALL ACCEPTANCE CRITERIA (W1–W22) PASSED ===
+```
+
+### Phase 2 X-ray Screenshots (`telltale/web/screenshots/`)
+- `Xray-Sharing.png`, `Xray-Discreet.png`, `Xray-Unfollow.png`, `Xray-Pending.png`, `Xray-CrashSOS.png`, `Xray-GuardianRestart.png`, `Xray-Tamper.png` (all 1920×1080)
+- `Xray-Unfollow-1440.png` (1440×900) and `Xray-Unfollow-1280.png` (1280×800)
 
 ---
 
