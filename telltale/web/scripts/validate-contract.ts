@@ -404,75 +404,80 @@ async function main() {
       }
     }
 
-    // Test POST /api/control with various valid actions
-    console.log('\nTesting POST /api/control...');
-    const controlRequestSchema = validator.schemas.get('https://telltale.qnx/contract/control-request.schema.json')!;
-    const controlResponseSchema = validator.schemas.get('https://telltale.qnx/contract/control-response.schema.json')!;
+    // Test POST /api/control (skipped on external targets unless CONTRACT_ALLOW_POST=1 so we never mutate a shared QNX target)
+    const allowExternalPost = process.env.CONTRACT_ALLOW_POST === '1';
+    if (!externalUrl || allowExternalPost) {
+      console.log('\nTesting POST /api/control...');
+      const controlRequestSchema = validator.schemas.get('https://telltale.qnx/contract/control-request.schema.json')!;
+      const controlResponseSchema = validator.schemas.get('https://telltale.qnx/contract/control-response.schema.json')!;
 
-    const validActions = externalUrl
-      ? [
-          'unfollow_on',
-          'unfollow_off',
-          'cancel_request',
-          'tamper_demo',
-        ]
-      : [
-          'unfollow_on',
-          'unfollow_off',
-          'cancel_request',
-          'unfollow_discreet',
-          'cancel_request',
-          'crash',
-          'kill_guardian',
-          'cloud_noncompliant_on',
-          'obd_block',
-          'obd_unblock',
-          'tamper_demo',
-          'reset_demo'
-        ];
+      const validActions = externalUrl
+        ? [
+            'unfollow_on',
+            'unfollow_off',
+            'cancel_request',
+            'tamper_demo',
+          ]
+        : [
+            'unfollow_on',
+            'unfollow_off',
+            'cancel_request',
+            'unfollow_discreet',
+            'cancel_request',
+            'crash',
+            'kill_guardian',
+            'cloud_noncompliant_on',
+            'obd_block',
+            'obd_unblock',
+            'tamper_demo',
+            'reset_demo'
+          ];
 
-    for (const action of validActions) {
-      console.log(`  Testing action: ${action}...`);
-      const requestBody = { action };
-      const reqErrors = validator.validate(requestBody, controlRequestSchema);
-      if (reqErrors.length > 0) {
-        console.log(`    ✗ Request invalid:`, reqErrors.map(e => e.message).join('; '));
-        results.push({ endpoint: `POST /api/control (${action})`, passed: false, errors: reqErrors });
-        continue;
+      for (const action of validActions) {
+        console.log(`  Testing action: ${action}...`);
+        const requestBody = { action };
+        const reqErrors = validator.validate(requestBody, controlRequestSchema);
+        if (reqErrors.length > 0) {
+          console.log(`    ✗ Request invalid:`, reqErrors.map(e => e.message).join('; '));
+          results.push({ endpoint: `POST /api/control (${action})`, passed: false, errors: reqErrors });
+          continue;
+        }
+
+        const res = await fetch(`${baseUrl}/api/control`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Telltale-Driver': '1',
+            'Origin': baseUrl
+          },
+          body: JSON.stringify(requestBody)
+        });
+
+        const resText = await res.text();
+        let resData: unknown;
+        try {
+          resData = JSON.parse(resText);
+        } catch {
+          resData = resText;
+        }
+
+        if (res.status !== 200) {
+          console.log(`    ✗ HTTP ${res.status}: ${resText}`);
+          results.push({ endpoint: `POST /api/control (${action})`, passed: false, errors: [{ path: '', message: `HTTP ${res.status}: ${resText}` }] });
+          continue;
+        }
+
+        const resErrors = validator.validate(resData, controlResponseSchema);
+        if (resErrors.length === 0) {
+          console.log(`    ✓ Valid response`);
+          results.push({ endpoint: `POST /api/control (${action})`, passed: true, errors: [] });
+        } else {
+          console.log(`    ✗ Response invalid:`, resErrors.map(e => `${e.path}: ${e.message}`).join('; '));
+          results.push({ endpoint: `POST /api/control (${action})`, passed: false, errors: resErrors });
+        }
       }
-
-      const res = await fetch(`${baseUrl}/api/control`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Telltale-Driver': '1',
-          'Origin': baseUrl
-        },
-        body: JSON.stringify(requestBody)
-      });
-
-      const resText = await res.text();
-      let resData: unknown;
-      try {
-        resData = JSON.parse(resText);
-      } catch {
-        resData = resText;
-      }
-
-      if (res.status !== 200) {
-        console.log(`    ✗ HTTP ${res.status}: ${resText}`);
-        results.push({ endpoint: `POST /api/control (${action})`, passed: false, errors: [{ path: '', message: `HTTP ${res.status}: ${resText}` }] });
-        continue;
-      }
-
-      const resErrors = validator.validate(resData, controlResponseSchema);
-      if (resErrors.length === 0) {
-        console.log(`    ✓ Valid response`);
-        results.push({ endpoint: `POST /api/control (${action})`, passed: true, errors: [] });
-      } else {
-        console.log(`    ✗ Response invalid:`, resErrors.map(e => `${e.path}: ${e.message}`).join('; '));
-        results.push({ endpoint: `POST /api/control (${action})`, passed: false, errors: resErrors });
-      }
+    } else {
+      console.log('\nSkipping POST /api/control on external target (read-only mode; pass CONTRACT_ALLOW_POST=1 when target lock is held).');
     }
 
     // Test SSE /api/events

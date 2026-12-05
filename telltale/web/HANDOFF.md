@@ -119,6 +119,13 @@ W22 live QNX load 10/10: OK (mockBadge=0, headline="SOS has your exact location"
 W22 Summary against live QNX http://localhost:9091: 10/10 passed
 ```
 
+#### Pending Full Live Target B Runs (Deferred Until Target B Is Free)
+Per Captain's rule, live QNX target B (`http://localhost:9091`) is currently in use for timing measurements. `validate-contract.ts` now defaults to read-only (`GET` + SSE only) when `CONTRACT_URL` is set; full state-changing live runs require holding the target B lock first (`mkdir ~/qnx-targets/qemu-aarch64le-b/LOCK`, never deleting another owner's lock):
+- [ ] Deploy single-file `telltale/web/dist/` to target B (`/data/telltale/web/`).
+- [ ] Run `CONTRACT_URL=http://localhost:9091 CONTRACT_ALLOW_POST=1 npm run contract`.
+- [ ] Run `VERIFY_URL=http://localhost:9091 W22_LIVE_URL=http://localhost:9091 npm run verify` (full live verify + 10/10 deployed single-file W22 page loads).
+- [ ] Release lock (`rmdir ~/qnx-targets/qemu-aarch64le-b/LOCK`).
+
 ---
 
 ## Previous Handoff (`T-WEB-1` + `T-WEB-2` + `T-WEB-3`)
