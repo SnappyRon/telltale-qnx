@@ -104,3 +104,19 @@
 - **R3-05 is binding on Web:** insight and reason text render as text only, never as HTML.
 - The Captain's rejection of Kilo G3a-r3 F1 was confirmed by the Auditor.
 - **Owner of R3 + C5 actions:** `tt-ai-explainer-kilo` (branch `tt/r3`), while the Principal Specialist is out of usage. The Auditor reviews.
+
+## D8 (Dec 6, ~01:40): in-car confirm framing (Operator APPROVED Option A)
+- **Trigger:** the Operator asked why the "Driver view" says "requested" when the driver taps.
+- **Deputy assessment:** `docs/architecture/DEPUTY-CONFIRM-UX.md`.
+- **Rule (unchanged):** anything arriving over the network can only *ask* to re-enable tracking; only an in-car control (uid 205, the QNX console in the demo) can grant it. Only the two loosenings are held (back towards Sharing, and `obd_unblock`). Tightening and blocking are instant; navigation is never gated.
+- **Web changes (about 1 h):**
+  - toggle "Driver | QNX X-ray" → "Screen | QNX X-ray", with the footer note "the driver's display or phone (simulated in a browser)";
+  - pending sub-line: "Turning tracking back on needs the in-car button, so it can't be done from a phone or the internet.";
+  - pending body: "Press the in-car confirm button…", with the small line "Demo: the QNX console stands in for the in-car button."
+- **Video:** a 6–8 s split screen: tap → requested → `ttctl confirm` → flips.
+- **Never claim:**
+  - a trusted path through `tt_httpd`;
+  - "physical button", "only the driver" or "protects against coercion";
+  - different treatment for `obd_unblock`;
+  - a countdown or nag on the pending UI.
+- **B-lite (native `tt_hmi`):** not scheduled.
