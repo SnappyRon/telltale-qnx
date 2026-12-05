@@ -133,7 +133,14 @@ echo "D4/D5/F6 state verified (source=qnx, obd+ble populated, proof present in u
 
 "$CURL" -fsS "$URL/api/ledger" | grep -q '"entries":\[' || fail "/api/ledger"
 "$CURL" -fsS "$URL/api/ledger/verify" | grep -q '"ok":true' || fail "/api/ledger/verify"
-"$CURL" -fsS "$URL/api/history?hours=168" | grep -q '"synthetic":true,"records":\[' || fail "R6 /api/history"
+# R6 + G3a-08 (D7 amendment): the top-level flag is computed - true only if
+# every returned record is from the labelled synthetic week.
+"$CURL" -fsS "$URL/api/history?hours=168" >"$work/hist"
+grep -Eq '^\{"synthetic":(true|false),"records":\[' "$work/hist" || fail "R6 /api/history shape"
+top=$(sed -n 's/^{"synthetic":\([a-z]*\),.*/\1/p' "$work/hist")
+live=$(grep -o '"parked":[a-z]*,"synthetic":false' "$work/hist" | wc -l | tr -d ' ')
+{ [ "$live" -eq 0 ] && [ "$top" = true ]; } || { [ "$live" -gt 0 ] && [ "$top" = false ]; } ||
+    fail "R6 top-level synthetic=$top but $live live record(s)"
 
 tamper_res=$(ctl_post tamper_demo)
 echo "R1 tamper_demo: $tamper_res"
