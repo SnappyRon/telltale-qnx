@@ -175,3 +175,10 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - **Decision:** the specialist's C1 is canonical. **G1 integration** (merge `tt/core` into `tt/httpd`, align `tt_httpd` to the C1 interface, run all suites plus the contract/verify run against real QNX on target B) is assigned to `tt-qnx-principal-claude`. Its SOS load study is paused.
   - The UI/UX r2 review was interrupted by the quota stop (no file yet).
   - **Lesson:** a rescope message queued behind a long-running Agy turn arrives too late. For future rescopes, interrupt (Esc) first, or assign only non-overlapping files.
+- **Dec 5, ~19:00 AEDT. G1 integration DONE** by `tt-qnx-principal-claude` (`tt/httpd` `bea0880`).
+  - All QNX suites PASS: M1, M2 devices, CORE3, C1, M2 (incl. G0-04, C8, C4).
+  - Contract 16/16 against the real `tt_httpd`; **the dashboard data is live from QNX** (target B :9091, `source:"qnx"`).
+  - Verify is intermittent because QEMU user-mode networking resets parallel connections. Added to T-WEB-4 as W22 (single-file bundle + retries).
+  - **Real-time weakness found:** under saturation below priority 35, the SOS client's e2e path collapses, while the FIFO-40 release holds. The specialist has resumed the SOS load study to root-cause and fix it.
+  - G1 departmental review → `tt-core-httpd-rev-kilo` (Nemotron Ultra, target C); then the Auditor + Deputy.
+  - `tt-web-impl-agy` (account 1; 24% weekly left) is building Lampline (T-WEB-4 phase 1).
