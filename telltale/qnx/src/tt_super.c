@@ -431,6 +431,12 @@ static int run_ledger_verify(struct tt_sup_rep *rep)
     uint8_t key[TT_KEY_BYTES];
     if (tt_load_key(key) == -1)
         return errno;
+    /* SOS-load study finding (race): read ledger.count BEFORE the verify
+     * snapshot. locd bumps it only after an append, so read afterwards a
+     * concurrent receipt made a healthy live ledger report "tampered". */
+    uint64_t min_entries = 0;
+    if (tt_load(TT_LEDGER_COUNT_FILE, &min_entries, sizeof min_entries) == -1)
+        min_entries = 0;
     int fd = open(TT_LEDGER_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_CREAT, 0600);
     if (fd == -1)
         return errno;
@@ -440,12 +446,8 @@ static int run_ledger_verify(struct tt_sup_rep *rep)
         return errno;
     if (status < 0)
         return errno;
-    if (status == 0) {
-        uint64_t min_entries = 0;
-        if (tt_load(TT_LEDGER_COUNT_FILE, &min_entries, sizeof min_entries) == 0 &&
-            chain.entries < min_entries)
-            status = 1;
-    }
+    if (status == 0 && chain.entries < min_entries)
+        status = 1;
     rep->verify_ok = status == 0 ? 1 : 0;
     rep->entries = chain.entries;
     rep->bad_entry = status == 0 ? -1 : (int64_t)chain.entries;

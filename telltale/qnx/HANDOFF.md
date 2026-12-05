@@ -256,3 +256,44 @@ Results: `test/M2_RESULTS.md`.
   - `npm run verify` therefore fails intermittently at varying steps. Fix with a tap/bridged network for the demo machine, or with retries in the dashboard's fetch layer (Web).
 - **Use `http://127.0.0.1:9091`.** The forward binds IPv4 only.
 - **SOS under load (paused):** with one FIFO-34 hog, `e2e_latency_us` rises to a 94 ms median, while the FIFO-40 release stays at about 50 µs. See `test/SOS_LOAD_RESULTS.md`; this is the next item to resume.
+
+---
+
+## SOS under attack (Dec 5, `tt-qnx-principal-claude`)
+
+Results and evidence: `test/SOS_LOAD_RESULTS.md`. Driver: `test/run_sos_load.sh` (run as `on -p 39f`).
+
+### Claim (emulated)
+
+With load below priority 35, including both vCPUs saturated, the SOS client had coordinates within **62.1 ms** (max of 40 crashes). The median was **5.8 ms** saturated and **140 µs** idle. The FIFO-40 release stayed ≤ 103 µs throughout.
+
+### Design change: the SOS client parks on the FIFO-40 crash channel, not on `/dev/location`
+
+- `sos_msg.h`: `TT_MSG_SOS_WAIT` / `struct tt_sos_wait {type, served_cycles}`, sent to `TT_PULSE_NAME`.
+- `locd.c:crash_loop()`:
+  - accepts it only from kernel-verified uid 240 (`sos_wait()`). It replies at once if a newer crash is released with a valid fix, and otherwise parks the rcvid in `sos_waiters[]` (`on_crash_channel`).
+  - `_PULSE_CODE_UNBLOCK` → `sos_unblock()` → `MsgError(EINTR)`. The channel is `_NTO_CHF_UNBLOCK`, so a signalled client stays REPLY-blocked until we answer.
+- **The crash thread does no file I/O anymore.** The crash latch, the `crash` event and the log line are written by the dispatch thread on a pulse (`on_crash_note_pulse()`). `last_crash` is now written under `sos_lock`, which closes D0-F12.
+- `wake_sos_waiters()` skips waiters already served this crash. GNSS fixes no longer re-wake the client.
+- `clients.c:run_sos()`:
+  - no CPU pin;
+  - re-arms immediately after each wake;
+  - the e2e report goes over `/dev/location` from a reporter thread, which reopens once if `locd` was replaced.
+- The `/dev/location` SOS read path (`--once`, blocking reads) is unchanged and still tested (M1 A4, CORE3 §4).
+
+### Ledger-verify race fixed in two places
+
+- `ttctl.c:verify()` and `tt_super.c:run_ledger_verify()` now read `ledger.count` *before* verifying.
+- Reading it after let a concurrent append produce a false "tampered" result on a healthy live ledger.
+
+### QNX doc citations
+
+- [Server boost](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Server_boost.html): a busy server thread is boosted, but "Priority inversion can still happen". A server "should always have at least one RECEIVE-blocked thread".
+- [Priority inheritance and messages](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Priority_inheritance_messages.html)
+- [ChannelCreate()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/channelcreate.html) (`_NTO_CHF_UNBLOCK`, `_PULSE_CODE_UNBLOCK`)
+- [ClockCycles()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/clockcycles.html) (synchronized across CPUs; no runmask needed)
+
+### Open
+
+- A ≈ 45–62 ms tail under load. Next step: stamp `ClockCycles()` in `wake_sos_waiters()` just before `MsgReply`, to split time spent in `locd` from time spent in the client.
+- The filesystem (devb-virtio workers at a fixed 21) bounds every *report* path under load above 21. That is image configuration, not our code.

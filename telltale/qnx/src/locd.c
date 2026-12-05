@@ -51,12 +51,15 @@ static atomic_int_fast64_t sos_deadline;
 static int events_fd = -1;
 static int self_coid = -1;
 static int sos_pulse_code = -1;
+static int crash_note_code = -1; /* SOS-load fix: crash-thread file I/O moved to dispatch */
 static uint64_t cycles_per_sec;
 static pthread_mutex_t fix_lock, sos_lock;
 
 enum { SOS_WAITERS_MAX = 8 };
 struct sos_waiter {
     bool active;
+    bool on_crash_channel; /* SOS-load fix: parked by TT_MSG_SOS_WAIT, no OCB */
+    uint64_t served;       /* crash cycles this channel waiter already has */
     rcvid_t rcvid;
     struct location_ocb *ocb;
     size_t want;
@@ -1060,6 +1063,13 @@ static void wake_sos_waiters(const struct tt_fix *cur, uint64_t cycles, int64_t 
         struct sos_waiter *w = &sos_waiters[i];
         if (!w->active)
             continue;
+        /* SOS-load fix: a waiter already holding this crash stays parked.
+         * receive_fix() calls this on every GNSS fix while SOS is released;
+         * re-waking with the same crash made the client churn (EOF, reopen,
+         * receipt fsync on the immediate path) once a second, so it was often
+         * not parked when the next crash arrived. */
+        if ((w->on_crash_channel ? w->served : w->ocb->sos_cycles_served) == cycles)
+            continue;
         if ((size_t)tn > w->want || (size_t)tn > w->dstmsglen) {
             if (MsgError(w->rcvid, EMSGSIZE) == -1 && errno != ESRCH)
                 perror("reject undersized SOS read");
@@ -1067,11 +1077,14 @@ static void wake_sos_waiters(const struct tt_fix *cur, uint64_t cycles, int64_t 
             if (errno != ESRCH)
                 perror("reply to blocked SOS reader");
         } else {
-            w->ocb->base.offset += (off_t)tn;
-            w->ocb->sos_cycles_served = cycles;
+            if (!w->on_crash_channel) {
+                w->ocb->base.offset += (off_t)tn;
+                w->ocb->sos_cycles_served = cycles;
+            }
             ++woken;
         }
         w->active = false;
+        w->on_crash_channel = false;
         w->rcvid = 0;
         w->ocb = NULL;
     }
@@ -1129,7 +1142,7 @@ static int unblock_device(resmgr_context_t *ctp, io_pulse_t *msg, struct locatio
     rcvid_t matched = 0;
     if (pthread_mutex_lock(&sos_lock) == EOK) {
         for (size_t i = 0; i < SOS_WAITERS_MAX; ++i) {
-            if (sos_waiters[i].active &&
+            if (sos_waiters[i].active && !sos_waiters[i].on_crash_channel &&
                 (sos_waiters[i].rcvid == target || sos_waiters[i].rcvid == ctp->rcvid)) {
                 matched = sos_waiters[i].rcvid;
                 sos_waiters[i].active = false;
@@ -1256,9 +1269,13 @@ static void release_sos(const struct _pulse *pulse)
     uint64_t end = ClockCycles();
     int64_t delta = end >= start && end - start <= INT64_MAX ? (int64_t)(end - start) : 0;
     int64_t latency = (int64_t)((long double)delta * 1000000 / cycles_per_sec);
-    last_crash = (struct crash_latch){
-        .cycles = start, .deadline_ms = deadline_ms, .latency_us = latency
-    };
+    /* Under sos_lock: the dispatch thread snapshots it (D0-F12). */
+    if (pthread_mutex_lock(&sos_lock) == EOK) {
+        last_crash = (struct crash_latch){
+            .cycles = start, .deadline_ms = deadline_ms, .latency_us = latency
+        };
+        (void)pthread_mutex_unlock(&sos_lock);
+    }
 
     if (pthread_mutex_lock(&fix_lock) == EOK) {
         struct tt_fix cur = fix;
@@ -1266,17 +1283,124 @@ static void release_sos(const struct _pulse *pulse)
         wake_sos_waiters(&cur, start, latency);
     }
 
-    if (tt_store(TT_CRASH_FILE, &last_crash, sizeof last_crash, false) == -1)
-        perror("cache crash release");
+    /* SOS-load fix: no file I/O on this FIFO-40 thread. The crash latch, the
+     * crash event and the log line are written by the dispatch thread
+     * (on_crash_note_pulse); the filesystem's workers run at a fixed 21, so
+     * waiting on them here would delay the next crash and SOS re-arm. */
+    if (self_coid != -1 && crash_note_code >= 0 &&
+        MsgSendPulse(self_coid, TT_LOC_PRIO, crash_note_code, 0) == -1)
+        perror("notify dispatch of crash release");
+}
 
+static int on_crash_note_pulse(message_context_t *ctp, int code, unsigned flags, void *handle)
+{
+    (void)ctp;
+    (void)code;
+    (void)flags;
+    (void)handle;
+    struct crash_latch snap;
+    if (pthread_mutex_lock(&sos_lock) != EOK)
+        return 0;
+    snap = last_crash;
+    (void)pthread_mutex_unlock(&sos_lock);
+    if (snap.cycles == 0)
+        return 0;
+    if (tt_store(TT_CRASH_FILE, &snap, sizeof snap, false) == -1)
+        perror("cache crash release");
     int64_t timestamp = tt_ms(CLOCK_REALTIME);
     if (timestamp < 0) {
         perror("clock_gettime for crash event");
-        return;
+        return 0;
     }
     tt_event(events_fd, "{\"type\":\"crash\",\"latency_us\":%" PRId64
-             ",\"ts_ms\":%" PRId64 "}", latency, timestamp);
-    fprintf(stderr, "locd: pulse to SOS release %" PRId64 " us (QEMU emulated, A/B only)\n", latency);
+             ",\"ts_ms\":%" PRId64 "}", snap.latency_us, timestamp);
+    fprintf(stderr, "locd: pulse to SOS release %" PRId64 " us (QEMU emulated, A/B only)\n",
+            snap.latency_us);
+    return 0;
+}
+
+/* SOS-load fix: TT_MSG_SOS_WAIT on the crash channel, from kernel-verified
+ * uid 240. Replies now if a newer crash is released with a valid fix,
+ * otherwise parks the rcvid for wake_sos_waiters(). Never touches files. */
+static void sos_wait(rcvid_t rcvid, const struct _msg_info *info, const struct tt_sos_wait *req)
+{
+    if (info->srcmsglen != sizeof *req || info->msglen != sizeof *req || info->dstmsglen < 64) {
+        tt_reply(rcvid, EINVAL);
+        return;
+    }
+    if (pthread_mutex_lock(&sos_lock) != EOK) {
+        tt_reply(rcvid, EIO);
+        return;
+    }
+    uint64_t cycles = last_crash.cycles;
+    int64_t lat = last_crash.latency_us;
+    struct tt_fix cur;
+    bool have_fix = pthread_mutex_lock(&fix_lock) == EOK;
+    if (have_fix) {
+        cur = fix;
+        (void)pthread_mutex_unlock(&fix_lock);
+    }
+    if (have_fix && sos_released() && tt_valid_fix(&cur) && cycles != 0 &&
+        cycles != req->served_cycles) {
+        (void)pthread_mutex_unlock(&sos_lock);
+        char text[128];
+        int tn = format_sos_reply(&cur, cycles, lat, text);
+        if (tn < 0 || (size_t)tn >= sizeof text || tn > info->dstmsglen) {
+            tt_reply(rcvid, EMSGSIZE);
+            return;
+        }
+        if (MsgReply(rcvid, (long)tn, text, (size_t)tn) == -1) {
+            if (errno != ESRCH)
+                perror("reply to SOS waiter");
+            return;
+        }
+        atomic_fetch_add(&sos_async_served, 1);
+        if (self_coid != -1 && sos_pulse_code >= 0 &&
+            MsgSendPulse(self_coid, TT_LOC_PRIO, sos_pulse_code, 1) == -1)
+            perror("notify dispatch of SOS disclosure");
+        return;
+    }
+    size_t slot = SOS_WAITERS_MAX;
+    for (size_t i = 0; i < SOS_WAITERS_MAX; ++i) {
+        if (!sos_waiters[i].active) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot == SOS_WAITERS_MAX) {
+        (void)pthread_mutex_unlock(&sos_lock);
+        tt_reply(rcvid, EBUSY);
+        return;
+    }
+    sos_waiters[slot] = (struct sos_waiter){
+        .active = true, .on_crash_channel = true, .served = req->served_cycles,
+        .rcvid = rcvid, .ocb = NULL, .want = 128, .dstmsglen = (size_t)info->dstmsglen
+    };
+    (void)pthread_mutex_unlock(&sos_lock);
+}
+
+/* A parked SOS client that is signalled or times out asks to unblock: answer
+ * its original wait with EINTR (_NTO_CHF_UNBLOCK keeps it REPLY-blocked until
+ * we do). A disconnect detaches the scoid; any parked rcvid of that client is
+ * gone, so its MsgReply later fails with ESRCH, which wake_sos_waiters ignores. */
+static void sos_unblock(rcvid_t rcvid)
+{
+    bool found = false;
+    if (pthread_mutex_lock(&sos_lock) == EOK) {
+        for (size_t i = 0; i < SOS_WAITERS_MAX; ++i) {
+            struct sos_waiter *w = &sos_waiters[i];
+            if (w->active && w->on_crash_channel && w->rcvid == rcvid) {
+                w->active = false;
+                w->on_crash_channel = false;
+                w->rcvid = 0;
+                found = true;
+                break;
+            }
+        }
+        (void)pthread_mutex_unlock(&sos_lock);
+    }
+    if (found && MsgError(rcvid, EINTR) == -1 && errno != ESRCH)
+        perror("unblock SOS waiter");
 }
 
 static void *crash_loop(void *arg)
@@ -1291,6 +1415,7 @@ static void *crash_loop(void *arg)
         union {
             struct _pulse pulse;
             struct tt_crash_ack ack;
+            struct tt_sos_wait wait;
         } input;
         struct _msg_info info;
         rcvid_t rcvid = MsgReceive(channel->chid, &input, sizeof input, &info);
@@ -1303,6 +1428,8 @@ static void *crash_loop(void *arg)
         if (rcvid == 0) {
             if (input.pulse.code == TT_PULSE_CRASH)
                 release_sos(&input.pulse);
+            else if (input.pulse.code == _PULSE_CODE_UNBLOCK)
+                sos_unblock((rcvid_t)input.pulse.value.sival_long);
             else
                 tt_disconnect(&input.pulse);
             continue;
@@ -1310,6 +1437,11 @@ static void *crash_loop(void *arg)
 
         uid_t uid;
         int status = tt_client_uid(info.scoid, &uid);
+        if (status == EOK && uid == TT_SOS && info.msglen >= (ssize_t)sizeof(uint16_t) &&
+            input.wait.type == TT_MSG_SOS_WAIT) {
+            sos_wait(rcvid, &info, &input.wait);
+            continue;
+        }
         if (status == EOK && uid != TT_CRASHD)
             status = EACCES;
         if (status == EOK) {
@@ -1522,8 +1654,9 @@ static int run(int ready_fd)
         return EXIT_FAILURE;
     }
     sos_pulse_code = pulse_attach(dispatch, MSG_FLAG_ALLOC_PULSE, 0, on_sos_released_pulse, NULL);
+    crash_note_code = pulse_attach(dispatch, MSG_FLAG_ALLOC_PULSE, 0, on_crash_note_pulse, NULL);
     self_coid = message_connect(dispatch, MSG_FLAG_SIDE_CHANNEL);
-    if (sos_pulse_code == -1 || self_coid == -1) {
+    if (sos_pulse_code == -1 || crash_note_code == -1 || self_coid == -1) {
         perror("attach internal SOS pulse");
         return EXIT_FAILURE;
     }

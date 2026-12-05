@@ -146,22 +146,25 @@ static int verify(const char *path)
     struct stat path_st, ledger_st;
     if (fstat(fd, &path_st) == -1)
         return tt_close(fd, -1);
+    /* Truncation check for the live ledger. Read ledger.count BEFORE the
+     * verify snapshot: locd bumps the count only after its append is durable,
+     * so a count read first never exceeds what the snapshot holds. Read after,
+     * a concurrent append made a healthy ledger look truncated (seen on
+     * target B while locd was writing receipts). */
+    bool live = stat(TT_LEDGER_FILE, &ledger_st) == 0 &&
+                path_st.st_ino == ledger_st.st_ino && path_st.st_dev == ledger_st.st_dev;
+    uint64_t min_entries = 0;
+    if (live && tt_load(TT_LEDGER_COUNT_FILE, &min_entries, sizeof min_entries) == -1) {
+        if (errno != ENOENT)
+            return tt_close(fd, -1);
+        min_entries = 0;
+    }
     struct tt_chain chain;
     int status = tt_verify(fd, key, &chain);
     if (tt_close(fd, status < 0 ? -1 : 0) == -1)
         return -1;
-
-    /* Check persisted entry count against tail truncation when verifying the live ledger. */
-    if (status == 0 && stat(TT_LEDGER_FILE, &ledger_st) == 0 &&
-        path_st.st_ino == ledger_st.st_ino && path_st.st_dev == ledger_st.st_dev) {
-        uint64_t min_entries = 0;
-        if (tt_load(TT_LEDGER_COUNT_FILE, &min_entries, sizeof min_entries) == 0) {
-            if (chain.entries < min_entries)
-                status = 1;
-        } else if (errno != ENOENT) {
-            return -1;
-        }
-    }
+    if (status == 0 && live && chain.entries < min_entries)
+        status = 1;
     if (status == 0)
         printf("{\"ok\":true,\"entries\":%" PRIu64 ",\"bad_entry\":null}\n", chain.entries);
     else if (status == 1)
