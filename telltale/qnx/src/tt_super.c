@@ -104,6 +104,12 @@ static int open_events_log(void)
     return fd;
 }
 
+/* G1-04 (AUDIT-G1-M2): rotate IN PLACE. Renaming the log and creating a new
+ * one stranded producers that cannot reopen it (ble_sim, uid 280, vs the
+ * 0640 root:200 file): their events went to the old inode. Instead copy the
+ * contents to events.1.jsonl (temp + rename) and truncate the live file, so
+ * every producer's O_APPEND descriptor stays valid. tt_httpd notices the
+ * shrink and finishes unread lines from the copy. */
 static void maybe_rotate_events(void)
 {
     if (events_fd < 0)
@@ -111,18 +117,31 @@ static void maybe_rotate_events(void)
     struct stat st;
     if (fstat(events_fd, &st) == -1 || st.st_size < TT_EVENT_MAX_BYTES)
         return;
-    if (rename(TT_EVENT_FILE, TT_EVENT_PREV_FILE) == -1) {
-        perror("rotate Telltale event log");
+    int src = open(TT_EVENT_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    int dst = open(TT_EVENT_PREV_FILE ".tmp", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    bool ok = src != -1 && dst != -1 && fchown(dst, 0, TT_DRIVER) == 0 && fchmod(dst, 0640) == 0;
+    char buf[8192];
+    while (ok) {
+        ssize_t n = read(src, buf, sizeof buf);
+        if (n == -1 && errno == EINTR)
+            continue;
+        if (n <= 0) {
+            ok = n == 0;
+            break;
+        }
+        ok = tt_write_all(dst, buf, (size_t)n) == 0;
+    }
+    if (src != -1)
+        (void)close(src);
+    if (dst != -1 && close(dst) == -1)
+        ok = false;
+    if (!ok || rename(TT_EVENT_PREV_FILE ".tmp", TT_EVENT_PREV_FILE) == -1) {
+        perror("rotate Telltale event log (copy)");
+        (void)tt_unlink(TT_EVENT_PREV_FILE ".tmp");
         return;
     }
-    int fresh = open_events_log();
-    if (fresh == -1) {
-        perror("reopen rotated Telltale event log");
-        return;
-    }
-    if (close(events_fd) == -1)
-        perror("close old rotated event log");
-    events_fd = fresh;
+    if (ftruncate(events_fd, 0) == -1)
+        perror("rotate Telltale event log (truncate)");
 }
 
 static int init_storage(void)
@@ -546,7 +565,7 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
         break;
     case TT_SUP_HTTP_REFUSAL: {
         const char *why = safe_detail(req->detail, sizeof req->detail) ? req->detail : "g0-04";
-        fprintf(stderr, "tt_super: tt_httpd rejected POST /api/control (%s)\n", why);
+        fprintf(stderr, "tt_super: tt_httpd rejected an HTTP request (%s)\n", why); /* G1-01: GETs too */
         int64_t ts = tt_ms(CLOCK_REALTIME);
         if (ts >= 0)
             tt_event(events_fd,

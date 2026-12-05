@@ -265,7 +265,7 @@ Results and evidence: `test/SOS_LOAD_RESULTS.md`. Driver: `test/run_sos_load.sh`
 
 ### Claim (emulated)
 
-With load below priority 35, including both vCPUs saturated, the SOS client had coordinates within **62.1 ms** (max of 40 crashes). The median was **5.8 ms** saturated and **140 µs** idle. The FIFO-40 release stayed ≤ 103 µs throughout.
+**Measured on QEMU TCG (2 vCPU), not on hardware; emulated, for A/B comparison only.** With load below priority 35, including both vCPUs saturated, the SOS client had coordinates within **62.1 ms on the emulator** (max of 40 crashes). The tail is the emulator's cross-vCPU wake-up. The median was **5.8 ms** saturated and **140 µs** idle. The FIFO-40 release stayed ≤ 103 µs throughout.
 
 ### Design change: the SOS client parks on the FIFO-40 crash channel, not on `/dev/location`
 

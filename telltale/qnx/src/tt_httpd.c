@@ -440,6 +440,20 @@ static void poll_events_tail(bool initial, int64_t now_ms)
         return;
     if (tail_fd == -1 || st.st_ino != tail_ino || st.st_dev != tail_dev || st.st_size < tail_off) {
         drain_tail_fd(true, now_ms);
+        if (tail_fd != -1 && st.st_ino == tail_ino && st.st_dev == tail_dev && st.st_size < tail_off) {
+            /* G1-04: tt_super rotated in place (copy to events.1.jsonl, then
+             * truncate). Lines we had not read yet live only in the copy, so
+             * finish them from there, starting at our old offset. */
+            int prev = open(TT_EVENT_PREV_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+            if (prev != -1) {
+                int live = tail_fd;
+                tail_fd = prev;
+                if (lseek(prev, tail_off, SEEK_SET) == tail_off)
+                    drain_tail_fd(true, now_ms);
+                tail_fd = live;
+                (void)close(prev);
+            }
+        }
         if (tail_fd != -1)
             (void)close(tail_fd);
         tail_line_len = 0;
@@ -1870,6 +1884,15 @@ static void dispatch_http(struct http_conn *c, int64_t now_ms)
     int path_err = 400;
     if (!sanitize_path(target, clean_path, &path_err)) {
         respond_error(c, path_err, NULL, "Invalid request path", now_ms);
+        return;
+    }
+
+    /* G1-01 (AUDIT-G1-M2; Captain/Deputy G1-C4): the same Host check that
+     * check_g0_04() applies to POST now guards EVERY request (GET, SSE, static
+     * files), so a DNS-rebinding page under a foreign name gets nothing. */
+    if (!hdrs.has_host || hdrs.dup_host || !allowed_loopback_host(hdrs.host)) {
+        (void)enqueue_job(0, JOB_LOG_REFUSAL, "bad-host", NULL);
+        respond_error(c, 403, NULL, "Untrusted or missing Host header", now_ms);
         return;
     }
 
