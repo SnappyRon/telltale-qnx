@@ -1,0 +1,132 @@
+# T-WEB-5 results: "QNX referees the AI", made visible
+
+- **Implementer:** `tt-uiux-design-claude` (the design department's backup builder, per `docs/ops/DESIGN.md`)
+- **Branch:** `tt/web` in `QNX-hackathon-worktrees/web`. `main` was merged at `1f40eee`, then at `8b23f4b` (cf69c9d line: C5 + the allow-list referee).
+- **Contract:** D7 + the D7 amendment (`docs/architecture/CAPTAIN-DECISIONS-D0.md`), `telltale/contract/*.schema.json`, G3a-10, R3-05.
+- **Rule:** all output below is real and unedited (trimmed only where marked).
+
+## What was built
+
+| Item | Where |
+|---|---|
+| **Driver insight card**: plain words; source label "Explained by AI · checked by your car" or "Rule-based summary"; "synthetic demo week" when `synthetic`; "Show evidence" opens the receipt range and evidence type | `src/components/AiInsights.tsx` `DriverInsightCard`, `src/insights.ts` `pickDriverInsight` |
+| Overnight-polling (F1) insight shown inline in the discovery alert, replacing the browser-worded F1 row | `src/components/DriverView.tsx` |
+| Insights whose text contains an engineering identifier (e.g. rules R3 "uid 271") never reach the Driver view | `insights.ts` `DRIVER_FORBIDDEN_ENGINEERING` |
+| **X-ray trust flow**: `tt_detect facts (counts only) → AI wording → QNX referee → shown / rejected`, with the approved line "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown." | `AiInsights.tsx` `XrayRefereeBand` |
+| **Live rejection**: the posted text struck through, every referee reason, verdict time, "never shown". Rejections from other writers (SSE `refusal {client:"ai", reason:"insight-rejected", count}`) show their count | `XrayRefereeBand`, `App.tsx` |
+| **Provenance on every accepted insight**: id, fact ids, receipt range, chain head, synthetic, stale | `XrayRefereeBand` (`provenanceText`) |
+| **Facts panel** (stage 1, counts only) replaces the browser-computed history panel (`historyAnalysis` counts retired, G3a-10) | `AiInsights.tsx` `XrayFactsPanel` |
+| **"Try a bad AI answer"**: an X-ray demo control in the INJECT group. It POSTs `BAD_AI_ANSWER_TEMPLATE` to `/api/insights` (mock and QNX alike) | `XrayView.tsx`, `types.ts`, `App.tsx` `handleBadAiAnswer` |
+| **OBD unblock pending (G1-C6)**: `{ok, pending}` + SSE `obd_request`. X-ray: "HELD IN LOCD · needs the uid 205 confirm". Driver: "Unblock requested · confirm on the car console" | `App.tsx`, `XrayView.tsx`, `DriverView.tsx` |
+| **Data rules**: every count comes from `GET /api/facts`; insight text comes only from `GET /api/insights`; SSE `fact`/`insight` only trigger a refetch (G3a-10); insight and reason strings are plain Preact text children, with no `innerHTML` anywhere (R3-05) | `App.tsx` `syncD7`, `api.ts` |
+| **Mock D7**: `GET /api/facts`, `GET /api/insights`, `POST /api/insights` (G0-04 gate, 200/422), SSE `fact`/`insight`/`obd_request`, coalesced AI refusals, a seeded synthetic week of real signed receipts (so provenance points at real `/api/ledger` rows), and the R1–R3 rules | `mock/d7.ts`, `mock/server.ts` |
+| **Mock referee**: a port of `detect.c`'s allow-list referee. It reads `qnx/src/vocab.h` at startup, so it cannot drift from QNX. Same placeholders and units, reason strings and labels | `mock/d7.ts` `referee` |
+| **Fixes found on the way** (pre-existing): the laptop X-ray wrapped a 5th receipt ticket onto a 2nd row; "Chain verified · N entries" went stale after the ledger grew (it now re-verifies when F1 moves) | `lampline.css`, `App.tsx` |
+| `contract/refusal.schema.json`: adds `insight-rejected` + `count` (emitted by `detect.c` per D7; the schema had not been updated) | additive |
+
+## Commits
+
+`f9ad29b` (mock D7) → `8a6cbec` (UI WIP) → `82cbb7a` (merge main) → `352b533` (allow-list mock + layout) → `6428e31` (tests, contract, screenshots) → this file.
+
+## Mock results (no QNX target): exit codes and output
+
+### `npx tsc --noEmit && npm run build` → exit 0
+```text
+dist/index.html  142.52 kB │ gzip: 34.54 kB
+✓ built in 129ms
+```
+JS+CSS+HTML is **34.01 KB gzipped** in one file (limit 150 KB), measured by verify W18.
+
+### `npm run contract` (in-process mock; PORT=9195 is unused because it binds an ephemeral port) → exit 0
+```text
+=== CONTRACT VALIDATION SUMMARY ===
+  ✓ GET /api/state
+  ✓ GET /api/ledger
+  ✓ GET /api/ledger/verify
+  ✓ GET /api/history
+  ✓ GET /api/facts
+  ✓ GET /api/insights
+  ✓ POST /api/insights (accepted)
+  ✓ POST /api/insights (rejected)
+  ✓ POST /api/control (unfollow_on)
+  ✓ POST /api/control (unfollow_off)
+  ✓ POST /api/control (cancel_request)
+  ✓ POST /api/control (unfollow_discreet)
+  ✓ POST /api/control (cancel_request)
+  ✓ POST /api/control (crash)
+  ✓ POST /api/control (kill_guardian)
+  ✓ POST /api/control (cloud_noncompliant_on)
+  ✓ POST /api/control (obd_block)
+  ✓ POST /api/control (obd_unblock)
+  ✓ POST /api/control (tamper_demo)
+  ✓ POST /api/control (reset_demo)
+  ✓ SSE /api/events
+
+Total: 21 passed, 0 failed
+```
+
+### `npm run verify` (in-process mock) → exit 0
+The `[telltale-mock] 403` lines from W9 are omitted.
+```text
+=== Verifying T-WEB-4/T-WEB-5 Acceptance Criteria (W1–W27) [in-process mock] ===
+[W4/W10/W18] dist/ total raw: 230.87 KB, total gzipped: 125.35 KB (limit 500 KB), JS+CSS+HTML gzipped: 34.01 KB (W18 limit: 150 KB)
+[M3/W22] 5 self-hosted OFL woff2 fonts + single-file inlined dist/index.html verified.
+[W7] Zero "measured" claims found in mock/ or src/.
+[W12] Proof card and API "proof" absent in sharing mode.
+[W8] /api/history returned synthetic=true
+[M1/M2] Driver view state, non-hollow tiles, and zero engineering identifiers verified.
+[W7] Topbar badge verified: "MOCK DATA"
+[F-04/W17/W20] Shared 88px TopBar geometry identical across X toggle (Δx=0, Δh=0).
+[W8] Detections panel synthetic label verified: "signed ledger · synthetic week (simulated)"
+[W2/W3] Final Unfollow lamp: "UNFOLLOWOn"
+[W2/W7/W13] SOS guardian latency label: "38 µs (mock)"
+[D3/W13] SOS e2e latency label: "112 µs (mock)"
+[W2/W7] Guardian downtime label: "14 ms (mock)"
+[W2/W3] Ledger verify badge: "⚗ Copy: edit caught at #2✓ Live chain: 59 entries intact"
+[F-12/W12] Copy-test caught while live Receipts lamp stayed Verified.
+[W12] Proof card intact verified ✓ (DOM(refused=8, cloud=0) vs API before={"since_seq":57,"since_ts_ms":1796477046858,"refused":9,"cloud_disclosures":0,"verified":true} after={"since_seq":57,"since_ts_ms":1796477046858,"refused":9,"cloud_disclosures":0,"verified":true}; page state polls so far=1)
+[W9] POST /api/control 403 rejections verified (form-encoded, headerless, foreign/null Origin, spoofed Host).
+[D6/W17] Driver pending loosening (unfollow_off -> held -> cancel_request -> cleared) verified.
+[D4] Missing "source" in /api/state handled as unknown with no badge.
+[W13] source="qnx" "(emulated)" label + missing e2e_latency_us handled gracefully.
+[W23] Driver insight I1 (ai) "Explained by AI · checked by your car" + synthetic demo week; evidence #5-#51; 0 engineering identifiers.
+[W25] 4/4 accepted insights shown in the X-ray, each with fact ids, receipt range and chain head.
+[W24] Rejected live: "Your car was checked 52 times overnight, on four nights." struck through with 3 referee reasons (number '52' is not from a fact (use a placeholder) | word 'times' is not in the allowed vocabulary | word 'four' is not in the allowed vocabulary).
+[R3-05] "<b>x</b>" insight text shown literally in X-ray and Driver; 0 elements injected; no innerHTML in src/.
+[W26] OBD unblock held: {ok,pending}; device stays blocked; X-ray "held in locd" + Driver "Unblock requested · confirm on the car console".
+[W4/W18] Runtime requests strictly same-origin /api/* + self-hosted fonts (72 requests, 0 external)
+[W3/W10] 0 console errors and 0 page errors across full scenario + controls.
+[W6/W10/W11/W21] Honest-scope footer, brand-free UI compliance, and THIRD_PARTY_NOTICES.md verified.
+[W5/W19] All 31 screenshots verified.
+[W27] Bundle (W18 < 150 KB gz, single file), no external requests (W4) and 0 console errors (W3) re-checked with the D7 UI; contract: npm run contract.
+=== ALL ACCEPTANCE CRITERIA (W1–W27) PASSED ===
+```
+
+### How the verify suite was extended (nothing was removed or relaxed)
+- **New checks:** W23, W24, W25, W26, W27 and R3-05 (above), plus 5 new screenshots in the W5/W19 list.
+- **One precise exemption in W3.** Chromium logs every 4xx response as a console error. The referee's **contractual 422** for the deliberate bad answer (URL ending `/api/insights`, text "status of 422") is counted instead of failing W3, and W24 then **asserts** that the 422 happened. Every other console error still fails W3.
+- **W4 bookkeeping.** The T-WEB-5 block reloads the page, so it pauses request recording during its own document loads, exactly as the initial load already does. All runtime `/api/*` requests are still checked (72 requests, 0 external).
+
+### Layout (scroll height probe, `document.documentElement.scrollHeight`)
+
+| | main (before) | T-WEB-5 |
+|---|---|---|
+| Driver 1920, all states | 1080 | 1080 |
+| X-ray 1920, all states incl. rejection and OBD held | 1080 | **1080** |
+| Driver Discovery 1440 / 1280 | 900 / 843 | 900 / 832 |
+| X-ray 1440 (insights / rejection shown) | 1127 | 988 / 1085 |
+| X-ray 1280 (insights / rejection shown) | 1163 | 1056 / 1153 |
+
+- **1920:** both views fit in every state.
+- **Laptop X-ray:** it already overflowed on `main` and is now shorter than before, but it **still overflows** (see open issues). At laptop widths the band shows only the rejection; the accepted list and flow are 1920 only.
+
+## Screenshots (regenerated with `npm run screenshots`, 0 console errors)
+- **All screenshots:** `telltale/web/screenshots/*.png` (31 files; the 26 existing ones regenerated, 5 new).
+- **Copies for the design department:** `telltale/design/screens/build/`, which holds:
+  - Driver-Discovery, Driver-Insight-Evidence, Driver-Unfollow, Driver-ObdUnblockHeld, Driver-Unfollow-1440, Driver-Unfollow-1280;
+  - Xray-Insights, Xray-AiRejected, Xray-ObdUnblockHeld, Xray-Unfollow, Xray-Unfollow-1440, Xray-Unfollow-1280, Xray-CrashSOS.
+- **Like all mock screenshots** (G0-03), these show the `MOCK DATA` badge and are not for the README or video.
+
+## Live QNX (target B)
+
+See the section appended below. It is filled in only from the real run under the lock.
