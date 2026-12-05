@@ -508,7 +508,7 @@ export function DriverView({
                 </span>
                 {isActive && (
                   <span class={`ll-mode-check ${quietModeActive ? 'is-green' : ''}`} aria-hidden="true">
-                    <CheckCircleIcon size={20} />
+                    <CheckCircleIcon size={20} checkColor={quietModeActive ? '#0B0E11' : '#EDF1F4'} />
                   </span>
                 )}
               </button>

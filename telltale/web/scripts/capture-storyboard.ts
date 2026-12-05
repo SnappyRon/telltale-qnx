@@ -63,14 +63,27 @@ export function resolveBrowserExecutable(): string {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+async function postControl(baseUrl: string, action: string) {
+  const res = await fetch(`${baseUrl}/api/control`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Telltale-Driver': '1',
+      Origin: baseUrl,
+    },
+    body: JSON.stringify({ action }),
+  });
+  if (!res.ok) {
+    throw new Error(`Control ${action} failed: HTTP ${res.status}`);
+  }
+}
+
 async function main() {
   if (!fs.existsSync(path.join(WEB_ROOT, 'dist', 'index.html'))) {
     throw new Error('dist/index.html missing — run "npm run build" before capturing screenshots.');
   }
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-  // Capture directly from the mock's scripted autoplay scenario so every number and transition
-  // in screenshots/ is 100% reproducible by running `npm run mock`.
   const paceScale = 0.5;
   const { server, closeAll, resetDemoState } = createMockServer({
     autoplay: false,
@@ -78,7 +91,7 @@ async function main() {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address();
-  const port = typeof addr === 'object' && addr ? addr.port : 9090;
+  const port = typeof addr === 'object' && addr ? addr.port : 9095;
   const baseUrl = `http://127.0.0.1:${port}`;
 
   const executablePath = resolveBrowserExecutable();
@@ -95,9 +108,7 @@ async function main() {
     const page = await context.newPage();
 
     page.on('console', (msg) => {
-      if (msg.type() === 'error') {
-        consoleErrors.push(msg.text());
-      }
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
     });
     page.on('pageerror', (err) => {
       consoleErrors.push(err.message);
@@ -109,39 +120,81 @@ async function main() {
       }
     });
 
-    // Start scripted scenario at t=0 right as page loads.
-    const t0 = Date.now();
-    resetDemoState(true);
+    // 1. Capture Lampline Phase 1 Driver states (deterministic via §4 API controls)
+    resetDemoState(false);
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('.cockpit-shell');
+    await page.waitForSelector('[data-testid="driver-view"]');
+    await sleep(600);
 
-    const waitUntilScenarioMs = async (scenarioMs: number) => {
-      const targetElapsed = Math.round(scenarioMs * paceScale);
-      const nowElapsed = Date.now() - t0;
-      if (targetElapsed > nowElapsed) {
-        await sleep(targetElapsed - nowElapsed);
-      }
-    };
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Sharing.png') });
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '01-sharing.png') });
+    console.log('Captured Driver-Sharing.png + 01-sharing.png');
 
-    // Scenario schedule in mock/server.ts:
-    // 0ms: sharing | 4200ms: discovery | 8200ms: discreet | 11800ms: unfollow |
-    // 15000ms: noncompliant | 19600ms: crash | 23500ms: guardian_restart | 28800ms: tamper_demo
-    const captures: ReadonlyArray<{ atMs: number; file: string }> = [
-      { atMs: 2_400, file: '01-sharing.png' },
-      { atMs: 5_800, file: '02-ai-discovery.png' },
-      { atMs: 9_800, file: '03-discreet-mode.png' },
-      { atMs: 13_200, file: '04-unfollow-cutoff.png' },
-      { atMs: 16_800, file: '05-noncompliant-refused.png' },
-      { atMs: 21_400, file: '06-crash-sos-release.png' },
-      { atMs: 25_200, file: '07-guardian-restart.png' },
-      { atMs: 30_200, file: '08-ledger-tamper.png' },
-    ];
+    await postControl(baseUrl, 'discover_demo');
+    await sleep(700);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Discovery.png') });
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '02-ai-discovery.png') });
+    console.log('Captured Driver-Discovery.png + 02-ai-discovery.png');
 
-    for (const step of captures) {
-      await waitUntilScenarioMs(step.atMs);
-      await page.screenshot({ path: path.join(SCREENSHOT_DIR, step.file) });
-      console.log(`Captured ${step.file}`);
-    }
+    await postControl(baseUrl, 'unfollow_discreet');
+    await sleep(700);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Discreet.png') });
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '03-discreet-mode.png') });
+    console.log('Captured Driver-Discreet.png + 03-discreet-mode.png');
+
+    await postControl(baseUrl, 'unfollow_on');
+    await postControl(baseUrl, 'cloud_noncompliant_on');
+    await sleep(1600);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Unfollow.png') });
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '04-unfollow-cutoff.png') });
+    console.log('Captured Driver-Unfollow.png + 04-unfollow-cutoff.png');
+
+    // Capture laptop sizes (1440x900 and 1280x800) for Driver-Unfollow
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await sleep(300);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Unfollow-1440.png') });
+    console.log('Captured Driver-Unfollow-1440.png');
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await sleep(300);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Unfollow-1280.png') });
+    console.log('Captured Driver-Unfollow-1280.png');
+
+    // Return to 1920x1080 and capture D6 Pending state
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await sleep(250);
+    await page.click('[data-testid="driver-mode-sharing"]');
+    await page.waitForSelector('[data-testid="driver-pending-panel"]');
+    await sleep(350);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Pending.png') });
+    console.log('Captured Driver-Pending.png');
+
+    // Cancel pending, trigger Crash/SOS
+    await page.click('[data-testid="cancel-request-btn"]');
+    await sleep(350);
+    await postControl(baseUrl, 'crash');
+    await sleep(600);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Driver-Crash.png') });
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '06-crash-sos-release.png') });
+    console.log('Captured Driver-Crash.png + 06-crash-sos-release.png');
+
+    // Switch to QNX X-ray via keyboard 'X' on the same moment for X-ray storyboard shots
+    await page.keyboard.press('x');
+    await page.waitForSelector('[data-testid="xray-view"]');
+    await sleep(400);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'Xray-Unfollow.png') });
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '05-noncompliant-refused.png') });
+    console.log('Captured Xray-Unfollow.png + 05-noncompliant-refused.png');
+
+    await postControl(baseUrl, 'kill_guardian');
+    await sleep(600);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '07-guardian-restart.png') });
+    console.log('Captured 07-guardian-restart.png');
+
+    await postControl(baseUrl, 'tamper_demo');
+    await sleep(500);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '08-ledger-tamper.png') });
+    console.log('Captured 08-ledger-tamper.png');
 
     if (consoleErrors.length > 0) {
       throw new Error(`Console errors encountered:\n${consoleErrors.join('\n')}`);
@@ -150,7 +203,7 @@ async function main() {
       throw new Error(`External requests detected:\n${externalRequests.join('\n')}`);
     }
 
-    console.log('All 8 storyboard screenshots captured at 1920x1080 with 0 console errors.');
+    console.log('All Phase 1 Driver + storyboard screenshots captured with 0 console errors.');
   } finally {
     await browser.close();
     closeAll();

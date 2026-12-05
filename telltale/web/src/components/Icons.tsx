@@ -201,11 +201,15 @@ export function LockIcon({ size = 16, className }: IconProps) {
   );
 }
 
-export function CheckCircleIcon({ size = 18, className }: IconProps) {
+export function CheckCircleIcon({
+  size = 18,
+  className,
+  checkColor = '#EDF1F4',
+}: IconProps & { checkColor?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
       <circle cx="12" cy="12" r="9" fill="currentColor" />
-      <path d="M8.2 12.3 10.8 15l5.2-5.6" stroke="#0B0E11" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M8.2 12.3 10.8 15l5.2-5.6" stroke={checkColor} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
