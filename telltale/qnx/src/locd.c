@@ -15,12 +15,14 @@ struct location_ocb;
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include <string.h>
 #include <sys/procmgr.h>
 #include <sys/stat.h>
 #include <sys/syspage.h>
 #include <signal.h>
 #include <unistd.h>
+#include <sys/slog.h>
 
 enum client { NAV, CLOUD, INSURER, SOS, UNKNOWN };
 static const char *const client_name[] = {
@@ -405,6 +407,8 @@ static void end_pending(const char *status, const char *actor, const char *kind)
     pending.active = false;
     fprintf(stderr, "locd: mode request seq=%" PRIu64 " to %s %s\n",
             pending.seq, tt_mode_name[pending.target], status);
+    slogf(_SLOG_INFO, 0, "[Telltale] Request to turn tracking back on (%s), seq %" PRIu64 " %s",
+            tt_mode_name[pending.target], pending.seq, status);
     emit_mode_request(status, pending.target, pending.seq, now < 0 ? 0 : now);
 }
 
@@ -452,6 +456,8 @@ static int request_obd_unblock(unsigned uid)
     };
     arm_pending_timer(TT_PENDING_MS);
     fprintf(stderr, "locd: holding OBD unblock of uid %u (seq=%" PRIu64 ") for in-car confirm\n", uid, seq);
+    slogf(_SLOG_INFO, 0, "[Telltale] Unblock port device (uid %u)? Request #%" PRIu64 ". In-car button: ttctl confirm  (expires in 15 s)",
+            uid, seq);
     emit_obd_request("held", uid, seq, now);
     return EOK;
 }
@@ -510,6 +516,8 @@ static int request_loosening(enum tt_mode target)
     arm_pending_timer(TT_PENDING_MS);
     fprintf(stderr, "locd: holding mode request seq=%" PRIu64 " to %s for in-car confirm\n",
             seq, tt_mode_name[target]);
+    slogf(_SLOG_INFO, 0, "[Telltale] Turn tracking back on (%s)? Request #%" PRIu64 ". In-car button: ttctl confirm  (expires in 15 s)",
+            tt_mode_name[target], seq);
     emit_mode_request("held", target, seq, now);
     return EOK;
 }

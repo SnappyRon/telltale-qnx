@@ -407,4 +407,16 @@ restore_today
 trap - EXIT
 "$CTL" verify "$D/ledger.log" | grep -q '"ok":true' || fail "ledger verify after clock tests"
 echo "PASS A9"
+echo "===== A10. Rules fallback capitalization (first letter after prefix must be uppercase) ====="
+"$CURL" -fsS "$URL/api/insights" | tr '}' '\n' | grep '"source":"rules"' >"$work/rules"
+while IFS= read -r line; do
+    text=$(echo "$line" | sed -n 's/.*"text":"\([^"]*\)".*/\1/p' | sed 's/\\//g')
+    # Extract text after "Rule-based summary ...): "
+    after=$(echo "$text" | sed -E 's/.*Rule-based summary[^)]*\):[[:space:]]*//')
+    first=$(echo "$after" | cut -c1)
+    if ! [[ "$first" =~ ^[A-Z]$ ]]; then
+        fail "Rules insight not capitalized: $text"
+    fi
+done <"$work/rules"
+echo "All rules insights start with uppercase letter after prefix."
 echo "T-AI-1 acceptance suite complete."

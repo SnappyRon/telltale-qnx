@@ -864,19 +864,19 @@ static void refresh_facts(void)
     /* G3a-02/03: units come from the placeholders; synthetic data says so. */
     const char *const tpl[3] = {
         cur.f1_mixed
-            ? "Rule-based summary (synthetic demo week, plus {F1.count_live} from this car): this "
+            ? "Rule-based summary (synthetic demo week, plus {F1.count_live} from this car): This "
               "car's location went to the cloud service under {F1.count} on {F1.nights} between "
               "{F1.window_start_h} and {F1.window_end_h} (receipts [#{F1.seq_from}] to [#{F1.seq_to}])."
         : cur.f1_synthetic
-            ? "Rule-based summary (synthetic demo week): this car's location went to the cloud "
+            ? "Rule-based summary (synthetic demo week): This car's location went to the cloud "
               "service under {F1.count} on {F1.nights} between {F1.window_start_h} and "
               "{F1.window_end_h} (receipts [#{F1.seq_from}] to [#{F1.seq_to}])."
-            : "Rule-based summary: this car's location went to the cloud service under {F1.count} "
+            : "Rule-based summary: This car's location went to the cloud service under {F1.count} "
               "on {F1.nights} between {F1.window_start_h} and {F1.window_end_h} "
               "(receipts [#{F1.seq_from}] to [#{F1.seq_to}]).",
         "Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): "
-        "an unknown tag ({F2.tag}) was seen on {F2.trips} over {F2.days}.",
-        "Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): an "
+        "An unknown tag ({F2.tag}) was seen on {F2.trips} over {F2.days}.",
+        "Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An "
         "unknown device ({F3.uid}) made {F3.requests}; status: {F3.status}."
     };
     const bool present[3] = {cur.f1, cur.f2, cur.f3};

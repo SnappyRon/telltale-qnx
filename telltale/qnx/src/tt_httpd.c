@@ -1342,6 +1342,12 @@ static void run_work_job(const struct work_job *job, struct work_result *res)
     }
 
     if (rc == -1) {
+        if (errno == EBUSY) {
+            res->http_code = 409;
+            snprintf(res->json, sizeof res->json,
+                     "{\"error\":\"busy\",\"message\":\"Another request is waiting for the in-car button.\"}");
+            return;
+        }
         res->http_code = 500;
         snprintf(res->json, sizeof res->json, "{\"ok\":false,\"error\":\"Control action failed\"}");
         return;
