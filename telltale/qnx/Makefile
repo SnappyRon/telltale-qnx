@@ -31,7 +31,7 @@ $(BUILD)/obd_sim: $(addprefix $(BUILD)/,obd_sim.o common.o) # T-CORE-2 Part C/D
 $(BUILD)/ble_sim: $(addprefix $(BUILD)/,ble_sim.o common.o events.o) # T-CORE-2 Part C/D
 $(BUILD)/tt_m2_probe: $(addprefix $(BUILD)/,m2_probe.o common.o ipc.o)
 $(BUILD)/tt_m2_probe: LDLIBS := -lsocket
-$(BUILD)/tt_c5_probe: $(addprefix $(BUILD)/,c5_probe.o common.o) # G1-02
+$(BUILD)/tt_c5_probe: $(addprefix $(BUILD)/,c5_probe.o common.o ipc.o) # G1-02
 
 $(addprefix $(BUILD)/,$(PROGRAMS)):
 	$(CC) $(TARGET) $^ $(LDLIBS) -o $@

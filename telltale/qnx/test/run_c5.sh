@@ -35,8 +35,8 @@ stats() { # label file
           med = NR % 2 ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2; k = int(0.95 * NR); if (k < 0.95 * NR) k++
           printf "%-16s restart_ms n=%d min=%d median=%.1f p95=%d max=%d\n", label, NR, v[1], med, v[k], v[NR] }' "$2"
 }
-restarts() { # label
-    "$D/tt_c5_probe" restart "$N" | tee "/tmp/c5.$1"
+restarts() { # label [crash|verify]
+    if [ -n "${2:-}" ]; then "$D/tt_c5_probe" restart-with "$2" "$N"; else "$D/tt_c5_probe" restart "$N"; fi | tee "/tmp/c5.$1"
     sed -n 's/.*restart_ms=\([0-9]*\).*/\1/p' "/tmp/c5.$1" >"/tmp/c5.$1.v"
     [ "$(wc -l <"/tmp/c5.$1.v" | tr -d ' ')" -eq "$N" ] || fail "$1: missing restart samples"
     stats "$1" "/tmp/c5.$1.v" | tee -a /tmp/c5.summary
@@ -60,6 +60,11 @@ echo "locd dispatch thread under the flood:"
 pidin -F '%a %b %n %p %J' | awk '$3 ~ /locd$/ && $2 == 1'
 restarts http_flood
 cleanup
+
+echo "===== WEB REQUEST IN FLIGHT AT THE DEATH: TT_SUP_CRASH (crashd retries while locd is gone) ====="
+restarts crash_in_flight crash
+echo "===== WEB REQUEST IN FLIGHT AT THE DEATH: TT_SUP_VERIFY_LEDGER (full chain verify) ====="
+restarts verify_in_flight verify
 
 echo "===== SUMMARY (emulated, QEMU TCG, A/B only) ====="
 cat /tmp/c5.summary
