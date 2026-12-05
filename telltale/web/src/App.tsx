@@ -43,6 +43,8 @@ export interface RefereeRejection {
   tsMs: number;
   /** Rejections coalesced into this refusal event (other writers, e.g. the explainer) */
   count: number;
+  /** Browser time it arrived (orders the X-ray's headline moments; ts from QNX may differ) */
+  localMs: number;
 }
 
 /** G1-C6: an OBD unblock held in locd until the in-car (uid 205) confirm. */
@@ -79,6 +81,9 @@ export function App() {
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [liveVerify, setLiveVerify] = useState<LedgerVerifyResult | null>(null);
   const [tamperVerify, setTamperVerify] = useState<LedgerVerifyResult | null>(null);
+  // G2-D2: local times of the X-ray's "moments" (tamper test, crash) so the newest one wins the headline.
+  const [tamperAtMs, setTamperAtMs] = useState<number | null>(null);
+  const [crashAtMs, setCrashAtMs] = useState<number | null>(null);
   const [facts, setFacts] = useState<Fact[]>([]);
   const [insights, setInsights] = useState<Insight[]>([]);
   const [lastRejection, setLastRejection] = useState<RefereeRejection | null>(null);
@@ -142,14 +147,42 @@ export function App() {
     }, 300);
   }, [syncD7]);
 
+  // G2-D3: a reset can come from anywhere (another browser, `ttctl … reset` on the console). Clear the
+  // X-ray's transient moments from what the shared state shows, not only after a local click.
+  const clearTransientMoments = useCallback(() => {
+    setCrashInfo({ latencyUs: null, e2eLatencyUs: null, tsMs: null });
+    setRestartInfo({ modeRestored: null, prevPid: null, downtimeMs: null, atMs: null });
+    setTamperVerify(null);
+    setTamperAtMs(null);
+    setCrashAtMs(null);
+    setRecentCloudRefusals([]);
+    setLastRejection(null);
+    setRejectedTotal(0);
+    setObdUnblockPending(null);
+    setMockConsoleResult(null);
+    setConfirmRefusal(null);
+  }, []);
+  const lastResetSeqRef = useRef<number | null>(null);
+  const lastHeadSeqRef = useRef<number | null>(null);
+
   const syncLedger = useCallback(async () => {
     try {
       const res = await fetchLedger();
       setLedger(res.entries);
+      // A new signed driver|demo-reset receipt, or a ledger that went back (the mock re-seeds), is a reset.
+      const resets = res.entries.filter((e) => e.client === 'driver' && e.precision === 'demo-reset');
+      const resetSeq = resets.length > 0 ? resets[resets.length - 1].seq : -1;
+      const headSeq = res.entries.length > 0 ? res.entries[res.entries.length - 1].seq : -1;
+      const seen = lastResetSeqRef.current !== null && lastHeadSeqRef.current !== null;
+      if (seen && (resetSeq > (lastResetSeqRef.current as number) || headSeq < (lastHeadSeqRef.current as number))) {
+        clearTransientMoments();
+      }
+      lastResetSeqRef.current = resetSeq;
+      lastHeadSeqRef.current = headSeq;
     } catch {
       // Keep last known entries on transient poll hiccup.
     }
-  }, []);
+  }, [clearTransientMoments]);
 
   const scheduleLedgerSync = useCallback(() => {
     if (ledgerFetchTimerRef.current !== null) return;
@@ -162,6 +195,15 @@ export function App() {
   const syncStateAndHistory = useCallback(async (includeHistory: boolean) => {
     try {
       const nextState = await fetchState();
+      const prev = stateRef.current;
+      if (
+        prev &&
+        ((prev.sos_released && !nextState.sos_released) || nextState.guardian.restarts < prev.guardian.restarts)
+      ) {
+        // Only a reset releases SOS back to armed or lowers the restart count.
+        clearTransientMoments();
+        void syncLedger();
+      }
       setState(nextState);
       setApiError(null);
       if (includeHistory) {
@@ -171,7 +213,7 @@ export function App() {
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Unable to reach Telltale API');
     }
-  }, []);
+  }, [clearTransientMoments, syncLedger]);
 
   useEffect(() => {
     let active = true;
@@ -252,7 +294,7 @@ export function App() {
             // A rejection this dashboard did not post (e.g. the Mac explainer): the event carries no
             // text or reasons (those stay in detect.log), so show the count only.
             if (eventLocalNow - lastLocalRejectionMsRef.current > 2_000) {
-              setLastRejection({ text: null, reasons: [], tsMs: ts, count: n });
+              setLastRejection({ text: null, reasons: [], tsMs: ts, count: n, localMs: eventLocalNow });
             }
             break;
           }
@@ -329,6 +371,7 @@ export function App() {
 
         case 'crash': {
           const ev = payload as SSEEventMap['crash'];
+          setCrashAtMs(eventLocalNow);
           setCrashInfo((prev) => ({
             latencyUs:
               typeof ev.latency_us === 'number' && Number.isFinite(ev.latency_us)
@@ -386,56 +429,25 @@ export function App() {
           break;
         }
 
-        case 'obd': {
-          const ev = payload as SSEEventMap['obd'];
-          setState((prev) => {
-            if (!prev) return prev;
-            const exists = prev.obd.some((d) => d.device === ev.device);
-            const nextObd = exists
-              ? prev.obd.map((d) =>
-                  d.device === ev.device
-                    ? { ...d, last_pid: ev.pid, status: ev.status, requests: d.requests + 1 }
-                    : d,
-                )
-              : [
-                  ...prev.obd,
-                  {
-                    device: ev.device,
-                    uid: 271,
-                    requests: 1,
-                    last_pid: ev.pid,
-                    status: ev.status,
-                  },
-                ];
-            return { ...prev, obd: nextObd };
-          });
-          void syncStateAndHistory(true);
-          break;
-        }
-
+        case 'obd':
         case 'ble': {
-          const ev = payload as SSEEventMap['ble'];
-          setState((prev) => {
-            if (!prev) return prev;
-            const exists = prev.ble.some((b) => b.tag === ev.tag);
-            const nextBle = exists
-              ? prev.ble.map((b) =>
-                  b.tag === ev.tag
-                    ? { ...b, trips_seen: ev.trips_seen, status: ev.status }
-                    : b,
-                )
-              : [
-                  ...prev.ble,
-                  {
-                    tag: ev.tag,
-                    trips_seen: ev.trips_seen,
-                    days: 1,
-                    known: false,
-                    status: ev.status,
-                  },
-                ];
-            return { ...prev, ble: nextBle };
-          });
+          // G2-D4: device events only update entries /api/state already lists, then refetch it.
+          // ble_sim rotates tag addresses, so appending unknown keys inflated the Trackers lamp.
+          if (type === 'obd') {
+            const ev = payload as SSEEventMap['obd'];
+            setState((prev) =>
+              prev
+                ? { ...prev, obd: prev.obd.map((d) => (d.device === ev.device ? { ...d, last_pid: ev.pid, status: ev.status } : d)) }
+                : prev,
+            );
+          } else {
+            const ev = payload as SSEEventMap['ble'];
+            setState((prev) =>
+              prev
+                ? { ...prev, ble: prev.ble.map((b) => (b.tag === ev.tag ? { ...b, trips_seen: ev.trips_seen, status: ev.status } : b)) }
+                : prev,
+            );
+          }
           void syncStateAndHistory(true);
           break;
         }
@@ -475,6 +487,7 @@ export function App() {
           // unless GET /api/ledger/verify itself fails.
           if (!ev.ok) {
             setTamperVerify(ev);
+            setTamperAtMs(Date.now());
           } else {
             setLiveVerify(ev);
           }
@@ -541,6 +554,7 @@ export function App() {
         const res = await sendControl(action);
         if (action === 'tamper_demo' && res.verifyResult) {
           setTamperVerify(res.verifyResult);
+          setTamperAtMs(Date.now());
         }
         if (action === 'obd_unblock' && res.pending) {
           // G1-C6: held in locd until the in-car confirm (the obd_request event carries the seq).
@@ -601,7 +615,7 @@ export function App() {
       const res = await postInsight(BAD_AI_ANSWER_TEMPLATE);
       if (!res.accepted) {
         lastLocalRejectionMsRef.current = Date.now();
-        setLastRejection({ text: BAD_AI_ANSWER_TEMPLATE, reasons: res.reasons, tsMs: Date.now(), count: 1 });
+        setLastRejection({ text: BAD_AI_ANSWER_TEMPLATE, reasons: res.reasons, tsMs: Date.now(), count: 1, localMs: Date.now() });
       }
       await syncD7();
     } catch (err) {
@@ -740,6 +754,8 @@ export function App() {
             rejectedTotal={rejectedTotal}
             obdUnblockPending={obdUnblockPending}
             confirmRefusal={confirmRefusal}
+            tamperAtMs={tamperAtMs}
+            crashAtMs={crashAtMs}
             onBadAiAnswer={handleBadAiAnswer}
             historySynthetic={historySynthetic}
             crashInfo={crashInfo}

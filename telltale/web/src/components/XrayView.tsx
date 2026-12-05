@@ -51,6 +51,8 @@ interface XrayViewProps {
   rejectedTotal: number;
   obdUnblockPending: ObdUnblockPending | null;
   confirmRefusal: { client: string; tsMs: number } | null;
+  tamperAtMs: number | null;
+  crashAtMs: number | null;
   onBadAiAnswer: () => Promise<void>;
   historySynthetic: boolean;
   crashInfo: XrayCrashInfo;
@@ -93,6 +95,8 @@ export function XrayView({
   rejectedTotal,
   obdUnblockPending,
   confirmRefusal,
+  tamperAtMs,
+  crashAtMs,
   onBadAiAnswer,
   historySynthetic,
   crashInfo,
@@ -152,21 +156,30 @@ export function XrayView({
   let headline = 'Location flows through /dev/location with kernel-verified uids.';
   let subline = 'locd inspects ConnectClientInfo on every read and enforces precision per uid.';
 
-  const freshRejection = lastRejection !== null && nowMs - lastRejection.tsMs < 10_000;
-  if (freshRejection && !state.sos_released && !copyTamperCaught) {
+  // G2-D2: the newest "moment" wins the headline (each one also times out), so every scene of the
+  // demo gets its own headline instead of the tamper test sticking.
+  type Moment = 'tamper' | 'rejection' | 'restart' | 'crash';
+  const moments: Array<{ kind: Moment; at: number }> = [];
+  if (copyTamperCaught && tamperAtMs !== null && nowMs - tamperAtMs < 60_000) moments.push({ kind: 'tamper', at: tamperAtMs });
+  if (lastRejection !== null && nowMs - lastRejection.localMs < 20_000) moments.push({ kind: 'rejection', at: lastRejection.localMs });
+  if (guardianRestartRecent && restartInfo.atMs !== null) moments.push({ kind: 'restart', at: restartInfo.atMs });
+  if (state.sos_released) moments.push({ kind: 'crash', at: crashAtMs ?? 0 });
+  const moment = moments.sort((a, b) => b.at - a.at)[0]?.kind ?? null;
+
+  if (moment === 'rejection') {
     headline = 'An AI answer was rejected before it reached the driver.';
     subline =
       'The QNX referee found numbers that are not placeholders for facts, so the wording is never shown.';
-  } else if (copyTamperCaught) {
+  } else if (moment === 'tamper') {
     headline = `Tamper test: an edited copy of the log is caught at entry #${tamperVerify?.bad_entry ?? '?'}.`;
     subline = 'The test changed a copy of the ledger. Its MAC no longer matches. The live ledger still verifies.';
-  } else if (state.sos_released) {
+  } else if (moment === 'crash') {
     headline =
       cloudFlow.precision === 'none'
         ? 'Crash: SOS has your exact location. The cloud is still cut off.'
         : 'Crash: SOS has your exact location.';
     subline = "crashd's FIFO 40 pulse woke locd, which replied to the parked SOS read with the exact fix.";
-  } else if (guardianRestartRecent) {
+  } else if (moment === 'restart') {
     headline = `The guardian was killed and came back with ${modeLabel(state.mode)} still on.`;
     subline = 'tt_super saw locd die and respawned it. locd reloaded the saved mode before serving any read (fail-closed).';
   } else if (state.pending) {

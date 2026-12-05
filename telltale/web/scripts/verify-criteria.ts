@@ -901,7 +901,7 @@ async function main() {
       await page.waitForSelector('[data-testid="driver-view"]');
       await page.waitForTimeout(300);
       staticLoaded = true;
-      await page.waitForFunction(() => document.querySelector('[data-testid="driver-insight-text"]')?.textContent?.includes('<b>x</b>'), { timeout: 8000 });
+      await page.waitForFunction(() => document.querySelector('[data-testid="driver-insight-text"]')?.textContent?.includes('<b>x</b>'), undefined, { timeout: 8000 });
       const driverEls = await page.locator('[data-testid="driver-insight-card"] b, [data-testid="driver-insight-card"] a').count();
       if (driverEls !== 0) throw new Error('R3-05 FAIL: Driver insight rendered markup as HTML');
       await page.keyboard.press('x');
@@ -985,7 +985,7 @@ async function main() {
       }
       // M-1: request -> wrong uid refused -> in-car confirm -> switch.
       await ctl('unfollow_on');
-      await page.waitForFunction(() => document.querySelector('[data-testid="topbar-mode-pill"]')?.textContent?.includes('On'), { timeout: 6000 });
+      await page.waitForFunction(() => document.querySelector('[data-testid="topbar-mode-pill"]')?.textContent?.includes('On'), undefined, { timeout: 6000 });
       await page.click('[data-testid="driver-mode-sharing"]');
       await page.waitForSelector('[data-testid="driver-pending-panel"]');
       await page.waitForSelector('[data-testid="mock-console-strip"]');
@@ -1022,7 +1022,7 @@ async function main() {
 
       // W-5: a guardian restart drops a held request; the pending panel clears.
       await ctl('unfollow_on');
-      await page.waitForFunction(() => document.querySelector('[data-testid="topbar-mode-pill"]')?.textContent?.includes('On'), { timeout: 6000 });
+      await page.waitForFunction(() => document.querySelector('[data-testid="topbar-mode-pill"]')?.textContent?.includes('On'), undefined, { timeout: 6000 });
       await page.click('[data-testid="driver-mode-sharing"]');
       await page.waitForSelector('[data-testid="driver-pending-panel"]');
       await ctl('kill_guardian');
@@ -1034,14 +1034,14 @@ async function main() {
       await ctl('discover_demo');
       await ctl('obd_block');
       await ctl('unfollow_on');
-      await page.waitForFunction(() => document.querySelector('[data-testid="topbar-mode-pill"]')?.textContent?.includes('On'), { timeout: 6000 });
+      await page.waitForFunction(() => document.querySelector('[data-testid="topbar-mode-pill"]')?.textContent?.includes('On'), undefined, { timeout: 6000 });
       await page.click('[data-testid="driver-mode-sharing"]');
       await page.waitForSelector('[data-testid="driver-pending-panel"]');
       await page.keyboard.press('x');
       await page.waitForSelector('[data-testid="xray-unblock-obd-btn"]', { timeout: 6000 });
       expectEbusy = true;
       await page.click('[data-testid="xray-unblock-obd-btn"]');
-      await page.waitForFunction(() => document.querySelector('[data-testid="app-notice"]')?.textContent?.includes('Another request is waiting for the in-car button.'), { timeout: 6000 });
+      await page.waitForFunction(() => document.querySelector('[data-testid="app-notice"]')?.textContent?.includes('Another request is waiting for the in-car button.'), undefined, { timeout: 6000 });
       expectEbusy = false;
       if (ebusy500s < 1) throw new Error('W-4 FAIL: expected the EBUSY (HTTP 500) answer from /api/control');
       const stBusy = (await (await fetch(`${baseUrl}/api/state`)).json()) as { mode: string; obd: Array<{ uid: number; status: string }> };
@@ -1053,7 +1053,7 @@ async function main() {
       // W-3: the held mode request expires after 15 s -> "Request expired. Nothing changed."
       await page.keyboard.press('x');
       await page.waitForSelector('[data-testid="driver-view"]');
-      await page.waitForFunction(() => document.querySelector('[data-testid="app-notice"]')?.textContent?.includes('Request expired. Nothing changed.'), { timeout: 20000 });
+      await page.waitForFunction(() => document.querySelector('[data-testid="app-notice"]')?.textContent?.includes('Request expired. Nothing changed.'), undefined, { timeout: 20000 });
       await page.waitForSelector('[data-testid="driver-pending-panel"]', { state: 'detached', timeout: 4000 });
       if ((await stateNow()).mode !== 'unfollow') throw new Error('W-3 FAIL: an expired request must change nothing');
       console.log('[W-3] Expiry: "Request expired. Nothing changed." (4 s, no countdown); the pending panel cleared; still Unfollow.');
@@ -1074,6 +1074,92 @@ async function main() {
       await qnxPage.close();
       console.log('[M-1] source="qnx": the mock car console is never rendered. Live 404 for /mock/* runs with VERIFY_URL.');
       resetDemoState?.(false);
+    }
+
+    // ======================= G2 regressions (live G2 run defects D1-D4, D6) =======================
+    {
+      const h = { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', Origin: expectedOrigin };
+      const ctl = (action: string) =>
+        fetch(`${baseUrl}/api/control`, { method: 'POST', headers: h, body: JSON.stringify({ action }) });
+      const headline = async () => ((await page.textContent('.ll-xheadline')) ?? '').trim();
+
+      // D4: the Trackers lamp always equals the flagged count in /api/state (sampled, both views).
+      for (let i = 0; i < 8; i++) {
+        const st = (await (await fetch(`${baseUrl}/api/state`)).json()) as {
+          obd: Array<{ status: string }>;
+          ble: Array<{ status: string }>;
+        };
+        const want = st.obd.filter((d) => d.status === 'flagged').length + st.ble.filter((b) => b.status === 'flagged').length;
+        await page.waitForTimeout(1600); // one state poll later
+        const lamp = ((await page.textContent('[data-testid="lamp-trackers"]')) ?? '').replace(/\s+/g, ' ');
+        const st2 = (await (await fetch(`${baseUrl}/api/state`)).json()) as typeof st;
+        const want2 = st2.obd.filter((d) => d.status === 'flagged').length + st2.ble.filter((b) => b.status === 'flagged').length;
+        const shown = /(\d+) flagged/.exec(lamp)?.[1];
+        const ok = want === 0 && want2 === 0 ? /None flagged/.test(lamp) : shown === String(want) || shown === String(want2);
+        if (!ok) throw new Error(`G2-D4 FAIL: Trackers lamp "${lamp}" != /api/state flagged (${want}/${want2})`);
+        if (i === 3) await page.keyboard.press('x');
+      }
+      console.log('[G2-D4] Trackers lamp equals the /api/state flagged count (8 samples, both views).');
+
+      // D1: X-ray layout clean at every width from 1280 to 1920 (no center text under the right rail).
+      const xp = await context.newPage();
+      for (const w of [1280, 1366, 1440, 1521, 1536, 1600, 1680, 1728, 1800, 1880, 1920]) {
+        await xp.setViewportSize({ width: w, height: w >= 1900 ? 1080 : 900 });
+        if (w === 1280) {
+          await xp.goto(`${baseUrl}/?view=xray`, { waitUntil: 'domcontentloaded' });
+          await xp.waitForSelector('[data-testid="xray-view"]');
+        }
+        await xp.waitForTimeout(250);
+        const r = await xp.evaluate(() => {
+          const railEl = document.querySelector('.ll-xray-right');
+          const rail = railEl?.getBoundingClientRect();
+          const bad: string[] = [];
+          for (const el of Array.from(document.querySelectorAll('.ll-xray-center *'))) {
+            if (el.children.length || !el.textContent?.trim()) continue;
+            const b = el.getBoundingClientRect();
+            if (rail && b.width > 0 && b.right > rail.left + 1) bad.push(`${el.textContent.trim().slice(0, 24)}@${Math.round(b.right)}`);
+          }
+          return { bad, sw: document.documentElement.scrollWidth };
+        });
+        if (r.bad.length > 0 || r.sw > w) {
+          throw new Error(`G2-D1 FAIL at ${w}px: ${JSON.stringify(r.bad.slice(0, 4))}, scrollWidth ${r.sw}`);
+        }
+      }
+      await xp.close();
+      console.log('[G2-D1] X-ray clean at 1280, 1366, 1440, 1521, 1536, 1600, 1680, 1728, 1800, 1880 and 1920 px.');
+
+      // D2: the newest moment wins the X-ray headline (tamper -> bad AI -> crash -> restart).
+      if (!(await page.locator('[data-testid="xray-view"]').count())) await page.keyboard.press('x');
+      await page.waitForSelector('[data-testid="xray-view"]');
+      await page.click('[data-testid="xray-tamper-btn"]');
+      await page.waitForFunction(() => document.querySelector('.ll-xheadline')?.textContent?.startsWith('Tamper test'), undefined, { timeout: 8000 });
+      await page.click('[data-testid="xray-bad-ai-btn"]');
+      await page.waitForFunction(() => document.querySelector('.ll-xheadline')?.textContent?.includes('An AI answer was rejected'), undefined, { timeout: 8000 });
+      await ctl('crash');
+      await page.waitForFunction(() => document.querySelector('.ll-xheadline')?.textContent?.startsWith('Crash: SOS has your exact location'), undefined, { timeout: 8000 });
+      await ctl('kill_guardian');
+      await page.waitForFunction(() => document.querySelector('.ll-xheadline')?.textContent?.startsWith('The guardian was killed'), undefined, { timeout: 12000 });
+      console.log(`[G2-D2] Newest moment wins the headline: tamper -> AI rejected -> crash -> restart ("${(await headline()).slice(0, 40)}…").`);
+
+      // D3: a reset that this browser did not send still clears the stale moments.
+      if (externalTarget) {
+        await ctl('reset_demo');
+        await confirmIfHeld(baseUrl);
+      } else {
+        resetDemoState?.(false);
+      }
+      await page.waitForFunction(
+        () => {
+          const hl = document.querySelector('.ll-xheadline')?.textContent ?? '';
+          // The restart card (not the always-present "Running" card, which shares the test id).
+          return !/^(Tamper test|Crash:|The guardian was killed|An AI answer was rejected)/.test(hl) &&
+            !document.body.textContent?.includes('Guardian killed and restarted');
+        },
+        { timeout: 10000 },
+      );
+      console.log(`[G2-D3] Reset sent outside this browser cleared the tamper/crash/restart/rejection moments ("${(await headline()).slice(0, 40)}…").`);
+      await page.keyboard.press('x');
+      await page.waitForSelector('[data-testid="driver-view"]');
     }
 
     // W4b: Verify all runtime requests after static load were strictly /api/* (or fonts)

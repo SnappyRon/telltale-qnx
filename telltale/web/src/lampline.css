@@ -2594,7 +2594,7 @@ body {
    X-RAY LAPTOP RESPONSIVE LAYOUTS (1440x900 & 1280x800, F-03/U4)
    ============================================================ */
 
-@media (max-width: 1520px) {
+@media (max-width: 1799px) {
   .ll-xray-strip {
     display: flex;
   }
@@ -3102,7 +3102,7 @@ html, body {
   }
 }
 
-@media (max-width: 1520px) {
+@media (max-width: 1799px) {
   .ll-ai-flow {
     display: none;
   }
@@ -3160,7 +3160,7 @@ html, body {
   padding: 5px 10px;
 }
 
-@media (max-width: 1520px) {
+@media (max-width: 1799px) {
   .ll-ai-accepted {
     display: none;
   }
@@ -3173,6 +3173,9 @@ html, body {
     display: none;
   }
 
+}
+
+@media (max-width: 1520px) {
   .ll-insight-card {
     padding: 12px 16px;
     gap: 6px;
@@ -3472,4 +3475,20 @@ button.ll-ai-text:focus-visible {
   right: auto;
   bottom: 60px;
   width: 640px;
+}
+
+/* G2-D1: the three-column X-ray needs about 1780 px, so below 1800 px it uses the compact layout
+   (status strip + schematic + right rail); see the 1799px blocks above. */
+/* G2-D6: the four restart steps go 2x2 when the right rail is narrow. */
+@media (max-width: 1799px) {
+  .ll-restart-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 10px;
+  }
+}
+
+@media (max-width: 1320px) {
+  .ll-boundary-tag {
+    width: 136px;
+  }
 }

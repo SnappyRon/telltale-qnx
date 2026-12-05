@@ -327,3 +327,28 @@ The screenshots were regenerated (0 console errors) and copied to `telltale/desi
 
 ### Process note
 An earlier cleanup of mine (`pkill -f mock/server.ts`) also stopped the Operator's mock on 8080. From now on I stop only my own servers, by port (9198/9195), and never 8080.
+
+## G2 dashboard defects (live G2 run, `telltale/qnx/test/G2_RESULTS.md`)
+
+| # | Fix | Check |
+|---|---|---|
+| **G2-D1** (MAJOR) | The three-column X-ray needs about 1,780 px, so the compact X-ray layout (status strip + schematic + right rail) now applies below **1800 px** instead of 1520 px. The X-ray-only rules (referee band, 4-ticket cap) moved with it. The Screen rules stay at 1520. At 1280 the boundary tag is narrower (it crossed the rail by 18 px) | **[G2-D1]**: no center text under the right rail and no horizontal scroll at 1280, 1366, 1440, 1521, 1536, 1600, 1680, 1728, 1800, 1880 and 1920 px |
+| **G2-D2** (MAJOR) | The X-ray headline picks the **newest moment**: tamper test (60 s), AI rejection (20 s), guardian restart (60 s) or crash (while SOS is released), each by browser arrival time. The tamper headline no longer outranks the others | **[G2-D2]**: tamper → bad AI → crash → kill guardian; each headline appears in turn |
+| **G2-D3** (MINOR) | Moments are cleared from shared state, not only by a local Reset click: SOS released → armed, a lower restart count, a new signed `driver\|demo-reset` receipt, or a ledger that went back (the mock re-seeds) | **[G2-D3]**: a reset sent outside the browser clears the tamper, crash, restart and rejection moments |
+| **G2-D4** (MINOR) | SSE `obd`/`ble` events no longer **append** entries for unknown keys (`ble_sim` rotates tag addresses, which inflated the lamp until the next poll). They update only entries `/api/state` already lists, then refetch `/api/state` | **[G2-D4]**: the Trackers lamp equals the `/api/state` flagged count (8 samples, both views) |
+| **G2-D6** (NIT) | The restart steps form a 2×2 grid when the right rail is narrow (≤1799 px) | screenshots `Xray-GuardianRestart-1600/-1440.png` |
+
+**Harness fix:** Playwright's `waitForFunction(fn, arg, options)` takes the options third. Ten of my calls passed `{timeout}` as `arg`, so they used the 30 s default. They now pass `undefined` first, so the stated timeouts apply.
+
+### Results (mock)
+- `npm run contract` (in-process mock, 9195) → exit 0, **21 passed, 0 failed**.
+- `npm run verify` → exit 0. All W1–W27, D8, R3-05 and CONFIRM-WORKFLOW checks pass, plus:
+```text
+[G2-D4] Trackers lamp equals the /api/state flagged count (8 samples, both views).
+[G2-D1] X-ray clean at 1280, 1366, 1440, 1521, 1536, 1600, 1680, 1728, 1800, 1880 and 1920 px.
+[G2-D2] Newest moment wins the headline: tamper -> AI rejected -> crash -> restart ("The guardian was killed and came back wi…").
+[G2-D3] Reset sent outside this browser cleared the tamper/crash/restart/rejection moments ("Location flows through /dev/location wit…").
+[W3/W10] 0 console errors and 0 page errors across full scenario + controls.
+=== ALL ACCEPTANCE CRITERIA (W1–W27) PASSED ===
+```
+- **Screenshots:** regenerated (0 console errors). Copied to `telltale/design/screens/build/` here and in the main repo, with `Xray-GuardianRestart-1600.png` and `-1440.png` added.
