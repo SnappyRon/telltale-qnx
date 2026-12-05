@@ -66,6 +66,15 @@ obd_ready() {
     grep -q '"device":"scanner".*"uid":270.*"status":"known"' "$work/obd.json" &&
         grep -q '"device":"unknown-dongle".*"uid":271.*"last_pid":"gps".*"status":"flagged"' "$work/obd.json"
 }
+# G1-C6: unblocking needs the in-car confirm, so an earlier run (e.g. the
+# contract's obd_unblock, held and never confirmed) can leave the dongle
+# blocked. Normalize through the real path: locd request + uid-205 confirm.
+if as 200 cat "$OBD" | grep -q '"uid":271.*"status":"blocked"'; then
+    as 200 "$CTL" cancel >/dev/null 2>&1 || :
+    as 200 sh -c "printf 'obd unblock 271\n' > /dev/location-ctl"
+    "$CTL" confirm >/dev/null
+    echo "normalized: dongle was blocked by an earlier run; unblocked via locd + in-car confirm"
+fi
 wait_for 60 obd_ready
 cat "$work/obd.json"
 
