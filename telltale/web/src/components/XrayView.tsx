@@ -58,6 +58,8 @@ interface XrayViewProps {
   crashInfo: XrayCrashInfo;
   restartInfo: XrayRestartInfo;
   guardianRestartRecent: boolean;
+  /** DQ W1: no fresh data from the hub; nothing below may read as live. */
+  linkLost: boolean;
   lastEventTsByClient: Partial<Record<ClientId, number>>;
   lastDisclosureByClient: Partial<Record<ClientId, XrayDisclosurePulse>>;
   recentCloudRefusalTimestamps: ReadonlyArray<number>;
@@ -102,6 +104,7 @@ export function XrayView({
   crashInfo,
   restartInfo,
   guardianRestartRecent,
+  linkLost,
   lastEventTsByClient,
   lastDisclosureByClient,
   recentCloudRefusalTimestamps,
@@ -1094,7 +1097,7 @@ export function XrayView({
               <div>
                 <div class="ll-eyebrow">LOCD · WATCHED BY TT_SUPER</div>
                 <div class="ll-xstatus-title">
-                  <strong>Running</strong>
+                  <strong>{linkLost ? '— no data' : 'Running'}</strong>
                   <span class="ll-mono-muted">
                     pid {state.guardian.pid} · restarts {state.guardian.restarts}
                   </span>
@@ -1222,7 +1225,7 @@ export function XrayView({
         <div class="ll-footer-primary">
           BLE, OBD and GNSS are simulated · QEMU timings are emulated (A/B only) · Applies where
           QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT ·
-          uptime {formatUptime(state.uptime_s)}
+          {linkLost ? 'uptime — (link lost)' : `uptime ${formatUptime(state.uptime_s)}`}
         </div>
         <div class="ll-fault-bar">
           <div class="ll-fault-group" role="group" aria-label="Demo fault injection">

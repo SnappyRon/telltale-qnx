@@ -19,6 +19,15 @@ interface TopBarProps {
   onViewChange: (next: DashboardView) => void;
   liveVerify: LedgerVerifyResult | null;
   guardianRestartRecent: boolean;
+  /** DQ W1: no fresh data from the hub (state poll stale > 3 s or SSE reconnecting). */
+  linkLost: boolean;
+  /** Browser time of the last successful GET /api/state. */
+  lastDataMs: number | null;
+}
+
+function hms(tsMs: number): string {
+  const d = new Date(tsMs);
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
 interface LampSpec {
@@ -35,6 +44,8 @@ export function TopBar({
   onViewChange,
   liveVerify,
   guardianRestartRecent,
+  linkLost,
+  lastDataMs,
 }: TopBarProps) {
   const cloudFlow = state.flows.find((f) => f.client === 'cloud');
   const offCarActive = state.flows.filter((f) => f.leaves_car && f.precision !== 'none');
@@ -104,14 +115,15 @@ export function TopBar({
     {
       id: 'guardian',
       label: 'GUARDIAN',
-      value: guardianLit ? 'Restarted' : 'Running',
-      tone: guardianLit ? 'cyan' : 'off',
+      // DQ W1: a lamp never claims "Running" when nothing is reachable.
+      value: linkLost ? '—' : guardianLit ? 'Restarted' : 'Running',
+      tone: !linkLost && guardianLit ? 'cyan' : 'off',
     },
     {
       id: 'receipts',
       label: 'RECEIPTS',
-      value: receiptsValue,
-      tone: receiptsFailed ? 'red' : 'off',
+      value: linkLost ? '—' : receiptsValue,
+      tone: !linkLost && receiptsFailed ? 'red' : 'off',
     },
   ];
 
@@ -188,13 +200,25 @@ export function TopBar({
           X
         </kbd>
 
-        {state.source === 'mock' && (
+        {linkLost ? (
+          <span class="ll-link-chip is-lost" data-testid="link-lost" role="status">
+            LINK LOST · last data {lastDataMs !== null ? hms(lastDataMs) : '—'}
+          </span>
+        ) : state.source === 'mock' ? (
           <span
             class="ll-mock-badge"
             data-testid="mock-data-badge"
             title="Synthetic demo data from the local mock server"
           >
             MOCK DATA
+          </span>
+        ) : (
+          <span
+            class="ll-link-chip is-live"
+            data-testid="live-qnx-chip"
+            title={`Data from tt_httpd on QNX · dashboard build ${__BUILD_HASH__}`}
+          >
+            LIVE · QNX · {__BUILD_HASH__}
           </span>
         )}
       </div>

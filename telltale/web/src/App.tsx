@@ -94,7 +94,10 @@ export function App() {
   const [mockConsoleResult, setMockConsoleResult] = useState<MockConsoleResult | null>(null);
   const [confirmRefusal, setConfirmRefusal] = useState<{ client: string; tsMs: number } | null>(null);
   const [historySynthetic, setHistorySynthetic] = useState<boolean>(false);
-  const [_sseStatus, setSseStatus] = useState<ConnectionStatus>('connecting');
+  const [sseStatus, setSseStatus] = useState<ConnectionStatus>('connecting');
+  // DQ W1: browser time of the last successful GET /api/state (freshness of everything on screen).
+  const [lastStateOkMs, setLastStateOkMs] = useState<number | null>(null);
+  const sseRef = useRef<TelltaleSSEClient | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [busyAction, setBusyAction] = useState<ControlAction | 'bad_ai_answer' | null>(null);
@@ -206,6 +209,9 @@ export function App() {
       }
       setState(nextState);
       setApiError(null);
+      setLastStateOkMs(Date.now());
+      // DQ W1: the hub answers again; don't wait out the SSE backoff to resume the event stream.
+      sseRef.current?.reconnectNow();
       if (includeHistory) {
         const hist = await fetchHistory(168);
         setHistorySynthetic(historyHasSynthetic(hist));
@@ -225,6 +231,7 @@ export function App() {
         if (!active) return;
         setState(st);
         setApiError(null);
+        setLastStateOkMs(Date.now());
 
         const led = await fetchLedger();
         if (!active) return;
@@ -506,6 +513,7 @@ export function App() {
         void syncD7();
       },
     });
+    sseRef.current = sse;
     sse.connect();
 
     const statePoll = window.setInterval(() => {
@@ -519,6 +527,7 @@ export function App() {
     return () => {
       active = false;
       sse.close();
+      sseRef.current = null;
       window.clearInterval(statePoll);
       window.clearInterval(uiTick);
       if (ledgerFetchTimerRef.current !== null) {
@@ -686,15 +695,25 @@ export function App() {
 
   const guardianRestartRecent =
     restartInfo.atMs !== null && nowMs - restartInfo.atMs < 60_000;
+  // DQ W1 (ARCH-01): no OK /api/state for more than 3 s, or the event stream is reconnecting.
+  const linkLost =
+    sseStatus === 'reconnecting' || (lastStateOkMs !== null && nowMs - lastStateOkMs > 3_000);
 
   return (
-    <div class="cockpit-shell ll-shell" data-mode={state.mode} data-view={view}>
+    <div
+      class={`cockpit-shell ll-shell ${linkLost ? 'is-link-lost' : ''}`}
+      data-mode={state.mode}
+      data-view={view}
+      data-link={linkLost ? 'lost' : 'ok'}
+    >
       <TopBar
         state={state}
         view={view}
         onViewChange={setView}
         liveVerify={liveVerify}
         guardianRestartRecent={guardianRestartRecent}
+        linkLost={linkLost}
+        lastDataMs={lastStateOkMs}
       />
 
       {notice && (
@@ -761,6 +780,7 @@ export function App() {
             crashInfo={crashInfo}
             restartInfo={restartInfo}
             guardianRestartRecent={guardianRestartRecent}
+            linkLost={linkLost}
             lastEventTsByClient={lastEventTsByClient}
             lastDisclosureByClient={lastDisclosureByClient}
             recentCloudRefusalTimestamps={recentCloudRefusals}

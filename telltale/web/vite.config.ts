@@ -1,4 +1,21 @@
+import { execSync } from 'node:child_process';
 import { defineConfig, type Plugin } from 'vite';
+
+/**
+ * DQ W1 / AUD-04: the bundle carries its own git short hash so a live frame can show which build is
+ * on screen ("LIVE · QNX · <hash>"). A build from uncommitted web sources is marked "-dirty".
+ */
+function buildHash(): string {
+  try {
+    const hash = execSync('git rev-parse --short=7 HEAD', { encoding: 'utf8' }).trim();
+    const dirty = execSync('git status --porcelain -- src mock index.html vite.config.ts package.json public', {
+      encoding: 'utf8',
+    }).trim();
+    return dirty ? `${hash}-dirty` : hash;
+  } catch {
+    return 'nogit';
+  }
+}
 
 /**
  * W22 live-demo robustness: inline generated JS and CSS directly into dist/index.html
@@ -56,6 +73,9 @@ function inlineSingleFilePlugin(): Plugin {
 // directly by tt_httpd on QNX (:9090) or any static server at root or subpath.
 export default defineConfig({
   base: './',
+  define: {
+    __BUILD_HASH__: JSON.stringify(buildHash()),
+  },
   plugins: [inlineSingleFilePlugin()],
   esbuild: {
     jsx: 'automatic',

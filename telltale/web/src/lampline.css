@@ -3492,3 +3492,34 @@ button.ll-ai-text:focus-visible {
     width: 136px;
   }
 }
+
+/* DQ W1: provenance chip (LIVE · QNX · build) and the link-lost state. Static: no animation. */
+.ll-link-chip {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-family: var(--ll-font-cond);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ll-link-chip.is-live {
+  border: 1px solid var(--ll-line-3);
+  background: var(--ll-surface-2);
+  color: var(--ll-text-1);
+}
+.ll-link-chip.is-lost {
+  border: 1.5px solid var(--ll-red);
+  background: rgba(255, 111, 97, 0.14);
+  color: var(--ll-text-1);
+}
+/* Frozen values are dimmed, never held at full strength (signal-validity handling). */
+.ll-shell.is-link-lost .ll-view-stage > *,
+.ll-shell.is-link-lost .ll-lamps {
+  opacity: 0.42;
+  filter: grayscale(1);
+}

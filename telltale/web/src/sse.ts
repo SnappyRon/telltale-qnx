@@ -75,6 +75,18 @@ export class TelltaleSSEClient {
     this.updateStatus('closed');
   }
 
+  /**
+   * DQ W1: the 1.5 s state poll got a 200 while the stream is waiting out its backoff (up to 6 s).
+   * Retry now so the link-lost banner clears within one poll of the hub coming back.
+   */
+  public reconnectNow(): void {
+    if (this.closedExplicitly || this.status !== 'reconnecting' || this.reconnectTimer === null) return;
+    window.clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.retryAttempt = 0;
+    this.openStream();
+  }
+
   private openStream(): void {
     if (this.abortCtrl) {
       this.abortCtrl.abort();
