@@ -21,7 +21,9 @@
             "source",
             "facts",
             "text",
-            "ts_ms"
+            "ts_ms",
+            "synthetic",
+            "evidence"
           ],
           "properties": {
             "id": {
@@ -43,6 +45,32 @@
             "ts_ms": {
               "type": "integer",
               "minimum": 0
+            },
+            "synthetic": {
+              "type": "boolean",
+              "description": "G3a-03: true if any cited fact rests on the synthetic demo week"
+            },
+            "evidence": {
+              "type": "string",
+              "enum": [
+                "signed-receipts",
+                "simulator-counter",
+                "mixed"
+              ],
+              "description": "G3a-03: what the cited facts rest on"
+            },
+            "chain_head": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "G3a-07: verified ledger entries when the insight was checked"
+            },
+            "receipts": {
+              "type": "string",
+              "description": "G3a-07: '#a-#b' receipt range when F1 is cited, else ''"
+            },
+            "stale": {
+              "type": "boolean",
+              "description": "G3a-07: a cited fact changed since the insight was checked"
             }
           },
           "description": "Accepted by the QNX referee; numbers rendered by QNX from facts."

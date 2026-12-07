@@ -12,12 +12,27 @@ import type {
   LedgerEntry,
   LedgerVerifyResult,
   ObdDeviceState,
+  PendingLoosening,
   PrecisionLevel,
   PrivacyMode,
   SSEEventMap,
   SSEEventType,
   TelltaleState,
 } from '../src/types.ts';
+import {
+  AI_MAX,
+  MOCK_EXPLAINER_TEMPLATE,
+  TEXT_MAX,
+  computeFacts,
+  factSig,
+  factsList,
+  insightJson,
+  labelInsight,
+  referee,
+  rulesTemplates,
+  type FactsSnapshot,
+  type StoredInsight,
+} from './d7.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -151,7 +166,10 @@ function generateSyntheticHistory(nowMs: number, includeStalkingCluster: boolean
 export function createMockServer(options?: {
   autoplay?: boolean;
   paceScale?: number;
+  /** The mock stands in for the T-AI-2 Mac explainer (posts one AI insight after discovery). */
+  aiExplainer?: boolean;
 }) {
+  const aiExplainerEnabled = options?.aiExplainer ?? (process.env.MOCK_AI_EXPLAINER !== '0');
   const autoplayEnabled =
     options?.autoplay ?? (process.env.MOCK_AUTOPLAY !== '0');
   const paceScale =
@@ -171,6 +189,13 @@ export function createMockServer(options?: {
   let unfollowSinceTsMs: number | null = null;
   let unfollowRefusedCount = 0;
   let unfollowCloudDisclosures = 0;
+  let pendingRequest: PendingLoosening | null = null;
+  let pendingExpiryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // ADR-0006 30s lease tracking per off-car recipient & coalesced refusal summary counter.
+  const LEASE_MS = 30_000;
+  let lastLeaseByClient: Partial<Record<ClientId, { tsMs: number; precision: PrecisionLevel }>> = {};
+  let unloggedCloudRefusals = 0;
 
   let flows: Record<ClientId, ClientFlow> = {
     navigation: { client: 'navigation', precision: 'exact', served: 8, refused: 0, leaves_car: false },
@@ -197,6 +222,20 @@ export function createMockServer(options?: {
   const eventBuffer: BufferedSSEEvent[] = [];
   const MAX_BUFFER = 250;
   const sseClients = new Set<http.ServerResponse>();
+
+  // D7: AI detective state (facts are computed on demand; insights are accepted by the referee)
+  let aiInsights: StoredInsight[] = [];
+  let rulesInsights: Array<StoredInsight | null> = [null, null, null];
+  let insightCounter = 0;
+  let lastFactSigs: Record<string, string> = {};
+  let lastFactsRefreshMs = 0;
+  let pendingRejections = 0;
+  let rejectionTimer: ReturnType<typeof setTimeout> | null = null;
+  // G1-C6: an OBD unblock is held in locd until the in-car (uid 205) confirm; it expires after 15 s.
+  let obdUnblockPending: { seq: number; uid: number; since: number } | null = null;
+  let obdUnblockTimer: ReturnType<typeof setTimeout> | null = null;
+  // Mock car console: one signed refusal per held request (locd log_confirm_refusal is bounded).
+  let confirmRefusalSigned = false;
 
   let nonCompliantTimer: ReturnType<typeof setInterval> | null = null;
   let scenarioTimers: Array<ReturnType<typeof setTimeout>> = [];
@@ -252,25 +291,54 @@ export function createMockServer(options?: {
     ledger = [];
     lastLedgerMac = GENESIS_PREV_MAC;
     disclosureSeq = 0;
-    const startTs = Date.now() - 4_000;
+    lastLeaseByClient = {};
+    unloggedCloudRefusals = 0;
+    const startTs = Date.now() - 95_000;
     const wp0 = SYDNEY_ROUTE[0];
     const wp1 = SYDNEY_ROUTE[1];
     appendLedger(disclosureSeq++, 'cloud', 'exact', `${wp0.lat.toFixed(6)},${wp0.lon.toFixed(6)}`, startTs);
-    appendLedger(disclosureSeq++, 'insurer', 'speed', `${wp0.kmh}km/h`, startTs + 500);
-    appendLedger(disclosureSeq++, 'cloud', 'exact', `${wp1.lat.toFixed(6)},${wp1.lon.toFixed(6)}`, startTs + 1500);
-    appendLedger(disclosureSeq++, 'insurer', 'speed', `${wp1.kmh}km/h`, startTs + 2000);
+    appendLedger(disclosureSeq++, 'insurer', 'speed', `${wp0.kmh}km/h`, startTs + 15_000);
+    appendLedger(disclosureSeq++, 'cloud', 'exact', `${wp1.lat.toFixed(6)},${wp1.lon.toFixed(6)}`, startTs + 35_000);
+    appendLedger(disclosureSeq++, 'insurer', 'speed', `${wp1.kmh}km/h`, startTs + 50_000);
+    lastLeaseByClient.cloud = { tsMs: startTs + 35_000, precision: 'exact' };
+    lastLeaseByClient.insurer = { tsMs: startTs + 50_000, precision: 'speed' };
   }
 
-  function recordClientDisclosure(client: ClientId, precision: PrecisionLevel, data: string) {
+  function flushRefusalSummary(tsMs: number) {
+    if (unloggedCloudRefusals <= 0) return;
+    const count = unloggedCloudRefusals;
+    unloggedCloudRefusals = 0;
+    if (ledger.length < 256) {
+      appendLedger(disclosureSeq++, 'guardian', 'refused', `cloud:${count}`, tsMs);
+    }
+  }
+
+  function recordClientDisclosure(
+    client: ClientId,
+    precision: PrecisionLevel,
+    data: string,
+    forceReceipt = false,
+  ) {
     const tsMs = Date.now();
     flows[client].served += 1;
+    // INTERFACES S2: navigation stays in-car, is never receipted, and never emits SSE disclosure events.
+    if (!flows[client].leaves_car) {
+      return;
+    }
     if (mode === 'unfollow' && client === 'cloud') {
       unfollowCloudDisclosures += 1;
     }
-    // Monotonic sequence shared across SSE disclosure stream and signed external ledger entries.
     const seq = disclosureSeq++;
-    if (flows[client].leaves_car && ledger.length < 256) {
+    // ADR-0006 lease model: write one receipt per off-car recipient per 30 s (or when precision changes / forced).
+    const prevLease = lastLeaseByClient[client];
+    const leaseDue =
+      forceReceipt ||
+      !prevLease ||
+      prevLease.precision !== precision ||
+      tsMs - prevLease.tsMs >= LEASE_MS;
+    if (leaseDue && ledger.length < 256) {
       appendLedger(seq, client, precision, data, tsMs);
+      lastLeaseByClient[client] = { tsMs, precision };
     }
     emitSSE('disclosure', { seq, client, precision, ts_ms: tsMs });
   }
@@ -285,26 +353,253 @@ export function createMockServer(options?: {
     }
     if (mode === 'unfollow' && reason !== 'dormant') {
       unfollowRefusedCount += 1;
+      if (client === 'cloud') {
+        unloggedCloudRefusals += 1;
+        if (unloggedCloudRefusals >= 10) {
+          flushRefusalSummary(tsMs);
+        }
+      }
     }
     emitSSE('refusal', { client, reason, ts_ms: tsMs });
   }
 
+  // ---------- D7: facts -> referee -> insights ----------
+
+  function snapshotFacts(): FactsSnapshot {
+    return computeFacts(ledger, verifyLedgerChain(ledger).ok, bleDevices, obdDevices);
+  }
+
+  /** Recompute facts, regenerate the rules insights, and emit fact / insight events on change. */
+  function refreshD7() {
+    lastFactsRefreshMs = Date.now();
+    const snap = snapshotFacts();
+    const now = Date.now();
+    const sigs: Record<string, string> = {};
+    if (snap.f1) sigs.F1 = factSig(snap, 'F1');
+    if (snap.f2) sigs.F2 = factSig(snap, 'F2');
+    if (snap.f3) sigs.F3 = factSig(snap, 'F3');
+    for (const [id, sig] of Object.entries(sigs)) {
+      if (lastFactSigs[id] === sig) continue;
+      // G3a-10: SSE fact/insight events are refetch triggers; text and counts come from GET.
+      if (id === 'F1' && snap.f1) {
+        emitSSE('fact', { id, count: snap.f1.count, nights: snap.f1.nights, seq_from: snap.f1.seq_from, seq_to: snap.f1.seq_to, ts_ms: now } as SSEEventMap['fact']);
+      } else if (id === 'F2' && snap.f2) {
+        emitSSE('fact', { id, trips: snap.f2.trips, days: snap.f2.days, ts_ms: now } as SSEEventMap['fact']);
+      } else if (id === 'F3' && snap.f3) {
+        emitSSE('fact', { id, requests: snap.f3.requests, ts_ms: now } as SSEEventMap['fact']);
+      }
+    }
+    lastFactSigs = sigs;
+
+    const tpls = rulesTemplates(snap);
+    tpls.forEach((tpl, i) => {
+      if (!tpl) {
+        rulesInsights[i] = null;
+        return;
+      }
+      const r = referee(snap, tpl, true, 4);
+      if (r.reasons.length > 0) {
+        console.warn(`[telltale-mock] rules insight ${i + 1} rejected: ${r.reasons[0]}`);
+        rulesInsights[i] = null;
+        return;
+      }
+      const prev = rulesInsights[i];
+      if (prev && prev.text === r.text) return;
+      const ins = labelInsight({ id: `R${i + 1}`, source: 'rules', text: r.text, cited: r.cited, ts_ms: now }, snap);
+      rulesInsights[i] = ins;
+      emitSSE('insight', { id: ins.id, source: ins.source, facts: ins.facts, synthetic: ins.synthetic, evidence: ins.evidence, text: ins.text.slice(0, 240), ts_ms: ins.ts_ms });
+    });
+  }
+
+  /** G3a-12: rejections are coalesced into at most one refusal event (with a count) per second. */
+  function noteRejection() {
+    pendingRejections += 1;
+    if (rejectionTimer) return;
+    const flush = () => {
+      rejectionTimer = null;
+      if (pendingRejections <= 0) return;
+      const count = pendingRejections;
+      pendingRejections = 0;
+      emitSSE('refusal', { client: 'ai', reason: 'insight-rejected', count, ts_ms: Date.now() });
+    };
+    flush();
+    pendingRejections = 0;
+    rejectionTimer = setTimeout(flush, 1000);
+  }
+
+  /** POST /api/insights core: an AI writer's template through the referee. */
+  function submitInsight(text: string): { status: number; body: unknown } {
+    if (text.length > TEXT_MAX) {
+      noteRejection();
+      return { status: 422, body: { accepted: false, reasons: ['insight too long'] } };
+    }
+    if (!/^[\x20-\x7e\n\t]*$/.test(text)) {
+      noteRejection();
+      return { status: 422, body: { accepted: false, reasons: ['insight must be ASCII text'] } };
+    }
+    const snap = snapshotFacts();
+    const r = referee(snap, text, false, 6);
+    if (r.reasons.length > 0) {
+      noteRejection();
+      return { status: 422, body: { accepted: false, reasons: r.reasons } };
+    }
+    const ins = labelInsight({ id: `I${++insightCounter}`, source: 'ai', text: r.text, cited: r.cited, ts_ms: Date.now() }, snap);
+    aiInsights.push(ins);
+    if (aiInsights.length > AI_MAX) aiInsights.shift();
+    emitSSE('insight', { id: ins.id, source: ins.source, facts: ins.facts, synthetic: ins.synthetic, evidence: ins.evidence, text: ins.text.slice(0, 240), ts_ms: ins.ts_ms });
+    return { status: 200, body: { accepted: true, insight: insightJson(ins, snap) } };
+  }
+
+  function listInsights() {
+    const snap = snapshotFacts();
+    return [...rulesInsights.filter((x): x is StoredInsight => x !== null), ...aiInsights].map((i) =>
+      insightJson(i, snap),
+    );
+  }
+
+  /** C7 / D-AI-01: the demo seeds a labelled synthetic week of signed overnight receipts. */
+  function seedSyntheticWeek() {
+    if (ledger.some((e) => e.client === 'guardian' && e.precision === 'seed-synthetic')) return;
+    const nowMs = Date.now();
+    const dayMs = 86_400_000;
+    const midnight = new Date(nowMs);
+    midnight.setHours(0, 0, 0, 0);
+    const perNight = [11, 12, 12, 12]; // 47 simulated overnight polls over 4 nights
+    appendLedger(disclosureSeq++, 'guardian', 'seed-synthetic', `nights:${perNight.length}`, nowMs);
+    for (let n = perNight.length; n >= 1; n--) {
+      const nightStart = midnight.getTime() - n * dayMs + 20 * 60_000; // 00:20 local, n nights ago
+      for (let k = 0; k < perNight[perNight.length - n]; k++) {
+        const simTs = nightStart + k * 12 * 60_000;
+        // Signed at the REAL time; the simulated time is part of the payload (never chosen by a client).
+        appendLedger(disclosureSeq++, 'cloud', 'exact', `syn@${simTs}:-33.865104,151.210650`, nowMs);
+      }
+    }
+  }
+
+  function clearObdUnblock(status?: 'committed' | 'expired' | 'cancelled') {
+    if (obdUnblockTimer) {
+      clearTimeout(obdUnblockTimer);
+      obdUnblockTimer = null;
+    }
+    if (obdUnblockPending && status === 'expired') {
+      appendLedger(disclosureSeq++, 'guardian', 'obd-unblock-expired', `uid-${obdUnblockPending.uid}:${obdUnblockPending.seq}`, Date.now());
+    }
+    if (obdUnblockPending && status) {
+      emitSSE('obd_request', { action: 'unblock', device_uid: obdUnblockPending.uid, status, seq: obdUnblockPending.seq, ts_ms: Date.now() });
+    }
+    obdUnblockPending = null;
+  }
+
+  function modeStrictness(m: PrivacyMode): number {
+    return m === 'sharing' ? 0 : m === 'discreet' ? 1 : 2;
+  }
+
+  function clearPendingRequest(reason?: 'expired' | 'cancelled' | 'committed') {
+    if (pendingExpiryTimer) {
+      clearTimeout(pendingExpiryTimer);
+      pendingExpiryTimer = null;
+    }
+    if (pendingRequest && reason) {
+      const prev = pendingRequest;
+      pendingRequest = null;
+      if (reason === 'expired') appendLedger(disclosureSeq++, 'guardian', 'mode-expired', `${prev.mode}:${prev.seq}`, Date.now());
+      emitSSE('mode_request', {
+        mode: prev.mode,
+        status: reason,
+        seq: prev.seq,
+        ts_ms: Date.now(),
+      });
+    } else {
+      pendingRequest = null;
+    }
+  }
+
+  /**
+   * MOCK ONLY: stands in for `ttctl confirm` on the QNX console (uid 205) or a wrong-uid attempt
+   * (e.g. `ttctl as 200 …/ttctl confirm`). Never part of /api: tt_httpd answers 404 for /mock/*.
+   */
+  function mockInCarConfirm(asUid: number): { status: number; body: unknown } {
+    const now = Date.now();
+    const held = pendingRequest
+      ? { kind: 'mode' as const, target: pendingRequest.mode, seq: pendingRequest.seq }
+      : obdUnblockPending
+        ? { kind: 'obd' as const, target: `uid-${obdUnblockPending.uid}`, seq: obdUnblockPending.seq }
+        : null;
+    if (asUid !== 205) {
+      // locd: open() of /dev/location-confirm -> EACCES; one signed refusal per request; an event per attempt.
+      if (held && !confirmRefusalSigned) {
+        appendLedger(disclosureSeq++, `uid-${asUid}`, 'confirm-refused', `${held.target}:${held.seq}`, now);
+        confirmRefusalSigned = true;
+      }
+      emitSSE('refusal', { client: `uid-${asUid}`, reason: 'not-in-car', ts_ms: now });
+      return { status: 200, body: { ok: false, refused: true, error: `EACCES: uid ${asUid} is not the in-car control (uid 205)` } };
+    }
+    if (!held) return { status: 200, body: { ok: false, error: 'nothing is waiting for the in-car button' } };
+    confirmRefusalSigned = false;
+    if (held.kind === 'mode') {
+      appendLedger(disclosureSeq++, 'in-car', 'mode-confirm', `${held.target}:${held.seq}`, now);
+      setPrivacyMode(held.target as 'sharing' | 'discreet');
+      return { status: 200, body: { ok: true, committed: 'mode', mode: held.target } };
+    }
+    appendLedger(disclosureSeq++, 'in-car', 'obd-unblock-confirm', `${held.target}:${held.seq}`, now);
+    const dev = obdDevices.find((d) => d.device === 'unknown-dongle');
+    if (dev) {
+      dev.status = 'flagged';
+      emitSSE('obd', { device: dev.device, pid: dev.last_pid, status: 'flagged' });
+    }
+    clearObdUnblock('committed');
+    refreshD7();
+    return { status: 200, body: { ok: true, committed: 'obd_unblock' } };
+  }
+
+  function holdLooseningRequest(nextMode: 'sharing' | 'discreet') {
+    if (pendingRequest) {
+      clearPendingRequest('cancelled');
+    }
+    const tsMs = Date.now();
+    flushRefusalSummary(tsMs);
+    const reqEntry = appendLedger(disclosureSeq++, 'driver', 'mode-request', nextMode, tsMs);
+    confirmRefusalSigned = false;
+    pendingRequest = {
+      mode: nextMode,
+      since_ts_ms: tsMs,
+      seq: reqEntry.seq,
+    };
+    emitSSE('mode_request', {
+      mode: nextMode,
+      status: 'held',
+      seq: reqEntry.seq,
+      ts_ms: tsMs,
+    });
+    // C1/D6: expires automatically after 15 s if not confirmed on the in-car QNX console (uid 205).
+    pendingExpiryTimer = setTimeout(() => {
+      pendingExpiryTimer = null;
+      clearPendingRequest('expired');
+    }, 15_000);
+  }
+
   function setPrivacyMode(nextMode: PrivacyMode) {
     const prevMode = mode;
+    const tsMs = Date.now();
+    if (pendingRequest) {
+      clearPendingRequest(pendingRequest.mode === nextMode ? 'committed' : 'cancelled');
+    }
+    flushRefusalSummary(tsMs);
     mode = nextMode;
     syncFlowPrecisions();
-    if (nextMode === 'unfollow' && prevMode !== 'unfollow') {
-      const tsMs = Date.now();
-      const modeEntry = appendLedger(disclosureSeq++, 'driver', 'mode', 'unfollow', tsMs);
-      unfollowSinceSeq = modeEntry.seq;
-      unfollowSinceTsMs = tsMs;
-      unfollowRefusedCount = 0;
-      unfollowCloudDisclosures = 0;
-    } else if (nextMode !== 'unfollow') {
-      unfollowSinceSeq = null;
-      unfollowSinceTsMs = null;
-      unfollowRefusedCount = 0;
-      unfollowCloudDisclosures = 0;
+    if (nextMode !== prevMode) {
+      const modeEntry = appendLedger(disclosureSeq++, 'driver', 'mode', nextMode, tsMs);
+      if (nextMode === 'unfollow') {
+        unfollowSinceSeq = modeEntry.seq;
+        unfollowSinceTsMs = tsMs;
+        unfollowRefusedCount = 0;
+        unfollowCloudDisclosures = 0;
+      } else {
+        unfollowSinceSeq = null;
+        unfollowSinceTsMs = null;
+        unfollowRefusedCount = 0;
+        unfollowCloudDisclosures = 0;
+      }
     }
     emitSSE('mode', { mode });
     // Mirror generation revocation on open cloud handle when transitioning to unfollow.
@@ -376,12 +671,21 @@ export function createMockServer(options?: {
       pid: dongle.last_pid,
       status: dongle.status,
     });
+
+    seedSyntheticWeek();
+    refreshD7();
+    if (aiExplainerEnabled && !aiInsights.some((i) => i.facts.includes('F1'))) {
+      // Stand-in for the T-AI-2 Mac explainer posting through the same referee.
+      const r = submitInsight(MOCK_EXPLAINER_TEMPLATE);
+      if (r.status !== 200) console.warn('[telltale-mock] explainer insight rejected', JSON.stringify(r.body));
+    }
   }
 
   function triggerCrashRelease() {
     sosReleased = true;
     syncFlowPrecisions();
     const tsMs = Date.now();
+    flushRefusalSummary(tsMs);
     // Placeholder mock values (not QNX measurements).
     const MOCK_CRASH_LATENCY_US = 38;
     const MOCK_SOS_E2E_LATENCY_US = 112;
@@ -391,20 +695,26 @@ export function createMockServer(options?: {
       ts_ms: tsMs,
     });
     const pos = currentPosition();
-    recordClientDisclosure('sos', 'exact', `${pos.lat.toFixed(6)},${pos.lon.toFixed(6)}`);
+    recordClientDisclosure('sos', 'exact', `${pos.lat.toFixed(6)},${pos.lon.toFixed(6)}`, true);
   }
 
   function triggerKillGuardian() {
     // Simulate SIGKILL of locd followed by tt_super fail-closed respawn restoring persisted mode.
     guardianPid += 87;
     guardianRestarts += 1;
+    // CONFIRM-WORKFLOW §1.4 + Errata: a held MODE request is expired by the restarted locd
+    // (guardian|mode-expired + mode_request expired); a held OBD unblock is dropped with no outcome
+    // receipt (fail-closed: the device stays blocked). The mode is restored from the signed ledger.
+    clearPendingRequest('expired');
+    clearObdUnblock();
+    confirmRefusalSigned = false;
     // Placeholder mock value (not a QNX measurement).
     lastRestartMs = 14;
     syncFlowPrecisions();
     emitSSE('guardian_restart', {
       pid: guardianPid,
       downtime_ms: lastRestartMs,
-      mode_restored: true,
+      mode_restored: mode,
     });
     // Verify fail-closed immediately: if in unfollow, cloud attempt is refused right after restart.
     if (mode === 'unfollow') {
@@ -500,6 +810,7 @@ export function createMockServer(options?: {
   function resetDemoState(restartScenario = autoplayEnabled) {
     stopNonCompliantStorm();
     clearScenarioTimers();
+    clearPendingRequest();
     routeIdx = 0;
     mode = 'sharing';
     sosReleased = false;
@@ -526,6 +837,13 @@ export function createMockServer(options?: {
       { tag: 'unknown-1', trips_seen: 2, days: 1, known: false, status: 'monitoring' },
     ];
     seedInitialLedger();
+    clearObdUnblock();
+    aiInsights = [];
+    rulesInsights = [null, null, null];
+    insightCounter = 0;
+    lastFactSigs = {};
+    pendingRejections = 0;
+    refreshD7();
     emitSSE('mode', { mode });
     emitSSE('ledger_verify', verifyLedgerChain(ledger));
     if (restartScenario) {
@@ -534,6 +852,7 @@ export function createMockServer(options?: {
   }
 
   seedInitialLedger();
+  refreshD7();
   scheduleStoryboardScenario();
 
   // 1 Hz GNSS & client polling tick (mirrors gnss_sim + nav/cloud/insurer/sos 1 Hz polling in ARCHITECTURE §3).
@@ -576,6 +895,7 @@ export function createMockServer(options?: {
         pid: dongle.last_pid,
         status: dongle.status,
       });
+      if (Date.now() - lastFactsRefreshMs >= 5_000) refreshD7();
     }
   }, 1_000);
 
@@ -613,6 +933,9 @@ export function createMockServer(options?: {
         verified: verifyLedgerChain(ledger).ok,
       };
     }
+    if (pendingRequest !== null) {
+      snapshot.pending = { ...pendingRequest };
+    }
     return snapshot;
   }
 
@@ -641,23 +964,27 @@ export function createMockServer(options?: {
     }
 
     const rawOrigin = req.headers.origin;
-    if (rawOrigin !== undefined) {
-      const originStr = (Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin).trim();
-      try {
-        const originUrl = new URL(originStr);
-        if (originUrl.protocol !== 'http:') {
-          return `Disallowed Origin scheme: ${originUrl.protocol}`;
-        }
-        const normalizedOrigin = originUrl.origin.toLowerCase();
-        if (!allowedOrigins.has(normalizedOrigin)) {
-          return `Foreign Origin rejected (${originUrl.origin})`;
-        }
-        if (originUrl.host.toLowerCase() !== normalizedHost) {
-          return `Origin/Host mismatch (${originUrl.host} !== ${hostHeader})`;
-        }
-      } catch {
-        return `Invalid Origin header: ${originStr}`;
+    if (rawOrigin === undefined) {
+      return 'Missing Origin header (N1)';
+    }
+    const originStr = (Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin).trim();
+    if (!originStr) {
+      return 'Empty Origin header (N1)';
+    }
+    try {
+      const originUrl = new URL(originStr);
+      if (originUrl.protocol !== 'http:') {
+        return `Disallowed Origin scheme: ${originUrl.protocol}`;
       }
+      const normalizedOrigin = originUrl.origin.toLowerCase();
+      if (!allowedOrigins.has(normalizedOrigin)) {
+        return `Foreign Origin rejected (${originUrl.origin})`;
+      }
+      if (originUrl.host.toLowerCase() !== normalizedHost) {
+        return `Origin/Host mismatch (${originUrl.host} !== ${hostHeader})`;
+      }
+    } catch {
+      return `Invalid Origin header: ${originStr}`;
     }
 
     const rawCt = req.headers['content-type'];
@@ -698,12 +1025,34 @@ export function createMockServer(options?: {
         sendJson(res, 200, { ok: true });
         return;
       case 'unfollow_discreet':
-        setPrivacyMode('discreet');
-        sendJson(res, 200, { ok: true });
+        if (modeStrictness('discreet') < modeStrictness(mode) && obdUnblockPending) {
+          sendJson(res, 500, { ok: false, error: 'Control action failed' }); // locd EBUSY
+          return;
+        }
+        if (modeStrictness('discreet') < modeStrictness(mode)) {
+          holdLooseningRequest('discreet');
+          sendJson(res, 200, { ok: true, pending: true });
+        } else {
+          setPrivacyMode('discreet');
+          sendJson(res, 200, { ok: true });
+        }
         return;
       case 'unfollow_off':
         stopNonCompliantStorm();
-        setPrivacyMode('sharing');
+        if (modeStrictness('sharing') < modeStrictness(mode) && obdUnblockPending) {
+          sendJson(res, 500, { ok: false, error: 'Control action failed' }); // locd EBUSY
+          return;
+        }
+        if (modeStrictness('sharing') < modeStrictness(mode)) {
+          holdLooseningRequest('sharing');
+          sendJson(res, 200, { ok: true, pending: true });
+        } else {
+          setPrivacyMode('sharing');
+          sendJson(res, 200, { ok: true });
+        }
+        return;
+      case 'cancel_request':
+        clearPendingRequest('cancelled');
         sendJson(res, 200, { ok: true });
         return;
       case 'crash':
@@ -725,19 +1074,36 @@ export function createMockServer(options?: {
           target = obdDevices.find((d) => d.device === 'unknown-dongle');
         }
         if (target) {
+          // Blocking is a tightening: immediate for the driver (uid 200). It cancels a held unblock.
+          clearObdUnblock(obdUnblockPending ? 'cancelled' : undefined);
           target.status = 'blocked';
           emitSSE('obd', { device: target.device, pid: target.last_pid, status: 'blocked' });
+          refreshD7();
         }
         sendJson(res, 200, { ok: true });
         return;
       }
       case 'obd_unblock': {
+        // G1-C6: unblocking is a loosening. locd signs driver|obd-unblock-request|uid-N and holds it
+        // until the in-car console (uid 205) confirms; the mock has no console, so it expires (15 s).
         const target = obdDevices.find((d) => d.device === 'unknown-dongle');
-        if (target) {
-          target.status = 'flagged';
-          emitSSE('obd', { device: target.device, pid: target.last_pid, status: 'flagged' });
+        if (pendingRequest) {
+          sendJson(res, 500, { ok: false, error: 'Control action failed' }); // locd EBUSY
+          return;
         }
-        sendJson(res, 200, { ok: true });
+        if (target && target.status === 'blocked' && !obdUnblockPending) {
+          const tsMs = Date.now();
+          const seq = disclosureSeq++;
+          appendLedger(seq, 'driver', 'obd-unblock-request', `uid-${target.uid}`, tsMs);
+          obdUnblockPending = { seq, uid: target.uid, since: tsMs };
+          confirmRefusalSigned = false;
+          emitSSE('obd_request', { action: 'unblock', device_uid: target.uid, status: 'held', seq, ts_ms: tsMs });
+          obdUnblockTimer = setTimeout(() => {
+            obdUnblockTimer = null;
+            clearObdUnblock('expired');
+          }, 15_000);
+        }
+        sendJson(res, 200, { ok: true, pending: true });
         return;
       }
       case 'tamper_demo': {
@@ -846,6 +1212,71 @@ export function createMockServer(options?: {
       return;
     }
 
+    if (req.method === 'GET' && pathname === '/api/facts') {
+      sendJson(res, 200, { facts: factsList(snapshotFacts()) });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/insights') {
+      sendJson(res, 200, { insights: listInsights() });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/insights') {
+      // Same G0-04 gate as /api/control (Origin, Host, JSON, X-Telltale-Driver).
+      const rejectionReason = validateControlRequest(req);
+      if (rejectionReason) {
+        req.resume();
+        sendJson(res, 403, { ok: false, error: `Forbidden: ${rejectionReason}` });
+        return;
+      }
+      let raw = '';
+      req.setEncoding('utf8');
+      req.on('data', (chunk: string) => {
+        if (raw.length < 8192) raw += chunk;
+      });
+      req.on('end', () => {
+        try {
+          const parsed = JSON.parse(raw || '{}') as { text?: unknown };
+          if (typeof parsed.text !== 'string') {
+            sendJson(res, 400, { ok: false, error: 'Missing string field "text"' });
+            return;
+          }
+          const r = submitInsight(parsed.text);
+          sendJson(res, r.status, r.body);
+        } catch {
+          sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
+        }
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/mock/in-car-confirm') {
+      // MOCK ONLY (CONFIRM-WORKFLOW §3). Same G0-04 gate so a foreign page cannot press it either.
+      const rejectionReason = validateControlRequest(req);
+      if (rejectionReason) {
+        req.resume();
+        sendJson(res, 403, { ok: false, error: `Forbidden: ${rejectionReason}` });
+        return;
+      }
+      let raw = '';
+      req.setEncoding('utf8');
+      req.on('data', (chunk: string) => {
+        if (raw.length < 1024) raw += chunk;
+      });
+      req.on('end', () => {
+        try {
+          const parsed = JSON.parse(raw || '{}') as { uid?: unknown };
+          const uid = parsed.uid === 200 ? 200 : 205;
+          const r = mockInCarConfirm(uid);
+          sendJson(res, r.status, r.body);
+        } catch {
+          sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
+        }
+      });
+      return;
+    }
+
     if (req.method === 'POST' && pathname === '/api/control') {
       const rejectionReason = validateControlRequest(req);
       if (rejectionReason) {
@@ -886,9 +1317,12 @@ export function createMockServer(options?: {
 
   function closeAll() {
     clearInterval(tickTimer);
+    clearObdUnblock();
+    if (rejectionTimer) clearTimeout(rejectionTimer);
     clearInterval(heartbeatTimer);
     stopNonCompliantStorm();
     clearScenarioTimers();
+    clearPendingRequest();
     for (const client of sseClients) {
       client.end();
     }

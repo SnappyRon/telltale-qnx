@@ -44,7 +44,7 @@ enum {
 enum { TT_HMI = 205, TT_PENDING_MS = 15000 };
 /* T-AI-1: the detector's own uid, and the car's local-time offset (Sydney,
  * AEDT) used to define "overnight" for the synthetic week and detector F1. */
-enum { TT_DETECT = 290, TT_LOCAL_UTC_OFFSET_MIN = 660 };
+enum { TT_DETECT = 290, TT_DETECT_VERIFY = 291 /* G3a-09: key-holding verifier */, TT_LOCAL_UTC_OFFSET_MIN = 660 };
 enum {
     TT_SUP_PRIO = 30, TT_LOC_PRIO = 25, TT_OBD_PRIO = 22, TT_GNSS_PRIO = 20,
     TT_SOS_PRIO = 35, TT_CRASH_PRIO = 40, TT_OTHER_PRIO = 10

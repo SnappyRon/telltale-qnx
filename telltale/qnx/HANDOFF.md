@@ -380,4 +380,126 @@ Results: `test/AI_RESULTS.md`; tests: `test/run_ai.sh`. Implements the T-AI-1 ca
 
 - F2 and F3 rest on simulator counters (labelled as such).
 - An OBD unblock held when `locd` dies is lost with no signed outcome. That fails closed: the device stays blocked.
-- `/api/facts` waits for a full chain verification on each read, which can take seconds on QEMU. It runs on the worker thread (C8).
+- `/api/facts` reuses a cached chain verification while the ledger's size, mtime and ctime are unchanged; it re-verifies only after an append or an edit (D7 note). It runs on the worker thread (C8).
+
+### G3a fixes (Dec 5, AUDIT-G3a-AI-core.md): referee rules and the D7 amendment (for Captain approval)
+
+**Typed placeholders render their own unit.** An LLM or rules template never writes a number or a unit itself.
+
+| Placeholder | Renders as |
+|---|---|
+| `{F1.count}` | "84 signed receipts" (singular when 1) |
+| `{F1.nights}` | "7 nights" |
+| `{F1.seq_from}`, `{F1.seq_to}` | "receipt #N" (bare N only inside `[#{...}]`) |
+| `{F1.window_start_h}`, `{F1.window_end_h}` | "midnight", "5 am" |
+| `{F2.trips}`, `{F2.days}` | "3 trips", "1 day" |
+| `{F2.tag}`, `{F3.device}`, `{F3.status}` | the string |
+| `{F3.uid}` | "uid 271" |
+| `{F3.requests}` | "1 location request" |
+
+**The referee rejects:**
+- any digit outside a placeholder or citation;
+- **number words** (cardinals, ordinals, dozen, once, twice, half, percent, %);
+- a **unit word straight after any rendered number** ("times", "nights", "trips", "days", "requests", "receipts", "reads", "polls", "visits", "uid");
+- a citation of a non-receipt field;
+- unknown fact ids, and receipts outside F1's range of the verified chain;
+- an insight that cites no fact;
+- **interpretations** (stalk\*, prove\*, proof\*, guarantee\*, illegal\*, police\*, always, never, criminal\*, "all trackers");
+- "Rule-based" in AI text.
+
+**Scope:** it verifies numbers and receipts, **not interpretations**; the deny-list only blocks the most misleading claims.
+
+**D7 amendment (additive):**
+- Every insight and the accepted verdict gain:
+  - `synthetic` (bool, required);
+  - `evidence` (`signed-receipts` | `simulator-counter` | `mixed`, required);
+  - `chain_head`, `receipts` ("#a-#b") and `stale` (bool).
+- F1 gains `count_synthetic` and `count_live`; `synthetic` is true only if every counted row is synthetic.
+- `/api/history`'s top-level `synthetic` is now **computed** (true only if every record is synthetic; it was const true).
+- The SSE `insight` event gains `synthetic`. Treat SSE `insight`/`fact` as refetch triggers (G3a-10, Web).
+- Refusal events for insights gain `count` (coalesced, 1/s).
+
+**Seeding:**
+- `seed week N` returns **EEXIST** once this demo session is seeded. That is decided from the ledger: a `guardian|seed-synthetic` with no later `driver|demo-reset`.
+- `reset_demo` opens a new session. Re-seeding the same week does not inflate F1, because each simulated time counts once.
+- `TT_DEMO_BUILD` is on in the default Makefile, so every build has the seeder (G3a-13a; to be said in the README).
+
+**Processes:**
+- the parser is uid 290 and the key-holding verifier child uid 291 (G3a-09);
+- both deny every ability;
+- `/api/history` is built on `tt_httpd`'s worker thread (G3a-08).
+
+**For T-AI-2:** prompt with the placeholder table above and expect 422s. Example of an accepted template: "the cloud received your car's location under {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])".
+
+---
+
+## G1-02 / C5-lite: web work below locd; FIFO 30 only supervises (Dec 5, `tt-qnx-principal-claude`, branch `tt/c5`)
+
+Results: `test/C5_RESULTS.md`. Tools: `test/run_c5.sh`, `src/c5_probe.c` (`tt_c5_probe`), and the HTTP-flood row in `test/run_sos_load.sh`.
+
+### Design (`tt_super.c`)
+
+- **Web thread.**
+  - uid-200 actions (`TT_SUP_*` from `tt_httpd` and `ttctl`) arrive on the named channel `telltale_super`.
+  - `name_attach()` now creates that channel **without** `_NTO_CHF_FIXED_PRIORITY`.
+  - A dedicated thread with a low base priority (SCHED_OTHER 10) serves it. Through message-driven priority inheritance it runs each request at the **sender's** priority: `tt_httpd`'s 10, below `locd`'s 25.
+  - Under an HTTP flood, `pidin` shows tid 2 at `10o`. Before, the single thread showed `30f RUNNING`/`READY`.
+- **Supervisor thread (FIFO 30).** Only supervises: reap, restart, readiness, rotation.
+  - It waits on a **private** channel (`ChannelCreate(0)`, not named).
+  - Process deaths arrive as pulses: `SIGEV_PULSE_INIT` + `SIGEV_MAKE_UPDATEABLE`, then `MsgRegisterEvent(&ev, SYSMGR_COID)`, then `procmgr_event_notify(PROCMGR_EVENT_PROCESS_DEATH, &ev)`. The startup line reports "death pulses on".
+  - SIGCHLD and the timed loop remain as a fallback.
+- **Shared state.**
+  - `children[]` and the restart counters are guarded by `sup_lock`, a `PTHREAD_PRIO_INHERIT` mutex.
+  - It is held only for short updates (status snapshot, kill-guardian, cloud restart, reset counters) and **never** across a blocking web operation (`TT_SUP_CRASH`, which can wait about 6.5 s for `crashd`; `VERIFY_LEDGER`; `TAMPER_DEMO`; `RESET_DEMO`'s `locd` write).
+- **Effect:** a long ledger verify or a `TT_SUP_CRASH` in flight can no longer delay a restart, because they run on another thread at a lower priority. Measured in `C5_RESULTS.md`: with `TT_SUP_CRASH` in flight at the guardian's death, the restart median went from 1 229.5 ms to tens of ms (emulated).
+
+### QNX 8.0 doc citations
+
+- [ChannelCreate()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/c/channelcreate.html): `_NTO_CHF_FIXED_PRIORITY` "Suppress priority inheritance when receiving messages". The web channel no longer sets it.
+- [Priority inheritance and messages](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Priority_inheritance_messages.html): receiving threads "inherit the priorities of the sending threads".
+- [Server boost](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Server_boost.html): "the server should always have at least one RECEIVE-blocked thread". The supervisor now always is one, on its own channel.
+- [procmgr_event_notify()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/procmgr_event_notify.html): `PROCMGR_EVENT_PROCESS_DEATH` delivered as a pulse.
+- [MsgRegisterEvent()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/m/msgregisterevent.html): registers the pulse as a secure event (`SYSMGR_COID`).
+- [pthread_mutexattr_setprotocol()](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/p/pthread_mutexattr_setprotocol.html): `PTHREAD_PRIO_INHERIT` for `sup_lock`.
+
+### Notes
+
+- The exact `MsgRegisterEvent`/`procmgr_event_notify` sequence follows the official example, which a research subagent read (`SIGEV_MAKE_UPDATEABLE`, `SYSMGR_COID`); target B confirms it works ("death pulses on").
+- `TT_SUP_CRASH` still blocks the **web** thread for up to about 6.5 s, so other web actions queue behind it. That is acceptable (web work, below `locd`), and `tt_httpd`'s worker already keeps its event loop free (C8).
+
+### G3a round 2: allow-list referee (ADR-0021; Captain's G3a decisions)
+
+The referee now works on an **allow-list**, not a deny-list.
+
+**AI text rules:**
+- ASCII only;
+- words from the compiled vocabulary in `src/vocab.h` (569 lowercase words, sorted; it deliberately excludes number words, multipliers, absolutes, accusations, "rule(s)" and "times");
+- capitals only at the start of a sentence, plus the acronyms AI, GPS, ID, OBD, QNX and SOS;
+- single letters rejected except "a";
+- **unknown words fail closed**.
+
+**Numbers:**
+- only typed placeholders, which render their own unit, and receipt citations;
+- a unit word after any rendered number, citation or hour is rejected, even across `,` `;` `:`.
+
+**`tt_httpd`:**
+- refuses non-ASCII (400);
+- never truncates a verdict (a 4 KiB buffer; 500 if it is ever full).
+
+**F1:**
+- `synthetic` = any synthetic receipt; `mixed` when live ones are counted too;
+- scoped to the current demo session: synthetic rows after the last seed, live rows after the last demo reset;
+- new placeholders `{F1.count_live}` and `{F1.count_synthetic}`.
+
+**Public wording (ADR-0021):** "QNX supplies every number; the AI's wording passes a fixed vocabulary check". Never "QNX verifies the AI's claims".
+
+**For T-AI-2:** give the model the vocabulary and the placeholder table, and expect 422s. A 422 lists every rejected word.
+
+Results: `test/AI_R2_RESULTS.md`.
+
+## T-CORE-5: `tt_button`, the native in-car confirm program (Dec 6)
+- `/data/telltale/tt_button`, started **by a person on the QNX console** as root. It is never started by `deploy.sh` or `tt_super`.
+- It drops to uid 205 and confirms the exact request seq it printed through `/dev/location-confirm`: the same path and checks as `/data/telltale/ttctl confirm`. Always use full paths (`/data/telltale/ttctl as 200 /data/telltale/tt_button`; `ttctl as` uses `execvp`).
+- TB-02: in raw mode Ctrl-\\ and Ctrl-Z are disabled; SIGQUIT/SIGTSTP/SIGTERM take the clean exit, which restores the terminal and confirms nothing.
+- Discovery: a 2 Hz poll while idle. Console input is raw mode with `readcond()`, and typed-ahead keys are discarded.
+- No locd change. Details, the console defect found and fixed, and the doc citations: `test/BUTTON_RESULTS.md` ("HANDOFF" section).

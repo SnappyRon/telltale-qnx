@@ -104,16 +104,24 @@ static int confirm(const char *expected)
         }
         seq = want; /* locd rejects a seq that is not the held request (ESTALE) */
     }
-    printf("in-car confirm: switch to %s (request seq=%llu, %lld ms left)\n", target, seq, left);
     char command[48];
     int len = snprintf(command, sizeof command, "confirm %llu\n", seq);
     if (len < 0 || (size_t)len >= sizeof command) {
         errno = EOVERFLOW;
         return tt_close(fd, -1);
     }
-    if (tt_close(fd, tt_write_all(fd, command, (size_t)len)) == -1)
+    if (tt_close(fd, tt_write_all(fd, command, (size_t)len)) == -1) {
+        int error = errno;
+        if (error == EACCES) {
+            fputs("Refused: only the in-car button (uid 205) can confirm\n", stderr);
+        }
         return -1;
-    printf("committed: mode=%s\n", target);
+    }
+    printf("in-car confirm: switch to %s (request seq=%llu, %lld ms left)\n", target, seq, left);
+    if (strcmp(target, "OBD unblock") == 0)
+        printf("committed: OBD unblock\n");
+    else
+        printf("committed: mode=%s\n", target);
     return 0;
 }
 

@@ -1,0 +1,25 @@
+# ADR-0018: The SOS client parks on `locd`'s FIFO-40 crash channel (SOS under attack)
+
+- **Status:** Accepted. Implemented at `cb07f0b` (in `938706d`). Results in `SOS_LOAD_RESULTS.md` came from a working tree; they must be re-run on the merge commit (G1-03). **Refines ADR-0005.**
+- **Context:**
+  - Under load, the T-CORE-3 design (an SOS `read()` parked on the resmgr dispatch thread) had e2e tails of 37–183 ms and timed out when saturated.
+  - Cause: re-arming and reporting shared the single dispatch thread, which blocks in filesystem fsync behind `devb-virtio` workers at a fixed priority of 21.
+  - QNX's server boost cannot help a thread that is itself waiting on another server.
+- **Decision:**
+  - The SOS client (uid 240, FIFO 35) sends `TT_MSG_SOS_WAIT` to `telltale_locd`, the `_NTO_CHF_FIXED_PRIORITY` channel served by the FIFO-40 crash thread.
+  - That thread either replies immediately (a newer release exists) or parks the rcvid. `release_sos()` replies to parked waiters right after the atomic release.
+  - Crash latch, event and log writes move to the dispatch thread via an internal pulse. The crash thread does no file I/O.
+  - Unblock is handled via `_PULSE_CODE_UNBLOCK` (`_NTO_CHF_UNBLOCK`).
+  - The SOS client is unpinned (`ClockCycles` is synchronised across CPUs, per the 8.0 docs). An e2e reporter thread keeps re-arming off the measured path.
+- **Alternatives:**
+  - a resmgr thread pool (the SOS read would still compete with fsyncing threads);
+  - a dedicated SOS channel at 35 (equivalent, but one more thread and channel);
+  - pulses to the client followed by a read (two hops).
+- **Consequences:**
+  - Idle e2e median about 140 µs (emulated).
+  - Under lower-priority saturation the tail is ≤ 62 ms, attributed to TCG cross-vCPU wake-up (same vCPU: about 0.2 ms).
+  - A FIFO-37 hog above SOS delays it, exactly as priorities predict, and this is honestly reported.
+  - The crash channel now serves two kinds of sender (uid 260 pulses + acks, uid 240 waits), each uid-gated. The waiter table is bounded (8).
+- **Deputy: concur.** This is now textbook QNX: "keep a RECEIVE-blocked thread for the critical client" ([server boost](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/ipc_Server_boost.html)).
+  - Fix the stale comments that still claim CPU pinning is required (`crashd.c:37`, `locd.c:1409`; G1-10).
+  - Keep the QEMU caveat in the same sentence as any tail number.

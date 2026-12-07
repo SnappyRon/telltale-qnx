@@ -43,7 +43,7 @@ if [[ ${1:-} == --stop ]]; then
   exit
 fi
 
-files=(locd gnss_sim crashd tt_client tt_super ttctl tt_httpd obd_gw obd_sim ble_sim tt_m2_probe tt_detect) # T-AI-1: tt_detect
+files=(locd gnss_sim crashd tt_client tt_super ttctl tt_httpd obd_gw obd_sim ble_sim tt_m2_probe tt_detect tt_c5_probe tt_ai_probe tt_button) # T-AI-1: tt_detect; G1-02: tt_c5_probe; R2-03/06: tt_ai_probe; T-CORE-5: tt_button (copied only, never started here)
 staged=()
 for file in "${files[@]}"; do
   if [[ ! -x "$here/build/$file" ]]; then
@@ -53,7 +53,7 @@ for file in "${files[@]}"; do
   staged+=("$here/build/$file")
 done
 
-tests=(run_m1.sh run_m2_devices.sh run_core3.sh run_m2.sh run_c1.sh run_ai.sh run_g1_actions.sh) # C1: G1 integration; T-AI-1: run_ai.sh; G1-01/04
+tests=(run_m1.sh run_m2_devices.sh run_core3.sh run_m2.sh run_c1.sh run_ai.sh run_g1_actions.sh run_c5.sh) # C1: G1 integration; T-AI-1: run_ai.sh; G1-01/04; G1-02
 test_paths=()
 for t in "${tests[@]}"; do
   test_paths+=("$here/test/$t")

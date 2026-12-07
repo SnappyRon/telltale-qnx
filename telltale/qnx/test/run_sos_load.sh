@@ -67,6 +67,20 @@ start_background_load() {
     loaders="$loaders $!"
 }
 
+# G1-02: an HTTP flood from clients at tt_httpd's own priority (OTHER 10):
+# state, ledger, a full ledger verify (served by tt_super), history and facts.
+# No POST crash here: every such POST triggers a real crash release, which
+# would corrupt the per-trial measurement (run_c5.sh covers crash in flight).
+start_http_flood() {
+    for ep in /api/state /api/ledger /api/ledger/verify /api/history /api/facts; do
+        on -p 10r sh -c "while :; do /system/bin/curl -s -o /dev/null -m 20 http://127.0.0.1:9090$ep; done" </dev/null >/dev/null 2>&1 &
+        loaders="$loaders $!"
+    done
+}
+stop_http_flood() {
+    for p in $(pidin -F '%a %A' | awk '/[c]url .*127\.0\.0\.1:9090/ {print $1}'); do kill -9 "$p" 2>/dev/null || :; done
+}
+
 # trials LABEL [HOG_PRIO [BURST_S]]: N crashes; with HOG_PRIO, each crash
 # happens 0.5 s into a burst of two hogs (both vCPUs) at that priority. The
 # e2e value is stamped by the SOS client when it wakes; its event is written
@@ -136,6 +150,15 @@ start_background_load
 sleep 1
 trials saturated_hog34x2 34 3
 stop_load
+
+echo "===== HTTP FLOOD (5 API loops at OTHER 10: state, ledger, ledger/verify via tt_super, history, facts) ====="
+start_http_flood
+sleep 1
+echo "tt_super threads under the HTTP flood:"
+pidin -F '%a %b %n %p %J' | awk '$3 ~ /tt_super$/'
+trials http_flood
+stop_load
+stop_http_flood
 
 echo "===== ABOVE THE SOS CLIENT (two FIFO-37 hogs, 2 s bursts; crash 0.5 s in) ====="
 trials burst_hog37x2 37 2

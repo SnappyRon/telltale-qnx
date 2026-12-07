@@ -15,12 +15,14 @@ struct location_ocb;
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include <string.h>
 #include <sys/procmgr.h>
 #include <sys/stat.h>
 #include <sys/syspage.h>
 #include <signal.h>
 #include <unistd.h>
+#include <sys/slog.h>
 
 enum client { NAV, CLOUD, INSURER, SOS, UNKNOWN };
 static const char *const client_name[] = {
@@ -405,6 +407,8 @@ static void end_pending(const char *status, const char *actor, const char *kind)
     pending.active = false;
     fprintf(stderr, "locd: mode request seq=%" PRIu64 " to %s %s\n",
             pending.seq, tt_mode_name[pending.target], status);
+    slogf(_SLOG_INFO, 0, "[Telltale] Request to turn tracking back on (%s), seq %" PRIu64 " %s",
+            tt_mode_name[pending.target], pending.seq, status);
     emit_mode_request(status, pending.target, pending.seq, now < 0 ? 0 : now);
 }
 
@@ -452,6 +456,8 @@ static int request_obd_unblock(unsigned uid)
     };
     arm_pending_timer(TT_PENDING_MS);
     fprintf(stderr, "locd: holding OBD unblock of uid %u (seq=%" PRIu64 ") for in-car confirm\n", uid, seq);
+    slogf(_SLOG_INFO, 0, "[Telltale] Unblock port device (uid %u)? Request #%" PRIu64 ". In-car button: ttctl confirm  (expires in 15 s)",
+            uid, seq);
     emit_obd_request("held", uid, seq, now);
     return EOK;
 }
@@ -510,6 +516,8 @@ static int request_loosening(enum tt_mode target)
     arm_pending_timer(TT_PENDING_MS);
     fprintf(stderr, "locd: holding mode request seq=%" PRIu64 " to %s for in-car confirm\n",
             seq, tt_mode_name[target]);
+    slogf(_SLOG_INFO, 0, "[Telltale] Turn tracking back on (%s)? Request #%" PRIu64 ". In-car button: ttctl confirm  (expires in 15 s)",
+            tt_mode_name[target], seq);
     emit_mode_request("held", target, seq, now);
     return EOK;
 }
@@ -618,15 +626,17 @@ static void log_confirm_refusal(uid_t uid)
  * client - in particular not the cloud app, the adversary - can choose
  * receipt times or add history. Each simulated poll becomes a cloud receipt
  * signed at the REAL time, labelled with the time it represents:
- * "syn@<sim_ts_ms>:<lat>,<lon>". Rate-limited to one seeding per hour. */
+ * "syn@<sim_ts_ms>:<lat>,<lon>". Idempotent per demo session (G3a-04). */
 static int seed_synthetic_week(int nights)
 {
-    static int64_t last_seed_mono = -1;
-    int64_t mono = tt_ms(CLOCK_MONOTONIC), now = tt_ms(CLOCK_REALTIME);
-    if (mono < 0 || now < 0 || !ledger.writable)
+    int64_t now = tt_ms(CLOCK_REALTIME);
+    if (now < 0 || !ledger.writable)
         return EIO;
-    if (last_seed_mono >= 0 && mono - last_seed_mono < INT64_C(3600000))
-        return EBUSY;
+    /* G3a-04: idempotent. The ledger (not a static, which reset on every
+     * restart) says whether this demo session is already seeded: a
+     * guardian|seed-synthetic receipt after the last driver|demo-reset. */
+    if (proof.seeded)
+        return EEXIST;
     if (pthread_mutex_lock(&fix_lock) != EOK)
         return EIO;
     struct tt_fix cur = fix;
@@ -657,7 +667,7 @@ static int seed_synthetic_week(int nights)
         }
     }
     ledger_attr.nbytes = ledger.chain.size;
-    last_seed_mono = mono;
+    proof.seeded = true;
     fprintf(stderr, "locd: seeded %u synthetic cloud receipts (%d nights) on a console command\n",
             signed_n, nights);
     return EOK;
@@ -675,6 +685,7 @@ static int reset_demo(void)
     if (now < 0)
         return EIO;
     flush_refusals(true);
+    proof.seeded = false; /* G3a-04: a new demo session may be seeded once */
     if (tt_receipt(&ledger, now, "driver", "demo-reset", tt_mode_name[TT_SHARING]) == -1) {
         int err = errno;
         perror("record demo-reset receipt");

@@ -1,0 +1,89 @@
+### suite=run_m2 branch tt/g2 git 765d2a4 product-tree-dirty=0; target A (ssh 2222); 2026-12-05T14:24:17Z (01:24 AEDT)
+nul -> HTTP/1.1 400 Bad Request
+bogus -> HTTP/1.1 400 Bad Request
+http09 -> HTTP/1.1 400 Bad Request
+slowloris: 10/10 /api/state 200 OK (max 4 ms), 16/16 slow sockets reaped
+C8 PASS: /api/state responded in 0.014302s (< 0.100s) during concurrent kill_guardian.
+B4.6 PASS: 20/20 concurrent SSE clients received live event; 0 FDs leaked (10 -> 10).
+PASS B4
+===== B5: Privileged IPC strictly restricted to uid 200 =====
+B5 PASS: 10 non-driver UIDs (30 privileged IPC calls) 100% refused and logged (30 refusal events).
+===== B6 + C4: Direct /dev/obd block/unblock & /dev/ble R4 =====
+B6 + C4 + G1-C6 PASS: block is immediate; unblock held until the uid-205 confirm; scanner uid 270 unaffected.
+M2 + G1 target checks complete.
+### exit=0 (15 s)
+
+### suite=run_c1 branch tt/g2 git 765d2a4 product-tree-dirty=0; target A (ssh 2222); 2026-12-05T14:24:32Z (01:24 AEDT)
+{"tag":"driver-phone","trips_seen":30,"days":10,"known":true,"status":"known"}
+{"tag":"key-fob","trips_seen":30,"days":10,"known":true,"status":"known"}
+{"tag":"unknown-1","trips_seen":23,"days":10,"known":false,"status":"flagged"}
+{"type":"ble","tag":"unknown-1","trips_seen":19,"status":"flagged"}
+{"type":"ble","tag":"unknown-1","trips_seen":20,"status":"flagged"}
+{"type":"ble","tag":"unknown-1","trips_seen":21,"status":"flagged"}
+{"type":"ble","tag":"unknown-1","trips_seen":22,"status":"flagged"}
+{"type":"ble","tag":"unknown-1","trips_seen":23,"status":"flagged"}
+PASS 4: BLE unknown-1 flagged across trips, known items quiet, /dev/ble protected
+M2 Parts C+D device checks complete.
+T-CORE-3 acceptance suite complete.
+C1 acceptance suite complete.
+### exit=0 (162 s)
+
+### suite=run_c5 branch tt/g2 git 765d2a4 product-tree-dirty=0; target A (ssh 2222); 2026-12-05T14:27:14Z (01:27 AEDT)
+trial  6: restart_ms=93
+trial  7: restart_ms=57
+trial  8: restart_ms=46
+trial  9: restart_ms=42
+trial 10: restart_ms=51
+verify_in_flight restart_ms n=10 min=34 median=56.0 p95=93 max=93
+===== SUMMARY (emulated, QEMU TCG, A/B only) =====
+idle             restart_ms n=10 min=33 median=44.0 p95=139 max=139
+http_flood       restart_ms n=10 min=32 median=36.5 p95=43 max=43
+crash_in_flight  restart_ms n=10 min=33 median=60.5 p95=68 max=68
+verify_in_flight restart_ms n=10 min=34 median=56.0 p95=93 max=93
+C5 study complete.
+### exit=0 (249 s)
+
+### suite=run_g1_actions branch tt/g2 git 765d2a4 product-tree-dirty=0; target A (ssh 2222); 2026-12-05T14:31:23Z (01:31 AEDT)
+bad-host refusals logged in super.log (cumulative): 9
+PASS G1-01
+===== G1-04: BLE events keep flowing after events.jsonl rotation =====
+before: inode=139 size=387991 bytes
+padded to 824874 bytes; waiting for tt_super to rotate
+after:  inode=139 size=824874 bytes; events.1.jsonl=1062811 bytes
+-rw-r-----  1 root 200 1062811 2026-12-05 14:31 /data/telltale/events.1.jsonl
+-rw-r-----  1 root 200  824874 2026-12-05 14:31 /data/telltale/events.jsonl
+first ble event after rotation (written by ble_sim, uid 280, on its original fd):
+{"type":"ble","tag":"unknown-1","trips_seen":31,"status":"flagged"}
+PASS G1-04
+G1 actions checks complete.
+### exit=0 (55 s)
+
+### suite=run_ai branch tt/g2 git 765d2a4 product-tree-dirty=0; target A (ssh 2222); 2026-12-05T14:32:18Z (01:32 AEDT)
+synthetic receipts in the ledger: 192 -> 289
+1053|1796481138166|guardian|seed-synthetic|nights:7
+seed-week: File exists
+second seed-week in the same demo session: refused (EEXIST), ledger unchanged
+1149|1796481138166|cloud|exact|syn@1796480400000:-33.868610,151.206100
+1150|1796481138166|cloud|exact|syn@1796481120000:-33.868610,151.206100
+{"ok":true,"entries":1152,"bad_entry":null}
+/api/history (built on the worker): synthetic-flag occurrences=289 parked(overnight)=235; top level: {"synthetic":false,"
+PASS A1
+===== A2. Facts: counts only, receipt range valid, recomputed independently =====
+{"facts":[{"id":"F1","kind":"overnight_polling","client":"cloud","count":84,"nights":7,"window_start_h":0,"window_end_h":5,"first_ts_ms":1795958400000,"last_ts_ms":1796481120000,"seq_from":345,"seq_to":1150,"synthetic":true,"mixed":true,"count_synthetic":79,"count_live":5,"chain_verified":true,"source":"ledger","evidence":"signed-receipts"},{"id":"F2","kind":"ble_following","tag":"unknown-1","trips":31,"days":14,"source":"ble","evidence":"simulator-counter"},{"id":"F3","kind":"obd_location_requests","device":"unknown-dongle","uid":271,"requests":32,"status":"flagged","source":"obd","evidence":"simulator-counter"}]}
+FAIL: F1 must be all synthetic on this ledger (count_live=0)
+### exit=1 (1 s)
+
+### suite=contract-live branch tt/g2 git 765d2a4 product-tree-dirty=0; target A (ssh 2222); 2026-12-05T14:32:19Z (01:32 AEDT)
+Total: 21 passed, 0 failed
+### exit=0 (9 s)
+
+### suite=verify-live branch tt/g2 git 765d2a4 product-tree-dirty=0; target A (ssh 2222); 2026-12-05T14:32:28Z (01:32 AEDT)
+  W22 load 6/10: OK
+  W22 load 7/10: OK
+  W22 load 8/10: OK
+  W22 load 9/10: OK
+  W22 load 10/10: OK
+[W22] 10/10 consecutive live page loads passed.
+[W27] Bundle (W18 < 150 KB gz, single file), no external requests (W4) and 0 console errors (W3) re-checked with the D7 UI; contract: npm run contract.
+=== ALL ACCEPTANCE CRITERIA (W1–W27) PASSED ===
+### exit=0 (15 s)

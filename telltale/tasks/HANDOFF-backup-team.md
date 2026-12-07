@@ -60,3 +60,28 @@
 - The reviewer never edits implementation code and never reviews code it wrote.
 - An implementer never approves its own work.
 - Verdicts go in `telltale/reviews/T-CORE-2-<part>-r<n>.md` with APPROVE or CHANGES REQUESTED, a criteria table with the reviewer's own evidence, the §6 compliance table, and numbered findings (file:line, severity).
+
+## Update (Dec 5, ~05:25): QNX target C for reviewers
+- **Target C** (`source tools/qemu/target-c.env`; ssh 2224, http 9092, 512 MB, console in Herdr w9:p7) is reserved for **reviewers**. Lock: `mkdir ~/qnx-targets/qemu-aarch64le-c/LOCK` plus an owner file.
+- **Target B** is now reserved for **backup implementers**. Target A stays with the primary.
+- A reviewer that is already mid-run on B finishes there and releases the lock.
+
+## Safe lock pattern (mandatory, Dec 5)
+Install the cleanup trap **only after** you own the lock. Otherwise a failed `mkdir` would delete someone else's lock.
+```sh
+L="${TT_REAL_HOME:-$HOME}/qnx-targets/qemu-aarch64le-b/LOCK"   # -c for target C
+until mkdir "$L" 2>/dev/null; do echo "waiting for $(cat "$L/owner" 2>/dev/null)"; sleep 30; done
+echo "<agent-name>" > "$L/owner"; trap 'rm -rf "$L"' EXIT
+# deploy / test ...
+```
+
+## Target selection guard (mandatory, Dec 5, after an incident)
+- An agent sourced `tools/qemu/target-c.env` from a scratch checkout that **didn't contain that file**. The `source` failed silently, the scripts fell back to the default **target A**, and it deployed there by mistake.
+- **Rule:**
+  - always source env files by their **absolute main-repo path** (`/Users/ronalbert/Personal Projects/QNX-hackathon/tools/qemu/target-<x>.env`);
+  - run with `set -e`;
+  - **assert the port before any deploy or test:**
+    ```sh
+    source "/Users/ronalbert/Personal Projects/QNX-hackathon/tools/qemu/target-c.env" || exit 1
+    [ "$QNX_SSH_PORT" = 2224 ] || { echo "wrong target ($QNX_SSH_PORT)"; exit 1; }
+    ```

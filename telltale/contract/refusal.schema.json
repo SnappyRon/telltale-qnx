@@ -7,7 +7,8 @@
   "required": ["client", "reason", "ts_ms"],
   "properties": {
     "client": { "type": "string" },
-    "reason": { "type": "string", "enum": ["unfollow", "revoked", "dormant", "unknown-app"] },
+    "reason": { "type": "string", "enum": ["unfollow", "revoked", "dormant", "unknown-app", "insight-rejected", "not-in-car"], "description": "insight-rejected: the QNX referee rejected an AI insight (client \"ai\"; D7, qnx/HANDOFF.md). not-in-car: a confirm on /dev/location-confirm from a uid other than 205 (client \"uid-N\"; locd log_confirm_refusal)" },
+    "count": { "type": "integer", "minimum": 1, "description": "D7 amendment (G3a-12): coalesced insight rejections, at most 1 event/s" },
     "ts_ms": { "type": "integer", "minimum": 0 }
   }
 }
