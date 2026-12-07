@@ -1,0 +1,128 @@
+# QNX 8.0 APIs Used in Telltale
+
+This table maps every QNX Neutrino 8.0 API — and, marked separately, every POSIX real-time or credential API — used in `telltale/qnx/src/` and `telltale/qnx/include/` to the exact source file and function that calls it.
+
+Each row is classified honestly as:
+
+- **QNX-specific**: QNX Neutrino microkernel or `procnto` APIs (message passing, pulses, resource managers, `procmgr` abilities/events, `ClockCycles`, `ThreadCtl`, `TimerTimeout`, `SIGEV_PULSE_INIT`).
+- **Plain POSIX**: Standard POSIX / POSIX.1b real-time APIs that also exist on other POSIX systems, included where they interact with QNX scheduling, timers, or process isolation.
+
+Every entry below is verified by `grep` against the code on this branch; see [README-QNX-APIS-evidence.md](README-QNX-APIS-evidence.md) for the exact matching code lines.
+
+---
+
+## 1. Resource Managers & `/dev/*` Virtual Devices
+
+Telltale exposes its privacy guardian, OBD gateway, BLE scanner, and pattern detector as QNX resource managers in the pathname space. Clients interact with them through standard `open`/`read`/`write` calls while the resource manager enforces policy in user space.
+
+### Attached `/dev/*` Paths
+
+| Device Path | File | Function | Permissions | Classification | Purpose |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `/dev/location` (`TT_LOCATION`) | `telltale/qnx/src/locd.c` | `attach_devices()` | `0444` | QNX-specific (`resmgr_attach`) | Per-caller location reads (nav, cloud, insurer, SOS) and SOS `_IO_MSG` latency reports. |
+| `/dev/location-ctl` (`TT_CONTROL`) | `telltale/qnx/src/locd.c` | `attach_devices()` | `0666` | QNX-specific (`resmgr_attach`) | Driver-only privacy mode status reads (`unfollow`/`discreet`/`sharing`, counters, proof, pending request) and mode/cancel/reset writes. |
+| `/dev/location-ledger` (`TT_LEDGER`) | `telltale/qnx/src/locd.c` | `attach_devices()` | `0444` | QNX-specific (`resmgr_attach`) | Read-only stream of the signed receipt ledger. |
+| `/dev/location-confirm` (`TT_CONFIRM`) | `telltale/qnx/src/locd.c` | `attach_devices()` | `0666` | QNX-specific (`resmgr_attach`) | In-car confirmation endpoint (kernel-verified `TT_HMI` uid 205 only) to commit a pending privacy loosening. |
+| `/dev/obd` (`TT_OBD_DEV`) | `telltale/qnx/src/obd_gw.c` | `main()` | `0666` | QNX-specific (`resmgr_attach`) | OBD-II gateway; mediates scanner/dongle PID queries and driver `block`/`unblock` commands. |
+| `/dev/ble` (`TT_BLE_DEV`) | `telltale/qnx/src/ble_sim.c` | `main()` | `0444` | QNX-specific (`resmgr_attach`) | Simulated BLE tracker scan results (NDJSON), gated to driver/detector UIDs. |
+| `/dev/detect` | `telltale/qnx/src/detect.c` | `main()` | `0444` | QNX-specific (`resmgr_attach`) | Read-only structured privacy facts (F1/F2/F3) for the driver UI. |
+| `/dev/detect-insights` | `telltale/qnx/src/detect.c` | `main()` | `0444` | QNX-specific (`resmgr_attach`) | Read-only verified rule-based and AI insights for the driver UI. |
+| `/dev/detect-verify` | `telltale/qnx/src/detect.c` | `main()` | `0666` | QNX-specific (`resmgr_attach`) | Write-then-read referee endpoint that checks candidate AI insights against verified facts. |
+
+### Resource Manager & Dispatch Framework Calls
+
+| API | Classification | File | Function(s) | What It Does in Telltale |
+| :--- | :--- | :--- | :--- | :--- |
+| `dispatch_create()` | QNX-specific | `telltale/qnx/src/locd.c`<br>`telltale/qnx/src/obd_gw.c`<br>`telltale/qnx/src/ble_sim.c`<br>`telltale/qnx/src/detect.c` | `run()`<br>`main()`<br>`main()`<br>`main()` | Creates the resource-manager dispatch handle (retaining default QNX message-driven priority inheritance on the channel). |
+| `dispatch_create_channel()` | QNX-specific | `telltale/qnx/src/ipc.c` | `tt_fixed_channel()` | Wraps an explicit fixed-priority channel (`ChannelCreate`) in a dispatch handle for `name_attach()`. |
+| `dispatch_context_alloc()`<br>`dispatch_block()`<br>`dispatch_handler()` | QNX-specific | `telltale/qnx/src/locd.c`<br>`telltale/qnx/src/obd_gw.c`<br>`telltale/qnx/src/ble_sim.c`<br>`telltale/qnx/src/detect.c` | `run()`<br>`main()`<br>`main()`<br>`main()` | Allocates the dispatch context and runs the resource-manager event loop blocking on incoming `open`/`read`/`write`/`unblock`/`msg`/pulse events. |
+| `resmgr_attach()` | QNX-specific | `telltale/qnx/src/locd.c`<br>`telltale/qnx/src/obd_gw.c`<br>`telltale/qnx/src/ble_sim.c`<br>`telltale/qnx/src/detect.c` | `attach_devices()`<br>`main()`<br>`main()`<br>`main()` | Binds each `/dev/*` path and its `connect`/`io` handler tables into the QNX pathname space. |
+| `resmgr_msgget()` | QNX-specific | `telltale/qnx/src/locd.c`<br>`telltale/qnx/src/obd_gw.c`<br>`telltale/qnx/src/detect.c` | `get_command()`, `msg_device()`<br>`write_obd()`<br>`write_detect()` | Safely copies client write payloads or `_IO_MSG` payloads from the client's message buffer into the resource manager. |
+| `_RESMGR_NOREPLY` | QNX-specific | `telltale/qnx/src/locd.c`<br>`telltale/qnx/src/obd_gw.c`<br>`telltale/qnx/src/ble_sim.c`<br>`telltale/qnx/src/detect.c` | `read_reply()`, `read_location()`, `unblock_device()`<br>`reply_bytes()`<br>`reply_bytes()`<br>`read_detect()` | Tells the dispatch layer not to send an automatic reply — either because `MsgReply()` was already called or because a blocking SOS reader is parked until a crash pulse wakes it. |
+| `iofunc_func_init()`<br>`iofunc_attr_init()` | QNX-specific | `telltale/qnx/src/locd.c`<br>`telltale/qnx/src/obd_gw.c`<br>`telltale/qnx/src/ble_sim.c`<br>`telltale/qnx/src/detect.c` | `attach_devices()`<br>`main()`<br>`main()`<br>`main()` | Initializes default POSIX connect/I/O handler tables and per-device `iofunc_attr_t` structures (with custom `iofunc_funcs_t` / `iofunc_mount_t` OCB allocators). |
+| `iofunc_open()`<br>`iofunc_ocb_attach()` | QNX-specific | `telltale/qnx/src/locd.c`<br>`telltale/qnx/src/obd_gw.c`<br>`telltale/qnx/src/ble_sim.c` | `open_device()`<br>`open_obd()`<br>`open_ble()` | Validates open permissions and binds a custom per-open Open Control Block (`ocb`) carrying the caller's kernel-verified UID and state. |
+| `iofunc_open_default()` | QNX-specific | `telltale/qnx/src/detect.c` | `open_detect()` | Completes default open processing after `open_detect()` enforces driver-UID access control. |
+| `iofunc_read_verify()`<br>`_IO_READ_GET_NBYTES()` | QNX-specific | `telltale/qnx/src/locd.c`<br>`telltale/qnx/src/obd_gw.c`<br>`telltale/qnx/src/ble_sim.c`<br>`telltale/qnx/src/detect.c` | `read_device()`<br>`read_obd()`<br>`read_ble()`<br>`read_detect()` | Verifies read access on the OCB and extracts the requested byte count from `io_read_t`. |
+| `iofunc_write_verify()`<br>`_IO_WRITE_GET_NBYTES()`<br>`_IO_SET_WRITE_NBYTES()` | QNX-specific | `telltale/qnx/src/locd.c`<br>`telltale/qnx/src/obd_gw.c`<br>`telltale/qnx/src/detect.c` | `get_command()`, `write_confirm()`, `write_control()`<br>`write_obd()`<br>`write_detect()` | Verifies write access, extracts the write byte count, and reports the bytes written back to the client. |
+| `iofunc_unblock_default()`<br>`iofunc_close_ocb_default()` | QNX-specific | `telltale/qnx/src/locd.c` | `unblock_device()`, `close_ocb_device()` | Cancels parked SOS `read()` waiters when a client is signalled/unblocked or closes its descriptor, then delegates to default cleanup. |
+| `_IO_MSG` / `_IOMGR_PRIVATE_BASE` (`io.msg`) | QNX-specific | `telltale/qnx/include/sos_msg.h`<br>`telltale/qnx/src/clients.c`<br>`telltale/qnx/src/locd.c` | `struct tt_sos_e2e_msg`<br>`report_sos_e2e()`<br>`attach_devices()`, `msg_device()` | Custom resource-manager message sent over `/dev/location` by the SOS client (`TT_SOS`, uid 240) to report measured end-to-end wake-up latency. |
+
+---
+
+## 2. Native Message Passing, Channels, Names & Pulses
+
+| API | Classification | File | Function(s) | What It Does in Telltale |
+| :--- | :--- | :--- | :--- | :--- |
+| `ChannelCreate()` | QNX-specific | `telltale/qnx/src/ipc.c`<br>`telltale/qnx/src/tt_super.c` | `tt_fixed_channel()`<br>`main()` | `tt_fixed_channel()` creates a channel with `_NTO_CHF_FIXED_PRIORITY \| _NTO_CHF_DISCONNECT \| _NTO_CHF_UNBLOCK` (disabling priority inheritance so the crash thread stays pinned at its fixed FIFO-40 priority). `tt_super` creates a private unnamed channel (`ChannelCreate(0)`) for process-death pulses. |
+| `ConnectAttach()` | QNX-specific | `telltale/qnx/src/tt_super.c` | `main()` | Attaches a side-channel connection (`_NTO_SIDE_CHANNEL`) to `tt_super`'s own private channel so `procmgr` can deliver death pulses to it. |
+| `ConnectDetach()` | QNX-specific | `telltale/qnx/src/ipc.c` | `tt_disconnect()` (called by `crashd.c:main`, `locd.c:crash_loop`, `tt_super.c:web_loop`) | Releases a server connection ID (`scoid`) upon receiving `_PULSE_CODE_DISCONNECT`. |
+| `name_attach()` | QNX-specific | `telltale/qnx/src/ipc.c`<br>`telltale/qnx/src/locd.c`<br>`telltale/qnx/src/tt_super.c` | `tt_fixed_channel()` (called by `locd.c:run` for `telltale_locd` and `crashd.c:main` for `telltale_crashd`)<br>`run()` (`telltale_gnss`)<br>`main()` (`telltale_super`) | Registers named IPC endpoints in `/dev/name/local/` for GNSS fixes, crash triggers, crash pulses/SOS waits, and supervisor control. |
+| `name_open()`<br>`name_close()` | QNX-specific | `telltale/qnx/src/ipc.c`<br>`telltale/qnx/src/clients.c`<br>`telltale/qnx/src/crashd.c`<br>`telltale/qnx/src/gnss_sim.c`<br>`telltale/qnx/src/tt_httpd.c`<br>`telltale/qnx/src/tt_super.c`<br>`telltale/qnx/src/ttctl.c`<br>`telltale/qnx/src/c5_probe.c`<br>`telltale/qnx/src/m2_probe.c` | `tt_ipc_close()`<br>`run_sos()`<br>`send_crash()`<br>`main()`<br>`call_super_worker()`<br>`handle_super_msg()`<br>`request_crash()`, `reset_demo()`<br>`start_web_client()`<br>`probe_slowloris()` | Opens and closes connections to named QNX IPC channels (`telltale_locd`, `telltale_gnss`, `telltale_crashd`, `telltale_super`). |
+| `message_attach()`<br>`message_connect()` | QNX-specific | `telltale/qnx/src/locd.c` | `run()` | Attaches the custom `TT_MSG_FIX` handler (`receive_fix`) to `locd`'s dispatch loop and opens a `MSG_FLAG_SIDE_CHANNEL` self-connection (`self_coid`) for internal pulses. |
+| `pulse_attach()` | QNX-specific | `telltale/qnx/src/locd.c` | `run()` | Allocates and registers pulse handlers (`on_sos_released_pulse`, `on_crash_note_pulse`, `on_pending_timer`) on `locd`'s dispatch channel. |
+| `MsgSend()` | QNX-specific | `telltale/qnx/src/ipc.c`<br>`telltale/qnx/src/clients.c` | `tt_send_recv()` (used via `tt_send()`/`tt_send_recv()` by `gnss_sim.c`, `crashd.c`, `tt_httpd.c`, `tt_super.c`, `ttctl.c`, `c5_probe.c`, `m2_probe.c`)<br>`report_sos_e2e()`, `run_sos()` | Synchronous send-block-reply IPC for GNSS fixes, crash commands, supervisor control ops, SOS blocking wait (`TT_MSG_SOS_WAIT`), and SOS `_IO_MSG` latency reports. |
+| `MsgReceive()` | QNX-specific | `telltale/qnx/src/crashd.c`<br>`telltale/qnx/src/locd.c`<br>`telltale/qnx/src/tt_super.c` | `main()`<br>`crash_loop()`<br>`web_loop()` | Blocks waiting for messages or pulses on `telltale_crashd`, `telltale_locd`, and `telltale_super`. |
+| `MsgReceivePulse()` | QNX-specific | `telltale/qnx/src/tt_super.c` | `main()` | Blocks on `tt_super`'s private channel waiting for `procmgr` process-death pulses (bounded by `TimerTimeout`). |
+| `MsgReply()`<br>`MsgError()` | QNX-specific | `telltale/qnx/src/ipc.c`<br>`telltale/qnx/src/locd.c`<br>`telltale/qnx/src/obd_gw.c`<br>`telltale/qnx/src/ble_sim.c`<br>`telltale/qnx/src/detect.c`<br>`telltale/qnx/src/tt_super.c` | `tt_reply()`<br>`read_reply()`, `wake_sos_waiters()`, `unblock_device()`, `close_ocb_device()`, `sos_wait()`, `sos_unblock()`<br>`reply_bytes()`<br>`reply_bytes()`<br>`read_detect()`<br>`handle_super_msg()` | Sends data or errno replies to blocked clients, including waking parked SOS waiters immediately when a crash pulse arrives. |
+| `MsgInfo()` | QNX-specific | `telltale/qnx/src/locd.c` | `unblock_device()` | Checks `_NTO_MI_UNBLOCK_REQ` on a parked SOS waiter's `rcvid` before replying `EINTR` during an unblock pulse. |
+| `MsgSendPulse()`<br>`MsgSendPulsePtr()` | QNX-specific | `telltale/qnx/src/locd.c`<br>`telltale/qnx/src/crashd.c` | `wake_sos_waiters()`, `release_sos()`, `sos_wait()`<br>`send_crash()` | Non-blocking fixed-size pulses: `crashd` sends `TT_PULSE_CRASH` at priority `TT_CRASH_PRIO` (40) carrying the `ClockCycles()` timestamp; `locd`'s crash thread notifies its dispatch thread for event logging without touching disk on the crash path. |
+| `MsgRegisterEvent()`<br>`SIGEV_PULSE_INIT()`<br>`SIGEV_MAKE_UPDATEABLE()` | QNX-specific | `telltale/qnx/src/tt_super.c`<br>`telltale/qnx/src/locd.c` | `arm_death_pulses()`<br>`run()` | Configures pulse `sigevent` notifications: `tt_super` registers a pulse event with `SYSMGR_COID` for `procmgr_event_notify()`; `locd` configures a pulse `sigevent` for the 15-second pending-request expiry timer. |
+| `TimerTimeout()` | QNX-specific | `telltale/qnx/src/ipc.c`<br>`telltale/qnx/src/clients.c`<br>`telltale/qnx/src/tt_super.c` | `tt_send_recv()`<br>`report_sos_e2e()`<br>`main()` | Bounds blocking `MsgSend()` (`_NTO_TIMEOUT_SEND \| _NTO_TIMEOUT_REPLY`) and `MsgReceivePulse()` (`_NTO_TIMEOUT_RECEIVE`) calls against `CLOCK_MONOTONIC` so no client or supervisor thread hangs indefinitely. |
+
+---
+
+## 3. Kernel-Verified Caller Identity & Least-Privilege Abilities
+
+Every access decision in Telltale derives the caller's UID from the kernel via the server connection ID (`scoid`), never from client-supplied strings. After startup, daemons drop and lock QNX `procmgr` abilities.
+
+| API | Classification | File | Function(s) | What It Does in Telltale |
+| :--- | :--- | :--- | :--- | :--- |
+| `ConnectClientInfo()` | QNX-specific | `telltale/qnx/src/ipc.c`<br>`telltale/qnx/src/detect.c` | `tt_client_uid()` (called by `locd.c:open_device`, `read_device`, `write_confirm`, `write_control`, `msg_device`, `receive_fix`, `release_sos`, `crash_loop`, and `crashd.c:main`)<br>`client_uid()` (called by `open_detect`, `read_detect`, `write_detect`) | Queries the kernel for the sender's effective UID (`cred.euid`) from `scoid` to enforce per-role access control on devices and IPC channels. |
+| `ConnectClientInfoExt()`<br>`ClientInfoExtFree()` | QNX-specific | `telltale/qnx/src/ipc.c` | `tt_client_uid_ext()` (called by `tt_super.c:handle_super_msg`) | Queries extended kernel client credentials for supervisor control messages and frees the kernel-allocated structure. |
+| `iofunc_client_info_ext()`<br>`iofunc_client_info_ext_free()` | QNX-specific | `telltale/qnx/src/obd_gw.c`<br>`telltale/qnx/src/ble_sim.c` | `client_uid_ext()`, `open_obd()`<br>`client_uid_ext()`, `open_ble()` | Queries extended kernel client credentials inside resource-manager `open` handlers so `obd_gw` and `ble_sim` gate `/dev/obd` and `/dev/ble` by caller UID. |
+| `procmgr_ability()` | QNX-specific | `telltale/qnx/src/tt_super.c`<br>`telltale/qnx/src/locd.c`<br>`telltale/qnx/src/crashd.c`<br>`telltale/qnx/src/obd_gw.c`<br>`telltale/qnx/src/ble_sim.c`<br>`telltale/qnx/src/detect.c` | `exec_child()`<br>`run()`<br>`main()`<br>`main()`<br>`main()`<br>`main()` (both forked verifier child and parent parser) | `tt_super` grants `PROCMGR_AID_PATHSPACE` (and `PROCMGR_AID_CONNECTION` for `crashd`) with `PROCMGR_AOP_INHERIT_YES` before `setuid`; each daemon then drops and locks (`PROCMGR_AOP_DENY \| PROCMGR_AOP_LOCK`) its abilities once its devices/channels are attached. |
+| `setgroups()` / `setgid()` / `setuid()` | Plain POSIX | `telltale/qnx/src/common.c`<br>`telltale/qnx/src/tt_button.c` | `tt_set_identity()` (called by `tt_super.c:exec_child`, `detect.c:main`, `tt_button.c:main`)<br>`main()` (verifies `setuid(0)` fails) | Drops each process to its dedicated role UID (`200`..`291`) so kernel credential checks isolate every component. |
+
+---
+
+## 4. Process Supervision & Crash Recovery
+
+| API | Classification | File | Function(s) | What It Does in Telltale |
+| :--- | :--- | :--- | :--- | :--- |
+| `procmgr_event_notify()` (`PROCMGR_EVENT_PROCESS_DEATH`) | QNX-specific | `telltale/qnx/src/tt_super.c` | `arm_death_pulses()` | Subscribes `tt_super` to kernel process-death notifications delivered as pulses to its private channel, enabling immediate respawn of crashed children without polling. |
+| `fork()` / `execv()` / `waitpid()` | Plain POSIX | `telltale/qnx/src/tt_super.c`<br>`telltale/qnx/src/detect.c` | `spawn_child()`, `exec_child()`, `reap_children()`<br>`main()` (forks key-holding verifier at uid 291) | Spawns and reaps the 13 supervised Telltale processes in `tt_super`, and separates the HMAC key-holding verifier from the parser in `tt_detect`. |
+
+---
+
+## 5. High-Resolution Timing, CPU Pinning & Kernel Timers
+
+| API | Classification | File | Function(s) | What It Does in Telltale |
+| :--- | :--- | :--- | :--- | :--- |
+| `ClockCycles()`<br>`SYSPAGE_ENTRY(qtime)->cycles_per_sec` | QNX-specific | `telltale/qnx/src/crashd.c`<br>`telltale/qnx/src/locd.c`<br>`telltale/qnx/src/clients.c` | `send_crash()`<br>`release_sos()`, `run()`<br>`run_sos()` | Samples the hardware cycle counter in `crashd` when a crash pulse is sent, in `locd` when SOS release is published, and in `tt_client` (`run_sos`) when the SOS reply arrives, converting cycle deltas to microseconds via the QNX syspage frequency. |
+| `ThreadCtl()` (`_NTO_TCTL_RUNMASK`) | QNX-specific | `telltale/qnx/src/crashd.c`<br>`telltale/qnx/src/locd.c` | `main()`<br>`crash_loop()` | Pins `crashd` and `locd`'s crash-pulse thread to CPU 0 so their `ClockCycles()` delta is sampled on the same core. |
+| `timer_create()` / `timer_settime()` | Plain POSIX (with QNX `SIGEV_PULSE_INIT` delivery) | `telltale/qnx/src/locd.c` | `run()`, `arm_pending_timer()` | Creates and arms a `CLOCK_MONOTONIC` kernel timer that delivers a QNX pulse (`pending_code`) to `locd`'s dispatch loop to expire unconfirmed privacy-loosening requests after `TT_PENDING_MS` (15 s). |
+| `clock_gettime()` | Plain POSIX | `telltale/qnx/src/common.c`<br>`telltale/qnx/src/tt_button.c`<br>`telltale/qnx/src/ai_probe.c` | `tt_ms()` (called across `locd.c`, `tt_super.c`, `clients.c`, `detect.c`, `obd_gw.c`, `ble_sim.c`)<br>`ms_since()`, `wait_answer_tty()`, `wait_answer()`<br>`main()` | Monotonic (`CLOCK_MONOTONIC`) and wall-clock (`CLOCK_REALTIME`) millisecond timestamps for receipt logs, restart latency, lease expiry, and console confirmation timeouts. |
+
+---
+
+## 6. Real-Time Scheduling & Priority-Inheritance Synchronization
+
+Telltale assigns `SCHED_FIFO` priorities in `telltale/qnx/include/telltale.h`: `TT_CRASH_PRIO` (40) > `TT_SOS_PRIO` (35) > `TT_SUP_PRIO` (30) > `TT_LOC_PRIO` (25) > `TT_OBD_PRIO` (22) > `TT_GNSS_PRIO` (20) > `TT_OTHER_PRIO` (10, `SCHED_OTHER`).
+
+| API | Classification | File | Function(s) | What It Does in Telltale |
+| :--- | :--- | :--- | :--- | :--- |
+| `sched_setscheduler()` (`SCHED_FIFO`, `SCHED_OTHER`) | Plain POSIX | `telltale/qnx/src/tt_super.c` | `set_priority()` (called by `exec_child()` and `main()`) | Sets `SCHED_FIFO` at the configured priority for `tt_super` (30), `locd` (25), `gnss_sim` (20), `crashd` (40), `tt_client sos` (35), and `obd_gw` (22), and `SCHED_OTHER` (10) for non-real-time processes. |
+| `pthread_attr_setinheritsched()`<br>`pthread_attr_setschedpolicy()`<br>`pthread_attr_setschedparam()` | Plain POSIX | `telltale/qnx/src/locd.c`<br>`telltale/qnx/src/tt_super.c` | `start_pulse_thread()`<br>`start_web_thread()` | Configures `locd`'s crash-pulse thread at `SCHED_FIFO` priority `TT_CRASH_PRIO` (40) and `tt_super`'s web control thread at `SCHED_OTHER` priority `TT_OTHER_PRIO` (10) so web requests cannot preempt FIFO-30 supervision. |
+| `pthread_getschedparam()` | Plain POSIX | `telltale/qnx/src/locd.c`<br>`telltale/qnx/src/obd_gw.c` | `run()`<br>`main()` | Verifies at startup that the dispatch thread inherited `SCHED_FIFO` at its expected base priority (`locd` aborts if not FIFO-25; `obd_gw` logs its policy and priority). |
+| `pthread_mutexattr_setprotocol()` (`PTHREAD_PRIO_INHERIT`) | Plain POSIX | `telltale/qnx/src/locd.c`<br>`telltale/qnx/src/tt_super.c` | `init_pi_mutex()` (`fix_lock`, `sos_lock`)<br>`main()` (`sup_lock`) | Enables priority inheritance on mutexes shared between high-priority and lower-priority threads to prevent unbounded priority inversion. |
+
+---
+
+## 7. APIs Explicitly Not Used
+
+To keep this inventory accurate to the code on this branch:
+
+- **`slog` / `slogf` / `slog2`**: Not used; daemons log to `stderr` or append-only log files (`/data/telltale/detect.log`, `/data/telltale/events.jsonl`).
+- **`devctl()`**: Not used; custom control operations use `_IO_MSG` (`locd.c:msg_device`, `clients.c:report_sos_e2e`) and text writes to `/dev/location-ctl`, `/dev/location-confirm`, `/dev/obd`, and `/dev/detect-verify`.
+- **`pthread_setschedparam()`**: Not called directly; thread priorities are set via `pthread_attr_setsched*()` at creation and process priorities via `sched_setscheduler()`.
+- **HMAC-SHA256 receipt signing (`telltale/qnx/src/ledger.c`)**: Implemented in plain C (linked with `qnx_core/src/sha256.c`), not a QNX OS API, so it is omitted from the QNX API tables above.
