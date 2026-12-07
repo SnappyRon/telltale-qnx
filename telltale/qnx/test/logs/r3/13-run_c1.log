@@ -1,20 +1,20 @@
-### suite=run_c1 git af1a932 target B (ssh 2223) 2026-12-07T15:13:10Z
+### suite=run_c1 git d209e58 target B (ssh 2223) 2026-12-07T15:46:03Z
 Telltale C1/C2/F03 on-target acceptance (pending loosening, in-car confirm)
 QNX qnx-cockpit-b 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
--rw-rw-rw-  1 root root 0 2026-12-07 15:12 /dev/location-confirm
+-rw-rw-rw-  1 root root 0 2026-12-07 15:45 /dev/location-confirm
 ===== 1. A loosening is held, not applied =====
 mode=unfollow sos_released=0 fix=1 lat=-33.867270 lon=151.209760 kmh=35 trip=6 ignition=1
-navigation served=15 refused=0
+navigation served=12 refused=0
 cloud served=0 refused=0
-insurer served=15 refused=0
+insurer served=12 refused=0
 sos served=0 refused=0
-proof since_seq=451 refused=0 cloud_disclosures=0 verified=1
-proof_meta since_ts_ms=1796656389931
-pending mode=sharing since_ts_ms=1796656390015 seq=452 remaining_ms=14973
-{"type":"mode_request","mode":"sharing","status":"held","seq":452,"ts_ms":1796656390015}
+proof since_seq=457 refused=0 cloud_disclosures=0 verified=1
+proof_meta since_ts_ms=1796658363709
+pending mode=sharing since_ts_ms=1796658363767 seq=458 remaining_ms=14975
+{"type":"mode_request","mode":"sharing","status":"held","seq":458,"ts_ms":1796658363767}
 cloud while the request is held (must be refused):
     | uid=220 refused errno=13 (Permission denied)
-PASS 1: request seq=452 held; mode stays unfollow; signed driver|mode-request|sharing; held event
+PASS 1: request seq=458 held; mode stays unfollow; signed driver|mode-request|sharing; held event
 ===== 2. Every uid other than 205 is refused (EACCES, logged) =====
 uid 200 (driver UI) runs ttctl confirm:
     | Refused: only the in-car control identity (uid 205) may confirm. Nothing changed.
@@ -27,10 +27,10 @@ uid 200 writes the confirm path directly:
 uid 200 reads the confirm path:
     | cat: /dev/location-confirm: Permission denied
 not-in-car refusal events: 5
-{"type":"refusal","client":"uid-0","reason":"not-in-car","ts_ms":1796656390262}
-{"type":"refusal","client":"uid-200","reason":"not-in-car","ts_ms":1796656390213}
-{"type":"refusal","client":"uid-220","reason":"not-in-car","ts_ms":1796656390240}
-454|1796656390213|uid-200|confirm-refused|sharing:452
+{"type":"refusal","client":"uid-0","reason":"not-in-car","ts_ms":1796658364018}
+{"type":"refusal","client":"uid-200","reason":"not-in-car","ts_ms":1796658363970}
+{"type":"refusal","client":"uid-220","reason":"not-in-car","ts_ms":1796658363997}
+460|1796658363970|uid-200|confirm-refused|sharing:458
 locd: refused in-car confirm from uid=0 (only uid 205)
 locd: refused in-car confirm from uid=200 (only uid 205)
 locd: refused in-car confirm from uid=200 (only uid 205)
@@ -38,63 +38,63 @@ uid 205 names a stale request (ESTALE):
     | confirm: Potentially recoverable i/o error
 PASS 2: uids 0/200/220 refused with EACCES; 5 refusal events; 1 signed confirm-refused (bounded)
 ===== 3. The in-car uid 205 confirms -> committed =====
-    | in-car confirm: switch to sharing (request seq=452, 14395 ms left)
+    | in-car confirm: switch to sharing (request seq=458, 14375 ms left)
     | committed: mode=sharing
 mode=sharing sos_released=0 fix=1 lat=-33.867270 lon=151.209760 kmh=35 trip=6 ignition=1
-navigation served=15 refused=0
+navigation served=12 refused=0
 cloud served=0 refused=1
-insurer served=15 refused=0
+insurer served=12 refused=0
 sos served=0 refused=0
-proof since_seq=451 refused=1 cloud_disclosures=0 verified=1
-proof_meta since_ts_ms=1796656389931
-455|1796656390620|in-car|mode-confirm|sharing:452
-456|1796656390623|driver|mode|sharing
-{"type":"mode_request","mode":"sharing","status":"committed","seq":452,"ts_ms":1796656390620}
+proof since_seq=457 refused=1 cloud_disclosures=0 verified=1
+proof_meta since_ts_ms=1796658363709
+461|1796658364392|in-car|mode-confirm|sharing:458
+462|1796658364396|driver|mode|sharing
+{"type":"mode_request","mode":"sharing","status":"committed","seq":458,"ts_ms":1796658364392}
 {"type":"mode","mode":"sharing"}
-    | uid=220 exact -33.868140,151.209470
-PASS 3: request seq=452 committed by uid 205; signed in-car|mode-confirm + driver|mode|sharing; committed event
+    | uid=220 exact -33.867270,151.209760
+PASS 3: request seq=458 committed by uid 205; signed in-car|mode-confirm + driver|mode|sharing; committed event
 ===== 4. Tightening stays immediate =====
-proof since_seq=458 refused=0 cloud_disclosures=0 verified=1
-PASS 4: sharing->unfollow and sharing->discreet applied at once, no hold; unfollow window starts at seq 463
+proof since_seq=464 refused=0 cloud_disclosures=0 verified=1
+PASS 4: sharing->unfollow and sharing->discreet applied at once, no hold; unfollow window starts at seq 470
 ===== 5. No confirm within 15 s -> expired =====
-{"type":"mode_request","mode":"sharing","status":"held","seq":464,"ts_ms":1796656391154}
-{"type":"mode_request","mode":"sharing","status":"expired","seq":464,"ts_ms":1796656406158,"cause":"timeout"}
-held -> expired: 15004 ms (event timestamps); ~15 s wall clock in this script
+{"type":"mode_request","mode":"sharing","status":"held","seq":471,"ts_ms":1796658364931}
+{"type":"mode_request","mode":"sharing","status":"expired","seq":471,"ts_ms":1796658379936,"cause":"timeout"}
+held -> expired: 15005 ms (event timestamps); ~15 s wall clock in this script
 uid 205 confirms after expiry (nothing held, ENOENT):
     | confirm: No such file or directory
     | none
-PASS 5: request seq=464 expired after 15004 ms by kernel timer pulse; signed; mode stays unfollow
+PASS 5: request seq=471 expired after 15005 ms by kernel timer pulse; signed; mode stays unfollow
 ===== 6. Cancel, supersede, and tighten end a hold =====
-{"type":"mode_request","mode":"discreet","status":"cancelled","seq":467,"ts_ms":1796656406604}
+{"type":"mode_request","mode":"discreet","status":"cancelled","seq":474,"ts_ms":1796658380326}
 cancel with nothing held (ENOENT):
     | cancel: No such file or directory
 uid 220 cannot cancel:
     | cancel: Permission denied
-{"type":"mode_request","mode":"discreet","status":"cancelled","seq":469,"ts_ms":1796656406879}
-{"type":"mode_request","mode":"sharing","status":"cancelled","seq":471,"ts_ms":1796656406967}
-{"type":"mode_request","mode":"discreet","status":"held","seq":467,"ts_ms":1796656406544}
-{"type":"mode_request","mode":"discreet","status":"cancelled","seq":467,"ts_ms":1796656406604}
-{"type":"mode_request","mode":"discreet","status":"held","seq":469,"ts_ms":1796656406828}
-{"type":"mode_request","mode":"discreet","status":"cancelled","seq":469,"ts_ms":1796656406879}
-{"type":"mode_request","mode":"sharing","status":"held","seq":471,"ts_ms":1796656406885}
-{"type":"mode_request","mode":"sharing","status":"cancelled","seq":471,"ts_ms":1796656406967}
+{"type":"mode_request","mode":"discreet","status":"cancelled","seq":476,"ts_ms":1796658380522}
+{"type":"mode_request","mode":"sharing","status":"cancelled","seq":478,"ts_ms":1796658380597}
+{"type":"mode_request","mode":"discreet","status":"held","seq":474,"ts_ms":1796658380287}
+{"type":"mode_request","mode":"discreet","status":"cancelled","seq":474,"ts_ms":1796658380326}
+{"type":"mode_request","mode":"discreet","status":"held","seq":476,"ts_ms":1796658380486}
+{"type":"mode_request","mode":"discreet","status":"cancelled","seq":476,"ts_ms":1796658380522}
+{"type":"mode_request","mode":"sharing","status":"held","seq":478,"ts_ms":1796658380527}
+{"type":"mode_request","mode":"sharing","status":"cancelled","seq":478,"ts_ms":1796658380597}
 PASS 6: cancel (uid 200), supersede and tighten each end the hold with a signed mode-cancel
 ===== 7. Proof line across pending/expired/committed cycles and locd restarts =====
 non-compliant cloud: 0/10 granted, 10/10 explicitly refused
-after unfollow + 10 refused cloud retries: proof since_seq=473 refused=10 cloud_disclosures=0 verified=1
-after held + cancelled requests:  proof since_seq=473 refused=10 cloud_disclosures=0 verified=1
-after 25 more refusals:          proof since_seq=473 refused=35 cloud_disclosures=0 verified=1
-slay -f -s KILL -m pid 51253265 (locd)
-locd restarted: 51253265 -> 59199524
-after SIGKILL + restart:         proof since_seq=473 refused=35 cloud_disclosures=0 verified=1
+after unfollow + 10 refused cloud retries: proof since_seq=480 refused=10 cloud_disclosures=0 verified=1
+after held + cancelled requests:  proof since_seq=480 refused=10 cloud_disclosures=0 verified=1
+after 25 more refusals:          proof since_seq=480 refused=35 cloud_disclosures=0 verified=1
+slay -f -s KILL -m pid 177860625 (locd)
+locd restarted: 177860625 -> 185573393
+after SIGKILL + restart:         proof since_seq=480 refused=35 cloud_disclosures=0 verified=1
 locd: signed 24 cloud refusal(s) left by the previous guardian
-slay -f -s KILL -m pid 59199524 (locd)
-locd restarted: 59199524 -> 59387940
-{"type":"mode_request","mode":"sharing","status":"expired","seq":482,"ts_ms":1796656418904,"cause":"restart"}
-held request seq=482 voided on restart; proof unchanged: proof since_seq=473 refused=35 cloud_disclosures=0 verified=1
-slay -f -s KILL -m pid 59387940 (locd)
-locd restarted: 59387940 -> 59768868
-after commit, 2 cloud reads, restart: proof since_seq=473 refused=35 cloud_disclosures=0 verified=1 (window closed at commit, frozen)
+slay -f -s KILL -m pid 185573393 (locd)
+locd restarted: 185573393 -> 185761826
+{"type":"mode_request","mode":"sharing","status":"expired","seq":489,"ts_ms":1796658392500,"cause":"restart"}
+held request seq=489 voided on restart; proof unchanged: proof since_seq=480 refused=35 cloud_disclosures=0 verified=1
+slay -f -s KILL -m pid 185761826 (locd)
+locd restarted: 185761826 -> 186142754
+after commit, 2 cloud reads, restart: proof since_seq=480 refused=35 cloud_disclosures=0 verified=1 (window closed at commit, frozen)
 PASS 7: proof stable across held/cancelled/expired/voided requests and SIGKILL restarts
 ===== 8. C2: reset_demo goes through locd, signed, held for the in-car confirm =====
 mode=unfollow sos_released=0 fix=1 lat=-33.867270 lon=151.209760 kmh=35 trip=8 ignition=1
@@ -102,22 +102,22 @@ navigation served=0 refused=0
 cloud served=0 refused=0
 insurer served=0 refused=0
 sos served=0 refused=0
-proof since_seq=488 refused=0 cloud_disclosures=0 verified=1
-proof_meta since_ts_ms=1796656419558
-pending mode=sharing since_ts_ms=1796656419612 seq=490 remaining_ms=14967
-489|1796656419609|driver|demo-reset|sharing
-490|1796656419612|driver|mode-request|sharing
-{"ok":true,"entries":494,"bad_entry":null}
-slay -f -s KILL -m pid 59768868 (locd)
-locd restarted: 59768868 -> 60260389
-after reset + confirm + kill_guardian: mode=sharing sos_released=0 fix=1 lat=-33.868820 lon=151.209290 kmh=0 trip=8 ignition=0
-                                     proof since_seq=488 refused=0 cloud_disclosures=0 verified=1 (no active unfollow: sharing reads not counted)
-slay -f -s KILL -m pid 60260389 (locd)
-locd restarted: 60260389 -> 60665892
+proof since_seq=495 refused=0 cloud_disclosures=0 verified=1
+proof_meta since_ts_ms=1796658393163
+pending mode=sharing since_ts_ms=1796658393222 seq=497 remaining_ms=14965
+496|1796658393218|driver|demo-reset|sharing
+497|1796658393222|driver|mode-request|sharing
+{"ok":true,"entries":500,"bad_entry":null}
+slay -f -s KILL -m pid 186142754 (locd)
+locd restarted: 186142754 -> 186634278
+after reset + confirm + kill_guardian: mode=sharing sos_released=0 fix=1 lat=-33.867270 lon=151.209760 kmh=35 trip=8 ignition=1
+                                     proof since_seq=495 refused=0 cloud_disclosures=0 verified=1 (no active unfollow: sharing reads not counted)
+slay -f -s KILL -m pid 186634278 (locd)
+locd restarted: 186634278 -> 187039778
 locd: state file says sharing but the last signed mode is unfollow; using unfollow
 PASS 8: reset signed (driver|demo-reset) and held; commits only on uid 205; unsigned state write rejected
 ===== 9. Ledger verifies =====
-{"ok":true,"entries":496,"bad_entry":null}
+{"ok":true,"entries":502,"bad_entry":null}
 C1 entries signed in this ledger:
       5 driver|demo-reset
      10 driver|mode-cancel
@@ -130,80 +130,80 @@ PASS 9
 Telltale T-CORE-3 on-target acceptance (G0-01 + G0-02)
 QNX qnx-cockpit-b 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
 ===== 1. G0-01: Signed mode receipts and proof line after unfollow + noncompliant retries =====
-after unfollow: proof since_seq=499 refused=0 cloud_disclosures=0 verified=1
+after unfollow: proof since_seq=505 refused=0 cloud_disclosures=0 verified=1
 non-compliant cloud: 0/10 granted, 10/10 explicitly refused
-after 10 retries: proof since_seq=499 refused=10 cloud_disclosures=0 verified=1
-PASS 1: proof line accurate (since_seq=499, refused=10, cloud_disclosures=0, verified=1)
+after 10 retries: proof since_seq=505 refused=11 cloud_disclosures=0 verified=1
+PASS 1: proof line accurate (since_seq=505, refused=11, cloud_disclosures=0, verified=1)
 ===== 2. G0-01: Live ledger verify + data-edit tamper detection (MAC untouched) =====
-{"ok":true,"entries":502,"bad_entry":null}
-Mutated data byte at offset 64320 (entry 494, '0' -> 'X'); MAC unchanged:
-494|1796656420553|cloud|exact|-33.868820,151.209290
-494|1796656420553|cloud|exact|-33.868820,151.20929X
-{"ok":false,"entries":494,"bad_entry":494}
-PASS 2: live ledger verified; 1-byte data-edit tamper detected at entry 494
+{"ok":true,"entries":508,"bad_entry":null}
+Mutated data byte at offset 65175 (entry 500, '0' -> 'X'); MAC unchanged:
+500|1796658394102|cloud|exact|-33.867270,151.209760
+500|1796658394102|cloud|exact|-33.867270,151.20976X
+{"ok":false,"entries":500,"bad_entry":500}
+PASS 2: live ledger verified; 1-byte data-edit tamper detected at entry 500
 ===== 3. G0-01: Refusal coalescing bound (1,000 spammed refusals) =====
-after 1,000 refusals: proof since_seq=506 refused=1000 cloud_disclosures=0 verified=1
+after 1,000 refusals: proof since_seq=512 refused=1000 cloud_disclosures=0 verified=1
 1,000 refusals added 2 coalesced ledger line(s):
-507|1796656431483|guardian|refused|cloud:1
-509|1796656435143|guardian|refused|cloud:999
+514|1796658404967|guardian|refused|cloud:1
+515|1796658408140|guardian|refused|cloud:999
 PASS 3: 1,000 refusals coalesced into 2 signed ledger line(s)
 ===== 4. G0-02: Blocking SOS MsgReply, unblock/disconnect cleanup, and slay locd survival =====
      pid tid name                                                                                   euid prio STATE         
-40579100   1 data/telltale/tt_client                                                                 240  35f REPLY         
-40579100   2 data/telltale/tt_client                                                                 240  35f CONDVAR       
+167186460   1 data/telltale/tt_client                                                                 240  35f REPLY         
+167186460   2 data/telltale/tt_client                                                                 240  35f CONDVAR       
 10 blocked SOS unblock+disconnect cycles completed cleanly (SOS_WAITERS_MAX=8).
-{"type":"crash","latency_us":1235,"ts_ms":1796656436265}
-{"type":"crash","latency_us":1235,"e2e_latency_us":1515,"ts_ms":1796656436263}
-slay -f -s KILL -m pid 60665892 (locd while SOS PID 40579100 is REPLY-blocked)
-locd restarted (60665892 -> 66318372); SOS PID 40579100 survived and re-entered REPLY state.
-{"type":"crash","latency_us":46,"ts_ms":1796656436608}
-{"type":"crash","latency_us":46,"e2e_latency_us":170,"ts_ms":1796656436605}
+{"type":"crash","latency_us":74,"ts_ms":1796658409233}
+{"type":"crash","latency_us":74,"e2e_latency_us":304,"ts_ms":1796658409232}
+slay -f -s KILL -m pid 187039778 (locd while SOS PID 167186460 is REPLY-blocked)
+locd restarted (187039778 -> 192692261); SOS PID 167186460 survived and re-entered REPLY state.
+{"type":"crash","latency_us":40,"ts_ms":1796658409460}
+{"type":"crash","latency_us":40,"e2e_latency_us":150,"ts_ms":1796658409459}
 PASS 4: SOS blocks in REPLY, unblock/disconnect leaks 0 slots, survives slay locd
 ===== 5. G0-02: 20-trial latency_us & e2e_latency_us (emulated QEMU, A/B only) =====
-trial  1: latency_us=39 e2e_latency_us=157
-trial  2: latency_us=48 e2e_latency_us=180
-trial  3: latency_us=54 e2e_latency_us=190
-trial  4: latency_us=42 e2e_latency_us=164
-trial  5: latency_us=53 e2e_latency_us=177
-trial  6: latency_us=82 e2e_latency_us=206
-trial  7: latency_us=46 e2e_latency_us=160
-trial  8: latency_us=59 e2e_latency_us=194
-trial  9: latency_us=48 e2e_latency_us=168
-trial 10: latency_us=40 e2e_latency_us=146
-trial 11: latency_us=38 e2e_latency_us=138
-trial 12: latency_us=39 e2e_latency_us=148
-trial 13: latency_us=39 e2e_latency_us=143
-trial 14: latency_us=38 e2e_latency_us=148
-trial 15: latency_us=37 e2e_latency_us=141
-trial 16: latency_us=38 e2e_latency_us=144
-trial 17: latency_us=41 e2e_latency_us=165
-trial 18: latency_us=42 e2e_latency_us=158
-trial 19: latency_us=46 e2e_latency_us=172
-trial 20: latency_us=38 e2e_latency_us=172
+trial  1: latency_us=40 e2e_latency_us=156
+trial  2: latency_us=42 e2e_latency_us=164
+trial  3: latency_us=39 e2e_latency_us=144
+trial  4: latency_us=38 e2e_latency_us=146
+trial  5: latency_us=38 e2e_latency_us=148
+trial  6: latency_us=38 e2e_latency_us=146
+trial  7: latency_us=48 e2e_latency_us=180
+trial  8: latency_us=38 e2e_latency_us=149
+trial  9: latency_us=39 e2e_latency_us=158
+trial 10: latency_us=38 e2e_latency_us=146
+trial 11: latency_us=38 e2e_latency_us=144
+trial 12: latency_us=40 e2e_latency_us=146
+trial 13: latency_us=40 e2e_latency_us=156
+trial 14: latency_us=52 e2e_latency_us=178
+trial 15: latency_us=39 e2e_latency_us=148
+trial 16: latency_us=38 e2e_latency_us=148
+trial 17: latency_us=39 e2e_latency_us=173
+trial 18: latency_us=38 e2e_latency_us=140
+trial 19: latency_us=38 e2e_latency_us=144
+trial 20: latency_us=46 e2e_latency_us=158
 --- 20-trial summary (emulated, QEMU aarch64le TCG, A/B only) ---
-latency_us     (emulated): n=20 min=37 median=41.5 max=82
-e2e_latency_us (emulated): n=20 min=138 median=162.0 max=206
+latency_us     (emulated): n=20 min=38 median=39.0 max=52
+e2e_latency_us (emulated): n=20 min=140 median=148.0 max=180
 PASS 5: 20 SOS wake-up trials recorded (emulated)
 ===== 6. M1 and M2 device regressions =====
 Telltale M1 on-target acceptance
 QNX qnx-cockpit-b 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
 ===== A1 per-uid precision =====
-mode=unfollow sos_released=0 fix=1 lat=-33.866640 lon=151.209070 kmh=46 trip=14 ignition=1
+mode=unfollow sos_released=0 fix=1 lat=-33.867710 lon=151.206440 kmh=31 trip=14 ignition=1
 Supervised cloud resumed after sharing was enabled.
-uid=210 exact -33.866640,151.209070 46km/h
-uid=220 exact -33.866640,151.209070
-uid=230 speed 35km/h
+uid=210 exact -33.866990,151.207000 29km/h
+uid=220 exact -33.866990,151.207000
+uid=230 speed 29km/h
 uid=240 refused errno=13 (Permission denied)
 uid=300 refused errno=13 (Permission denied)
 uid=220 city -33.9,151.2
 uid=220 refused errno=13 (Permission denied)
 PASS A1
 ===== A2 revoke a held handle and deny 50 retries =====
-held before: uid=220 exact -33.867270,151.209760
+held before: uid=220 exact -33.866390,151.208170
 held step 1: uid=220 refused errno=13 (Permission denied)
 held step 2: uid=220 refused errno=13 (Permission denied)
 non-compliant cloud: 0/50 granted, 50/50 explicitly refused
-uid=210 exact -33.870050,151.207900 38km/h
+uid=210 exact -33.869040,151.208960 18km/h
 PASS A2
 ===== A3 driver and root control and ledger access =====
 mode: Permission denied
@@ -215,71 +215,71 @@ PASS A3
 ===== A4 authenticated crash pulse releases SOS =====
 crash: Permission denied
 uid=240 refused errno=13 (Permission denied)
-uid=240 exact -33.869560,151.206870
+uid=240 exact -33.869620,151.208410
 uid=220 refused errno=13 (Permission denied)
 Pulse to SOS release (QEMU emulated, A/B only)
-{"type":"crash","latency_us":64,"e2e_latency_us":216,"ts_ms":1796656552674}
-{"type":"crash","latency_us":64,"ts_ms":1796656552695}
+{"type":"crash","latency_us":67,"e2e_latency_us":218,"ts_ms":1796658524760}
+{"type":"crash","latency_us":67,"ts_ms":1796658524765}
 PASS A4
 ===== A5 supervised restart, mode restored, SOS still released =====
-slay -f -v -s KILL -m pid 66318372 (locd)
+slay -f -v -s KILL -m pid 192692261 (locd)
 uid=220 refused errno=13 (Permission denied)
-guardian pid 66318372 -> 83140644
-mode=unfollow sos_released=1 fix=1 lat=-33.869560 lon=151.206870 kmh=34 trip=18 ignition=1
+guardian pid 192692261 -> 209723431
+mode=unfollow sos_released=1 fix=1 lat=-33.869620 lon=151.208410 kmh=29 trip=18 ignition=1
 navigation served=0 refused=0
 cloud served=0 refused=1
 insurer served=0 refused=0
 sos served=0 refused=0
-proof since_seq=573 refused=3 cloud_disclosures=0 verified=1
-proof_meta since_ts_ms=1796656552538
-uid=240 exact -33.869560,151.206870
-{"type":"guardian_restart","pid":83140644,"downtime_ms":38,"mode_restored":"unfollow"}
+proof since_seq=579 refused=3 cloud_disclosures=0 verified=1
+proof_meta since_ts_ms=1796658524654
+uid=240 exact -33.869620,151.208410
+{"type":"guardian_restart","pid":209723431,"downtime_ms":37,"mode_restored":"unfollow"}
 PASS A5
 ===== A6 persisted ledger, verified prefix, one-byte tamper detection =====
-All 578 pre-restart receipts match the post-restart prefix byte for byte.
-{"ok":true,"entries":580,"bad_entry":null}
-38 144 60
+All 583 pre-restart receipts match the post-restart prefix byte for byte.
+{"ok":true,"entries":585,"bad_entry":null}
+38 63 60
 {"ok":false,"entries":0,"bad_entry":0}
 PASS A6
 ===== A6 ledger growth policy: one signed receipt lease per flow =====
-5 insurer reads in a row added 1 receipt(s); their disclosure events cite receipt seq: 580 
+5 insurer reads in a row added 1 receipt(s); their disclosure events cite receipt seq: 585 
 uid=220 city -33.9,151.2
 uid=220 city -33.9,151.2
 A precision change (unfollow -> discreet) wrote 1 fresh cloud city receipt(s) before disclosure:
-584|1796656554179|cloud|city|-33.9,151.2
-{"ok":true,"entries":587,"bad_entry":null}
-Ledger grew by 45 receipts during this 53 s run.
+589|1796658525823|cloud|city|-33.9,151.2
+{"ok":true,"entries":591,"bad_entry":null}
+Ledger grew by 43 receipts during this 53 s run.
 PASS A6 growth policy
 ===== A7 target identities and scheduling (build captured separately) =====
-locd: ready pid=83140644 mode=unfollow dispatch_base=25 FIFO
+locd: ready pid=209723431 mode=unfollow dispatch_base=25 FIFO
 locd dispatch thread ran at 15f right after a FIFO 15 nav read (priority inheritance).
-40558612   1 data/telltale/tt_super                                                                    0  30f
-40558612   2 data/telltale/tt_super                                                                    0  10o
-40579093   1 data/telltale/gnss_sim                                                                  250  20f
-40579094   1 data/telltale/crashd                                                                    260  40f
-40579096   1 data/telltale/tt_client                                                                 210  10o
-40579098   1 data/telltale/tt_client                                                                 220  10o
-40579099   1 data/telltale/tt_client                                                                 230  10o
-40579100   1 data/telltale/tt_client                                                                 240  35f
-40579100   2 data/telltale/tt_client                                                                 240  35f
-83140644   1 data/telltale/locd                                                                        0  15f
-83140644   2 data/telltale/locd                                                                        0  40f
+167165972   1 data/telltale/tt_super                                                                    0  30f
+167165972   2 data/telltale/tt_super                                                                    0  10o
+167186453   1 data/telltale/gnss_sim                                                                  250  20f
+167186454   1 data/telltale/crashd                                                                    260  40f
+167186456   1 data/telltale/tt_client                                                                 210  10o
+167186458   1 data/telltale/tt_client                                                                 220  10o
+167186459   1 data/telltale/tt_client                                                                 230  10o
+167186460   1 data/telltale/tt_client                                                                 240  35f
+167186460   2 data/telltale/tt_client                                                                 240  35f
+209723431   1 data/telltale/locd                                                                        0  15f
+209723431   2 data/telltale/locd                                                                        0  40f
 -rw-------  1 root root    32 2026-12-04 18:03 /data/telltale/key
--rw-------  1 root root 74457 2026-12-07 15:15 /data/telltale/ledger.log
--rw-------  1 root root     9 2026-12-07 15:15 /data/telltale/state
+-rw-------  1 root root 75106 2026-12-07 15:48 /data/telltale/ledger.log
+-rw-------  1 root root     9 2026-12-07 15:48 /data/telltale/state
 M1 target checks complete.
 Telltale M2 Part C/D on-target acceptance (/dev/obd + /dev/ble)
 QNX qnx-cockpit-b 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
 ===== 1. Metadata stat/ls -l (F1 parity) and process table =====
--r--r--r--  1 280  280  0 2026-12-07 15:11 /dev/ble
--rw-rw-rw-  1 root root 0 2026-12-07 15:11 /dev/obd
--r--r--r--  1 280  280  0 2026-12-07 15:11 /dev/ble
--rw-rw-rw-  1 root root 0 2026-12-07 15:11 /dev/obd
-40579103   1 data/telltale/obd_gw                                                                      0  10f
-40579104   1 data/telltale/obd_sim                                                                   270  10o
-40583187   1 data/telltale/obd_sim                                                                   271  10o
-40583202   1 data/telltale/ble_sim                                                                   280  10o
-40583202   2 data/telltale/ble_sim                                                                   280  10o
+-r--r--r--  1 280  280  0 2026-12-07 15:44 /dev/ble
+-rw-rw-rw-  1 root root 0 2026-12-07 15:44 /dev/obd
+-r--r--r--  1 280  280  0 2026-12-07 15:44 /dev/ble
+-rw-rw-rw-  1 root root 0 2026-12-07 15:44 /dev/obd
+167186463   1 data/telltale/obd_gw                                                                      0  10f
+167186464   1 data/telltale/obd_sim                                                                   270  10o
+167186465   1 data/telltale/obd_sim                                                                   271  10o
+167186467   1 data/telltale/ble_sim                                                                   280  10o
+167186467   2 data/telltale/ble_sim                                                                   280  10o
 PASS 1: metadata stat clean; obd_gw(0/FIFO), obd_sim(270,271/OTHER), ble_sim(280/OTHER) active
 ===== 2. Part C: OBD scanner known, dongle flagged, kernel identity enforced =====
 normalized: dongle was blocked by an earlier run; unblocked via locd + in-car confirm
@@ -295,9 +295,9 @@ PASS 2: scanner known, dongle flagged, spoofed role & non-driver control refused
 {"device":"unknown-dongle","uid":271,"requests":26,"last_pid":"vin","status":"blocked"}
 uid=271 refused errno=13 (Permission denied)
 uid=270 vin TELLTALE-SYNTH-001
-obd_gw restart (40579103 -> 84750374) restored block fail-closed; direct /dev/obd control active
-pending obd_unblock uid=271 since_ts_ms=1796656556520 seq=590 remaining_ms=14974
-in-car confirm: switch to OBD unblock (request seq=590, 14938 ms left)
+obd_gw restart (167186463 -> 211337253) restored block fail-closed; direct /dev/obd control active
+pending obd_unblock uid=271 since_ts_ms=1796658527189 seq=594 remaining_ms=14983
+in-car confirm: switch to OBD unblock (request seq=594, 14962 ms left)
 committed: OBD unblock
 {"device":"scanner","uid":270,"requests":0,"last_pid":"none","status":"known"}
 {"device":"unknown-dongle","uid":271,"requests":1,"last_pid":"gps","status":"flagged"}
@@ -316,4 +316,4 @@ PASS 4: BLE unknown-1 flagged across trips, known items quiet, /dev/ble protecte
 M2 Parts C+D device checks complete.
 T-CORE-3 acceptance suite complete.
 C1 acceptance suite complete.
-### exit=0 (168 s)
+### exit=0 (165 s)

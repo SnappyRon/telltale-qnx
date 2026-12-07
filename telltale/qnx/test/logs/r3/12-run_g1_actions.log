@@ -1,4 +1,4 @@
-### suite=run_g1_actions git af1a932 target B (ssh 2223) 2026-12-07T15:12:56Z
+### suite=run_g1_actions git d209e58 target B (ssh 2223) 2026-12-07T15:45:52Z
 Telltale G1 actions on-target checks (G1-01, G1-04)
 allowlist file: localhost:9091 127.0.0.1:9091 
 ===== G1-01: fixed Host allowlist on EVERY request =====
@@ -16,13 +16,13 @@ POST Host+Origin = forwarded localhost:9091 (allowed)      HTTP 200
 bad-host refusals logged in super.log (cumulative): 7
 PASS G1-01
 ===== G1-04: BLE events keep flowing after events.jsonl rotation =====
-before: inode=878 size=26135 bytes
-padded to 449973 bytes; waiting for tt_super to rotate
-after:  inode=878 size=449973 bytes; events.1.jsonl=1075948 bytes
--rw-r-----  1 root 200 1075948 2026-12-07 15:12 /data/telltale/events.1.jsonl
--rw-r-----  1 root 200  449973 2026-12-07 15:12 /data/telltale/events.jsonl
+before: inode=1030 size=26223 bytes
+padded to 449880 bytes; waiting for tt_super to rotate
+after:  inode=1030 size=449880 bytes; events.1.jsonl=1076036 bytes
+-rw-r-----  1 root 200 1076036 2026-12-07 15:45 /data/telltale/events.1.jsonl
+-rw-r-----  1 root 200  449880 2026-12-07 15:45 /data/telltale/events.jsonl
 first ble event after rotation (written by ble_sim, uid 280, on its original fd):
 {"type":"ble","tag":"unknown-1","trips_seen":10,"status":"flagged"}
 PASS G1-04
 G1 actions checks complete.
-### exit=0 (14 s)
+### exit=0 (11 s)

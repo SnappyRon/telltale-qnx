@@ -540,3 +540,5 @@ Evidence: `test/R3_RESULTS.md` (rewritten from raw logs only) and the raw logs i
 **ble_sim (Q-DQ):** `days` is at most 4 seed days plus one per 24 h of uptime (CLOCK_MONOTONIC). Trips keep the simulator cadence.
 
 **Rule text (Q-DQ):** the text after the prefix starts with a capital, counts pluralise in `fact_render`, and a single receipt reads "receipt #N".
+
+**Proof replay (Captain add-on, d209e58):** `ledger.c` `tt_ledger_scan` no longer counts `cloud` receipts whose data starts with `syn@` (the guardian's seeded synthetic week) as cloud disclosures since Unfollow, so after a locd restart the replayed proof matches locd's live count. Regression: `test/run_proof.sh` (Unfollow -> seed -> kill_guardian, plus an independent ledger recount). It makes a real cloud read in Sharing, so run it after `run_ai.sh`, which needs a clean ledger.
