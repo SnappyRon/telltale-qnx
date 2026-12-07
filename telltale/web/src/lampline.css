@@ -3756,7 +3756,7 @@ button.ll-ai-text:focus-visible {
 }
 
 /* DQ X1: no hidden inner scroll. The one-viewport X-ray (W8) holds only where everything fits
-   (1920×1080, measured 0 inner overflow). On laptops and short screens the X-ray takes its natural
+   (1920×1080: the fit harness finds 0 inner overflow). On laptops and short screens the X-ray takes its natural
    height again: no column ever scrolls inside itself, the key mechanism (crashd, MsgSendPulse, the
    approved AI sentence) sits in the first viewport, and only a tall moment scrolls the page.
    Laptop density keeps most states inside the frame. */
