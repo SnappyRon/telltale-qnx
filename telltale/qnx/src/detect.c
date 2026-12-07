@@ -532,7 +532,7 @@ struct insight {
     uint64_t chain_head;   /* verified ledger entries when accepted */
     char receipts[40];     /* "#a-#b" when F1 is cited */
     bool stale;            /* G3a-07: a cited fact changed since checked */
-    char sig[96];          /* cited fact values when accepted (stale check) */
+    char sig[320];         /* cited fact values when accepted (stale check) */
 };
 static struct insight ai_insights[AI_MAX], rules_insights[3];
 static unsigned ai_next, insight_counter;
@@ -647,6 +647,7 @@ static void cite(char *cited, size_t cap, const char *fid)
  * renders a value must match one fixed pattern taken from the fact it cites:
  *
  *   F1: [Between {start_h} and {end_h},] SUBJECT1 VERB1 COUNT1 [MODS]
+ *       (a window on a count requires "on {F1.nights}", R3F-03)
  *       | SUBJECT1 VERB1o OBJECT1 MODS
  *       MODS (each at most once, any order): on {F1.nights}
  *            | between {F1.window_start_h} and {F1.window_end_h}
@@ -823,11 +824,12 @@ static bool g_clause_f1(const struct facts *f, const struct gtok *t, int i, int 
 {
     static const char *const subj[] = {"the cloud", "the cloud service", "the cloud provider",
                                        "the cloud server", "the cloud app"};
-    static const char *const verb_count[] = {"received", "reads", "read", "collected", "requested", "got"};
-    static const char *const verb_obj[] = {"received", "reads", "read", "collected", "requested",
-                                           "polled", "accessed"};
-    static const char *const obj[] = {"the car's location", "this car's location", "your car's location",
-                                      "your location", "the location"};
+    /* R3F-01/04 (Codex-1): F1 is "the cloud received signed receipts for
+     * this car's location". One action (received/read), no request or
+     * collection wording, no personal ("your") object. */
+    static const char *const verb_count[] = {"received", "reads", "read"};
+    static const char *const verb_obj[] = {"received", "reads", "read"};
+    static const char *const obj[] = {"the car's location", "this car's location"};
     bool win = false, on = false, cite = false, main_value = false;
     if (g_window(t, end, i) && gp(t, end, i + 4, ',')) {
         win = true;
@@ -860,6 +862,10 @@ static bool g_clause_f1(const struct facts *f, const struct gtok *t, int i, int 
             return false;
         }
     }
+    /* R3F-03: a count with an hour window must also say on how many nights,
+     * or "between midnight and 5 am, 84 receipts" reads as one night. */
+    if (main_value && win && !on)
+        return false;
     return main_value || on || win || cite;
 }
 
@@ -1081,8 +1087,13 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
                 seq = u;
                 close = e + 1;
             } else {
+                /* R3F-05/06 (Codex-1): a literal number inside the F1 range need not
+                 * be an F1 receipt, and strtoull accepts "+12"/" 12". AI text may cite
+                 * only [#{F1.seq_from}] / [#{F1.seq_to}], which ARE F1 receipts. */
+                if (!internal)
+                    REASON("literal receipt numbers are not allowed; cite [#{F1.seq_from}] or [#{F1.seq_to}]");
                 seq = strtoull(p + 2, &end, 10);
-                if (end == p + 2 || *end != ']') {
+                if (end == p + 2 || *end != ']' || !isdigit((unsigned char)p[2])) {
                     REASON("malformed receipt citation");
                     break;
                 }
@@ -1243,17 +1254,24 @@ static void emit_refusal(const char *source, const char *first_reason)
 }
 
 /* G3a-03/07: labels and provenance from the cited facts. */
+/* R3F-07 (Codex-1): the signature holds EVERY field of each cited fact plus
+ * the verification state, so a changed status/tag/device/breakdown or a failed
+ * chain marks the insight stale. Truncation makes it fail closed (always stale). */
 static void fact_sig(const struct facts *f, const char *cited, char *out, size_t cap)
 {
-    int n = 0;
-    out[0] = '\0';
-    if (strstr(cited, "F1") && f->f1)
-        n += snprintf(out + n, cap - (size_t)n, "F1:%" PRIu64 "/%" PRIu64 "/%" PRIu64 "-%" PRIu64 ";",
-                      f->f1_count, f->f1_nights, f->f1_seq_from, f->f1_seq_to);
-    if (strstr(cited, "F2") && f->f2 && n >= 0 && (size_t)n < cap)
-        n += snprintf(out + n, cap - (size_t)n, "F2:%" PRIu64 "/%" PRIu64 ";", f->f2_trips, f->f2_days);
-    if (strstr(cited, "F3") && f->f3 && n >= 0 && (size_t)n < cap)
-        (void)snprintf(out + n, cap - (size_t)n, "F3:%" PRIu64 ";", f->f3_requests);
+    int n = snprintf(out, cap, "chain:%d;", f->chain_ok ? 1 : 0);
+    if (n >= 0 && (size_t)n < cap && strstr(cited, "F1"))
+        n += snprintf(out + n, cap - (size_t)n, "F1:%d:%" PRIu64 "/%" PRIu64 "/%" PRIu64 "/%" PRIu64 "/%" PRIu64
+                      "-%" PRIu64 "/%d%d;", f->f1, f->f1_count, f->f1_count_live, f->f1_count_synthetic,
+                      f->f1_nights, f->f1_seq_from, f->f1_seq_to, f->f1_synthetic, f->f1_mixed);
+    if (n >= 0 && (size_t)n < cap && strstr(cited, "F2"))
+        n += snprintf(out + n, cap - (size_t)n, "F2:%d:%s/%" PRIu64 "/%" PRIu64 ";", f->f2, f->f2_tag,
+                      f->f2_trips, f->f2_days);
+    if (n >= 0 && (size_t)n < cap && strstr(cited, "F3"))
+        n += snprintf(out + n, cap - (size_t)n, "F3:%d:%s/%" PRIu64 "/%" PRIu64 "/%s;", f->f3, f->f3_device,
+                      f->f3_uid, f->f3_requests, f->f3_status);
+    if (n < 0 || (size_t)n >= cap)
+        snprintf(out, cap, "!truncated");
 }
 
 static void label_insight(struct insight *in, const struct facts *f)
@@ -1355,9 +1373,9 @@ static int insight_json(const struct insight *in, char *out, size_t cap)
     char esc[TEXT_MAX * 2];
     json_escape(esc, sizeof esc, in->text);
     /* G3a-07: stale when a cited fact has changed since the insight was checked. */
-    char now_sig[96];
+    char now_sig[320];
     fact_sig(&cur, in->facts, now_sig, sizeof now_sig);
-    bool stale = strcmp(now_sig, in->sig) != 0;
+    bool stale = strcmp(now_sig, in->sig) != 0 || strcmp(in->sig, "!truncated") == 0;
     /* "verified" states the referee's scope honestly: it checks every number
      * and receipt against facts and the signed chain, not interpretations. */
     return snprintf(out, cap, "{\"id\":\"%s\",\"source\":\"%s\",\"facts\":\"%s\",\"text\":\"%s\","

@@ -495,7 +495,8 @@ f1from=$(jnum "$work/f1r4" seq_from); f1to=$(jnum "$work/f1r4" seq_to)
 echo "F1 receipts now #$f1from..#$f1to"
 ok_insight "R4 control template" "The cloud received {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])."
 ok_insight "R4 control window+range" "The cloud service received {F1.count} on {F1.nights} between {F1.window_start_h} and {F1.window_end_h} (receipts [#{F1.seq_from}] to [#{F1.seq_to}])."
-ok_insight "R4 control literal range" "The cloud read the car's location on {F1.nights} (receipts [#$f1from] to [#$f1to])."
+# R3F-05/06: literal receipt numbers are no longer accepted from the AI (even genuine F1 endpoints).
+expect_reject "R4 literal range (was control)" "The cloud read the car's location on {F1.nights} (receipts [#$f1from] to [#$f1to])." "literal receipt numbers are not allowed"
 ok_insight "R4 control F2 subject" "An unknown tag ({F2.tag}) was seen on {F2.trips} across {F2.days}."
 ok_insight "R4 control F3 device" "{F3.device} ({F3.uid}) made {F3.requests}."
 expect_reject "R4 prose + value (G6)" "The car's location was shared with the cloud service; the cloud received {F1.count}." "free prose is not allowed in an insight (G6)"
@@ -541,4 +542,79 @@ expect_reject "reorder hours 2" "The cloud received {F1.count} between {F1.windo
 expect_reject "reorder seq" "The cloud received {F1.count} on {F1.nights} (receipts [#{F1.seq_to}] to [#{F1.seq_from}])." "receipt range must run from the lower"
 expect_reject "reorder seq literal" "The cloud received {F1.count} on {F1.nights} (receipts [#$f1to] to [#$f1from])." "receipt range must run from the lower"
 echo "PASS A12"
+echo "===== A13. R4: Codex-1 adversarial review (CODEX-R3FIX-adversarial.md R3F-01..07) ====="
+G="does not match an allowed value pattern"
+echo "--- R3F-01 actor / action / direction ---"
+expect_reject "R3F-01 other actor" "The insurer received {F1.count} on {F1.nights}." "$G"
+expect_reject "R3F-01 reversed direction" "The car received {F1.count} from the cloud." "$G"
+expect_reject "R3F-01 cloud sent" "The cloud sent {F1.count} on {F1.nights}." "$G"
+expect_reject "R3F-01 requested as disclosure" "The cloud requested {F1.count} on {F1.nights}." "$G"
+expect_reject "R3F-01 collected" "The cloud collected {F1.count} on {F1.nights}." "$G"
+expect_reject "R3F-01 person + citation" "The driver read the car's location (receipt [#{F1.seq_from}])." "$G"
+expect_reject "R3F-01 device received requests" "An unknown device ({F3.uid}) received {F3.requests}." "$G"
+expect_reject "R3F-01 F3 count to cloud" "The cloud received {F3.requests}." "may not share a sentence with 'cloud'"
+expect_reject "R3F-01 F1 count to tag" "An unknown tag ({F2.tag}) received {F1.count}." "$G"
+expect_reject "R3F-01 F1 count to device" "{F3.device} made {F1.count}." "$G"
+echo "--- R3F-02 quantity drift / role swap ---"
+expect_reject "R3F-02 nights as count" "The cloud received {F1.nights} on {F1.count}." "$G"
+expect_reject "R3F-02 days as trips" "{F2.tag} was seen on {F2.days} across {F2.trips}." "$G"
+expect_reject "R3F-02 component + total" "The cloud received {F1.count_live}. The cloud received {F1.count}." "per insight (G2)"
+expect_reject "R3F-02 F1 and F2 one sentence" "The cloud received {F1.count} on {F1.nights}; {F2.tag} was seen on {F2.trips}." "may not share a sentence with 'cloud'"
+expect_reject "R3F-02 bound" "The cloud received at most {F1.count}." "$G"
+echo "--- R3F-03 time / rate by order and punctuation ---"
+expect_reject "R3F-03 window without nights" "Between {F1.window_start_h} and {F1.window_end_h}, the cloud received {F1.count}." "$G"
+expect_reject "R3F-03 window without nights 2" "The cloud received {F1.count} between {F1.window_start_h} and {F1.window_end_h}." "$G"
+expect_reject "R3F-03 front-loaded recency" "Recently, the cloud received {F1.count} on {F1.nights}." "$G"
+expect_reject "R3F-03 front-loaded night" "Last night, the cloud received {F1.count}." "time word 'night' in an insight with a rendered value"
+expect_reject "R3F-03 parking frame" "While the car was parking, the cloud received {F1.count} on {F1.nights}." "$G"
+expect_reject "R3F-03 later clause" "The cloud received {F1.count}; still now." "free prose is not allowed in an insight (G6)"
+echo "--- R3F-04 personal allegations ---"
+expect_reject "R3F-04 your location" "The cloud read your location on {F1.nights}." "$G"
+expect_reject "R3F-04 your car's location" "The cloud read your car's location (receipt [#{F1.seq_from}])." "$G"
+expect_reject "R3F-04 a person" "Your partner read the car's location on {F1.nights}." "$G"
+expect_reject "R3F-04 still tracking" "The cloud is still tracking you: {F1.count}." "$G"
+echo "--- R3F-05 / R3F-06 receipts ---"
+expect_reject "R3F-05 literal genuine receipt" "The cloud read the car's location (receipt [#$f1from])." "literal receipt numbers are not allowed"
+expect_reject "R3F-05 same receipt twice" "The cloud read the car's location (receipt [#{F1.seq_from}]) (receipt [#{F1.seq_from}])." "is used twice"
+expect_reject "R3F-05 range of one receipt" "The cloud received {F1.count} on {F1.nights} (receipts [#{F1.seq_from}] to [#{F1.seq_from}])." "is used twice"
+expect_reject "R3F-05 bare receipt field" "The cloud read {F1.seq_from}." "$G"
+expect_reject "R3F-06 signed literal" "The cloud read the car's location (receipt [#+$f1from])." "literal receipt numbers are not allowed"
+expect_reject "R3F-06 spaced literal" "The cloud read the car's location (receipt [# $f1from])." "literal receipt numbers are not allowed"
+body_post() { # LABEL BODY EXPECTED-HTTP
+    printf '%s' "$2" >"$work/req"
+    code=$("$CURL" -sS -o "$work/resp" -w '%{http_code}' -X POST "$URL/api/insights" \
+        -H 'Origin: http://127.0.0.1:9090' -H 'Content-Type: application/json' \
+        -H 'X-Telltale-Driver: 1' --data-binary "@$work/req")
+    printf '%-28s HTTP %s %s\n' "$1" "$code" "$(cat "$work/resp")"
+    [ "$code" = "$3" ] || fail "$1: expected HTTP $3"
+}
+T='The cloud received {F1.count} on {F1.nights}.'
+body_post "R3F-06 extra key" "{\"text\":\"$T\",\"x\":1}" 400
+body_post "R3F-06 decoy key first" "{\"note\":\"\\\"text\\\":\\\"x\\\"\",\"text\":\"$T\"}" 400
+body_post "R3F-06 trailing data" "{\"text\":\"$T\"} {\"text\":\"x\"}" 400
+body_post "R3F-06 exact shape + spaces" "{ \"text\" : \"$T\" }" 200
+echo "--- R3F-07 stale covers every cited field ---"
+fq() { "$CURL" -fsS "$URL/api/facts" | tr '}' '\n' | grep '"id":"F3"' | sed -n 's/.*"requests":\([0-9]*\).*/\1/p'; }
+ctl() { "$CURL" -sS -X POST "$URL/api/control" -H 'Origin: http://127.0.0.1:9090' -H 'Content-Type: application/json' \
+        -H 'X-Telltale-Driver: 1' -d "{\"action\":\"$1\"}"; echo; }
+ctl obd_unblock >/dev/null; if grep -q '^pending ' /dev/location-ctl; then "$CTL" confirm >/dev/null; fi
+r0=$(fq)
+# The insight cites F3 (uid, requests). Its status is not in the text, but
+# F3's status is part of the cited fact, so a status change must mark it stale.
+code=$(post_insight "An unknown device ({F3.uid}) made {F3.requests}.")
+cat "$work/resp"; echo
+[ "$code" = 200 ] || fail "R3F-07 control insight not accepted"
+sid=$(sed -n 's/.*"id":"\(I[0-9]*\)".*/\1/p' "$work/resp")
+"$CURL" -fsS "$URL/api/insights" | tr '\n' ' ' | grep -o "{\"id\":\"$sid\"[^}]*}" | tee "$work/s0"
+grep -q '"stale":false' "$work/s0" || fail "R3F-07 fresh insight is stale"
+grep dongle /dev/obd
+ctl obd_block
+grep dongle /dev/obd
+r1=$(fq)
+"$CURL" -fsS "$URL/api/insights" | tr '\n' ' ' | grep -o "{\"id\":\"$sid\"[^}]*}" | tee "$work/s1"
+echo "F3 requests before=$r0 after=$r1 (must be equal for the check to isolate the status change)"
+[ "$r0" = "$r1" ] || fail "R3F-07 inconclusive: F3 requests changed during the check"
+grep -q '"stale":true' "$work/s1" || fail "R3F-07 status change did not mark the F3 insight stale"
+ctl obd_unblock; if grep -q '^pending ' /dev/location-ctl; then "$CTL" confirm; fi
+echo "PASS A13"
 echo "T-AI-1 acceptance suite complete."
