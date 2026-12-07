@@ -3990,3 +3990,33 @@ button.ll-ai-text:focus-visible {
 .ll-lamp {
   position: relative;
 }
+
+/* DQ-3b 2: at laptop widths (no accepted column) the rejection card spans the band in two columns
+   (wording | reasons, three lines each), so Verify Chain, Tamper test and INJECT stay inside the
+   900 px frame at 1440. Every reason stays fully readable (wraps, never ellipsized). */
+@media (max-width: 1799px) {
+  .ll-ai-band {
+    padding-top: 2px;
+    gap: 4px;
+  }
+  .ll-xray-center {
+    padding-bottom: 2px;
+  }
+  .ll-ai-rejected {
+    grid-column: 1 / -1;
+  }
+  .ll-ai-reject-card {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    column-gap: 18px;
+    row-gap: 0;
+    align-items: start;
+    padding: 3px 12px;
+    line-height: 1.25;
+  }
+  .ll-ai-reject-card > * { grid-column: 1; margin-bottom: 0; }
+  .ll-ai-reject-card > .ll-ai-struck,
+  .ll-ai-reject-card > .ll-ai-struck-ph { font-size: 14px; }
+  .ll-ai-reject-card > .ll-ai-reasons,
+  .ll-ai-reject-card > .ll-muted-sm { grid-column: 2; grid-row: 1 / span 3; gap: 0; }
+}
