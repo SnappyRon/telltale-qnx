@@ -1,0 +1,34 @@
+### build of fc04aea (uncommitted changes: 0) 2026-12-07T15:11:07Z
+make: Entering directory '/Users/ronalbert/Personal Projects/QNX-hackathon-worktrees/r2/telltale/qnx'
+rm -rf build
+make: Leaving directory '/Users/ronalbert/Personal Projects/QNX-hackathon-worktrees/r2/telltale/qnx'
+make: Entering directory '/Users/ronalbert/Personal Projects/QNX-hackathon-worktrees/r2/telltale/qnx'
+mkdir -p build
+qcc -Vgcc_ntoaarch64le -D_QNX_SOURCE -Iinclude -DTT_DEMO_BUILD  -std=gnu17 -O2 -Wall -Wextra -Werror -MMD -MP -c src/detect.c -o build/detect.o
+qcc -Vgcc_ntoaarch64le -D_QNX_SOURCE -Iinclude -DTT_DEMO_BUILD  -std=gnu17 -O2 -Wall -Wextra -Werror -MMD -MP -c src/common.c -o build/common.o
+qcc -Vgcc_ntoaarch64le -D_QNX_SOURCE -Iinclude -DTT_DEMO_BUILD  -std=gnu17 -O2 -Wall -Wextra -Werror -MMD -MP -c src/events.c -o build/events.o
+qcc -Vgcc_ntoaarch64le -D_QNX_SOURCE -Iinclude -DTT_DEMO_BUILD  -std=gnu17 -O2 -Wall -Wextra -Werror -MMD -MP -c src/ledger.c -o build/ledger.o
+qcc -Vgcc_ntoaarch64le -D_QNX_SOURCE -Iinclude -DTT_DEMO_BUILD  -I../../qnx_core/include -std=gnu17 -O2 -Wall -Wextra -Werror -c ../../qnx_core/src/sha256.c -o build/sha256.o
+qcc -Vgcc_ntoaarch64le build/detect.o build/common.o build/events.o build/ledger.o build/sha256.o  -o build/tt_detect
+qcc -Vgcc_ntoaarch64le -D_QNX_SOURCE -Iinclude -DTT_DEMO_BUILD  -std=gnu17 -O2 -Wall -Wextra -Werror -MMD -MP -c src/locd.c -o build/locd.o
+qcc -Vgcc_ntoaarch64le -D_QNX_SOURCE -Iinclude -DTT_DEMO_BUILD  -std=gnu17 -O2 -Wall -Wextra -Werror -MMD -MP -c src/ipc.c -o build/ipc.o
+qcc -Vgcc_ntoaarch64le build/locd.o build/common.o build/ipc.o build/events.o build/ledger.o build/sha256.o  -o build/locd
+qcc -Vgcc_ntoaarch64le -D_QNX_SOURCE -Iinclude -DTT_DEMO_BUILD  -std=gnu17 -O2 -Wall -Wextra -Werror -MMD -MP -c src/gnss_sim.c -o build/gnss_sim.o
+qcc -Vgcc_ntoaarch64le build/gnss_sim.o build/common.o build/ipc.o  -o build/gnss_sim
+qcc -Vgcc_ntoaarch64le -D_QNX_SOURCE -Iinclude -DTT_DEMO_BUILD  -std=gnu17 -O2 -Wall -Wextra -Werror -MMD -MP -c src/clients.c -o build/clients.o
+qcc -Vgcc_ntoaarch64le build/clients.o build/common.o  -o build/tt_client
+qcc -Vgcc_ntoaarch64le -D_QNX_SOURCE -Iinclude -DTT_DEMO_BUILD  -std=gnu17 -O2 -Wall -Wextra -Werror -MMD -MP -c src/crashd.c -o build/crashd.o
+qcc -Vgcc_ntoaarch64le build/crashd.o build/common.o build/ipc.o  -o build/crashd
+qcc -Vgcc_ntoaarch64le -D_QNX_SOURCE -Iinclude -DTT_DEMO_BUILD  -std=gnu17 -O2 -Wall -Wextra -Werror -MMD -MP -c src/tt_super.c -o build/tt_super.o
+qcc -Vgcc_ntoaarch64le build/tt_super.o build/common.o build/ipc.o build/events.o build/ledger.o build/sha256.o  -o build/tt_super
+qcc -Vgcc_ntoaarch64le -D_QNX_SOURCE -Iinclude -DTT_DEMO_BUILD  -std=gnu17 -O2 -Wall -Wextra -Werror -MMD -MP -c src/ttctl.c -o build/ttctl.o
+qcc -Vgcc_ntoaarch64le build/ttctl.o build/common.o build/ipc.o build/ledger.o build/sha256.o  -o build/ttctl
+qcc -Vgcc_ntoaarch64le -D_QNX_SOURCE -Iinclude -DTT_DEMO_BUILD  -std=gnu17 -O2 -Wall -Wextra -Werror -MMD -MP -c src/tt_httpd.c -o build/tt_httpd.o
+src/tt_httpd.c: In function 'dispatch_http':
+src/tt_httpd.c:2350:17: error: "/*" within comment [-Werror=comment]
+ 2350 |          * /mock/* on QNX), so answer 404; /api/ GET resources answer 405. */
+      |                  
+cc1: all warnings being treated as errors
+make: *** [Makefile:15: build/tt_httpd.o] Error 1
+make: Leaving directory '/Users/ronalbert/Personal Projects/QNX-hackathon-worktrees/r2/telltale/qnx'
+### exit=2

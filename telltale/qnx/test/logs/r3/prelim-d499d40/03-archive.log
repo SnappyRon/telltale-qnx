@@ -1,0 +1,12 @@
+QNX_TELEMETRY_PORT=9091
+QNX_SSH_PORT=2223
+stopping tt_super pid=1187860 (SIGTERM)
+0
+archived to /data/telltale/archive-pre-r3fix-final-1796655854
+detect.log
+events.jsonl
+ledger.count
+ledger.log
+runtime
+super.log
+super.state

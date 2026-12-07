@@ -1,0 +1,17 @@
+QNX_HOSTNAME=qnx-cockpit-b
+QNX_TELEMETRY_PORT=9091
+QNX_GUEST_MAC=52:54:00:b4:ae:65
+QNX_SSH_PORT=2223
+QNX_TARGET_DIR=/Users/ronalbert/qnx-targets/qemu-aarch64le-b
+0
+archived to /data/telltale/archive-pre-r3fix-1796655772
+detect.log
+events.1.jsonl
+events.jsonl
+ledger.count
+ledger.log
+obd_blocked
+runtime
+state
+super.log
+super.state

@@ -1,0 +1,61 @@
+### suite=run_c1 git d499d40 target B (ssh 2223) 2026-12-07T15:05:42Z
+Telltale C1/C2/F03 on-target acceptance (pending loosening, in-car confirm)
+QNX qnx-cockpit-b 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
+-rw-rw-rw-  1 root root 0 2026-12-07 15:05 /dev/location-confirm
+===== 1. A loosening is held, not applied =====
+mode=unfollow sos_released=0 fix=1 lat=-33.867270 lon=151.209760 kmh=35 trip=6 ignition=1
+navigation served=10 refused=0
+cloud served=0 refused=0
+insurer served=10 refused=0
+sos served=0 refused=0
+proof since_seq=445 refused=0 cloud_disclosures=0 verified=1
+proof_meta since_ts_ms=1796655942184
+pending mode=sharing since_ts_ms=1796655942237 seq=446 remaining_ms=14972
+{"type":"mode_request","mode":"sharing","status":"held","seq":446,"ts_ms":1796655942237}
+cloud while the request is held (must be refused):
+    | uid=220 refused errno=13 (Permission denied)
+PASS 1: request seq=446 held; mode stays unfollow; signed driver|mode-request|sharing; held event
+===== 2. Every uid other than 205 is refused (EACCES, logged) =====
+uid 200 (driver UI) runs ttctl confirm:
+    | Refused: only the in-car control identity (uid 205) may confirm. Nothing changed.
+uid 220 (cloud) runs ttctl confirm:
+    | Refused: only the in-car control identity (uid 205) may confirm. Nothing changed.
+root writes the confirm path directly (not the in-car uid):
+    | sh: cannot create /dev/location-confirm: Permission denied
+uid 200 writes the confirm path directly:
+    | sh: cannot create /dev/location-confirm: Permission denied
+uid 200 reads the confirm path:
+    | cat: /dev/location-confirm: Permission denied
+not-in-car refusal events: 5
+{"type":"refusal","client":"uid-0","reason":"not-in-car","ts_ms":1796655942547}
+{"type":"refusal","client":"uid-200","reason":"not-in-car","ts_ms":1796655942492}
+{"type":"refusal","client":"uid-220","reason":"not-in-car","ts_ms":1796655942522}
+448|1796655942492|uid-200|confirm-refused|sharing:446
+locd: refused in-car confirm from uid=0 (only uid 205)
+locd: refused in-car confirm from uid=200 (only uid 205)
+locd: refused in-car confirm from uid=200 (only uid 205)
+uid 205 names a stale request (ESTALE):
+    | confirm: Potentially recoverable i/o error
+PASS 2: uids 0/200/220 refused with EACCES; 5 refusal events; 1 signed confirm-refused (bounded)
+===== 3. The in-car uid 205 confirms -> committed =====
+    | in-car confirm: switch to sharing (request seq=446, 14341 ms left)
+    | committed: mode=sharing
+mode=sharing sos_released=0 fix=1 lat=-33.868140 lon=151.209470 kmh=20 trip=6 ignition=1
+navigation served=11 refused=0
+cloud served=0 refused=1
+insurer served=11 refused=0
+sos served=0 refused=0
+proof since_seq=445 refused=1 cloud_disclosures=0 verified=1
+proof_meta since_ts_ms=1796655942184
+449|1796655942895|in-car|mode-confirm|sharing:446
+450|1796655942899|driver|mode|sharing
+{"type":"mode_request","mode":"sharing","status":"committed","seq":446,"ts_ms":1796655942895}
+{"type":"mode","mode":"sharing"}
+    | uid=220 exact -33.868140,151.209470
+PASS 3: request seq=446 committed by uid 205; signed in-car|mode-confirm + driver|mode|sharing; committed event
+===== 4. Tightening stays immediate =====
+proof since_seq=452 refused=0 cloud_disclosures=0 verified=1
+PASS 4: sharing->unfollow and sharing->discreet applied at once, no hold; unfollow window starts at seq 457
+===== 5. No confirm within 15 s -> expired =====
+FAIL: deadline waiting for expired
+### exit=1 (33 s)
