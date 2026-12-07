@@ -397,8 +397,8 @@ export function XrayView({
               <div class="ll-xheld-box" role="status" data-testid="xray-pending-box">
                 {/* DQ W8: one row plus one line, so a held request fits the 1920×1080 frame. */}
                 <div class="ll-xheld-top">
-                  <span class="ll-chip ll-chip--cyan">⧗ HELD IN LOCD</span>
-                  <span class="ll-mono-muted">#{state.pending.seq}</span>
+                  {/* DQ X4: the locd banner is this view's one HELD marker; this is plain text. */}
+                  <span class="ll-mono-sm">Request #{state.pending.seq} in locd</span>
                   <button
                     type="button"
                     class="ll-btn ll-btn--outline ll-btn--sm"
@@ -644,7 +644,9 @@ export function XrayView({
               <div class="ll-locd-callout">UID VIA CONNECTCLIENTINFO</div>
 
               {state.pending && (
-                <div class="ll-locd-banner ll-locd-banner--cyan">⧗ 1 REQUEST HELD</div>
+                <div class="ll-locd-banner ll-locd-banner--cyan" data-testid="held-marker">
+                  ⧗ HELD · #{state.pending.seq} · NEEDS UID 205
+                </div>
               )}
               {guardianRestartRecent && (
                 <div class="ll-locd-banner ll-locd-banner--green">
@@ -1224,7 +1226,7 @@ export function XrayView({
                         <PinIcon size={11} /> PROOF ANCHOR
                       </span>
                     ) : isHeld ? (
-                      <span class="ll-ticket-tag is-cyan" data-testid="ticket-held">⧗ HELD · NEEDS UID 205</span>
+                      <span class="ll-mono-muted" data-testid="ticket-held">awaiting uid 205</span>
                     ) : isRequest ? (
                       <span
                         class={`ll-ticket-tag ${outcome?.kind === 'confirmed' ? 'is-green' : ''}`}

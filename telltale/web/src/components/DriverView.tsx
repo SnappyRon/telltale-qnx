@@ -607,9 +607,8 @@ export function DriverView({
                   </span>
                   <span class="ll-mode-sub ll-sub-full">{seg.subFull}</span>
                   <span class="ll-mode-sub ll-sub-short">{seg.subShort}</span>
-                  {isPendingTarget && (
-                    <span class="ll-mode-pending-tag">REQUESTED · WAITING</span>
-                  )}
+                  {/* DQ X4: one HELD marker per view (the pending panel's chip); the requested
+                      segment keeps its dashed outline and aria-describedby only. */}
                 </span>
                 {isActive && (
                   <span class="ll-mode-check" aria-hidden="true">
