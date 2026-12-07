@@ -272,7 +272,7 @@ export function XrayView({
               <button
                 key={seg.id}
                 type="button"
-                class={`ll-xseg-btn ${state.mode === seg.id ? 'is-active' : ''} ${
+                class={`ll-xseg-btn ${state.mode === seg.id ? `is-active is-sel-${seg.id}` : ''} ${
                   state.pending?.mode === seg.id ? 'is-pending' : ''
                 }`}
                 aria-pressed={state.mode === seg.id}
@@ -373,7 +373,7 @@ export function XrayView({
                 <button
                   key={seg.id}
                   type="button"
-                  class={`ll-xseg-btn ${state.mode === seg.id ? 'is-active' : ''} ${
+                  class={`ll-xseg-btn ${state.mode === seg.id ? `is-active is-sel-${seg.id}` : ''} ${
                     state.pending?.mode === seg.id ? 'is-pending' : ''
                   }`}
                   aria-pressed={state.mode === seg.id}

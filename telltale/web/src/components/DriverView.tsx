@@ -275,7 +275,6 @@ export function DriverView({
   const liveVerifyFailed = liveVerify !== null && !liveVerify.ok;
   // DQ W2: "verified" only after a successful live verify; no result yet reads as not checked.
   const liveVerifyOk = liveVerify?.ok === true;
-  const quietModeActive = state.sos_released;
 
   async function handleConfirmBlock() {
     setConfirmBlockOpen(false);
@@ -345,7 +344,7 @@ export function DriverView({
                         ? 'll-tile-icon--green-ring'
                         : state.mode === 'discreet'
                           ? 'll-tile-icon--amber-ring'
-                          : 'll-tile-icon--amber-fill'
+                          : 'll-tile-icon--amber-ring' /* DQ W10: exposure is outlined amber */
                     }`}
                     aria-hidden="true"
                   >
@@ -580,7 +579,9 @@ export function DriverView({
               <button
                 key={seg.id}
                 type="button"
-                class={`ll-mode-seg ${isActive ? (quietModeActive ? 'is-active-quiet' : 'is-active') : ''} ${
+                // DQ W10 (HMI-04): one quiet selected style in every state, bordered in the mode's
+                // meaning colour (amber outline = Sharing exposure, green = Discreet / Unfollow).
+                class={`ll-mode-seg ${isActive ? `is-active is-sel-${seg.id}` : ''} ${
                   isPendingTarget ? 'is-pending' : ''
                 }`}
                 aria-pressed={isActive}
@@ -609,8 +610,8 @@ export function DriverView({
                   )}
                 </span>
                 {isActive && (
-                  <span class={`ll-mode-check ${quietModeActive ? 'is-green' : ''}`} aria-hidden="true">
-                    <CheckCircleIcon size={20} checkColor={quietModeActive ? '#0B0E11' : '#EDF1F4'} />
+                  <span class="ll-mode-check" aria-hidden="true">
+                    <CheckCircleIcon size={20} checkColor="#0B0E11" />
                   </span>
                 )}
               </button>

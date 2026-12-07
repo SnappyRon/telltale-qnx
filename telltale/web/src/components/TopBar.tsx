@@ -37,7 +37,8 @@ interface LampSpec {
   id: string;
   label: string;
   value: string;
-  tone: 'off' | 'amber' | 'green' | 'red' | 'cyan';
+  /** DQ W10 (HMI-03): 'amber-outline' = exposure (location leaving); filled 'amber' = something to check. */
+  tone: 'off' | 'amber' | 'amber-outline' | 'green' | 'red' | 'cyan';
   testId?: string;
 }
 
@@ -98,7 +99,7 @@ export function TopBar({
       id: 'loc-out',
       label: 'LOCATION OUT',
       value: locOutValue,
-      tone: locOutLit ? 'amber' : 'off',
+      tone: locOutLit ? 'amber-outline' : 'off',
     },
     {
       id: 'unfollow',

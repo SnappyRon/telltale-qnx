@@ -3622,3 +3622,76 @@ button.ll-ai-text:focus-visible {
 .ll-flow-row {
   min-height: 50px;
 }
+
+/* DQ W10 (HMI-03/04, rulings 3-4): night-safe states.
+   Selected = quiet surface-3 tint + a 2 px border in the mode's meaning colour; no white slab. */
+.ll-mode-seg.is-active {
+  background: var(--ll-surface-3);
+  border: 2px solid var(--ll-text-2);
+  color: var(--ll-text-1);
+}
+.ll-mode-seg.is-active.is-sel-sharing {
+  border-color: var(--ll-amber);
+}
+.ll-mode-seg.is-active.is-sel-discreet,
+.ll-mode-seg.is-active.is-sel-unfollow {
+  border-color: var(--ll-green);
+}
+.ll-mode-seg.is-active .ll-mode-sub {
+  color: var(--ll-text-2);
+}
+.ll-mode-seg.is-active.is-sel-sharing .ll-mode-icon,
+.ll-mode-seg.is-active.is-sel-sharing .ll-mode-check {
+  color: var(--ll-amber);
+}
+.ll-mode-seg.is-active.is-sel-discreet .ll-mode-icon,
+.ll-mode-seg.is-active.is-sel-unfollow .ll-mode-icon,
+.ll-mode-seg.is-active.is-sel-discreet .ll-mode-check,
+.ll-mode-seg.is-active.is-sel-unfollow .ll-mode-check {
+  color: var(--ll-green);
+}
+.ll-xseg-btn.is-active {
+  background: var(--ll-surface-3);
+  border: 1.5px solid var(--ll-text-2);
+  color: var(--ll-text-1);
+}
+.ll-xseg-btn.is-active.is-sel-sharing {
+  border-color: var(--ll-amber);
+}
+.ll-xseg-btn.is-active.is-sel-discreet,
+.ll-xseg-btn.is-active.is-sel-unfollow {
+  border-color: var(--ll-green);
+}
+.ll-view-btn.is-active {
+  background: var(--ll-surface-3);
+  color: var(--ll-text-1);
+  box-shadow: inset 0 0 0 1.5px var(--ll-line-3);
+}
+/* Amber outline = exposure (Location Out in Sharing); filled amber stays for "check / act". */
+.ll-lamp--amber-outline .ll-lamp-glyph {
+  background: transparent;
+  border: 1.5px solid var(--ll-amber);
+  color: var(--ll-amber);
+}
+.ll-lamp--amber-outline .ll-lamp-title {
+  color: var(--ll-text-2);
+}
+.ll-lamp--amber-outline .ll-lamp-val {
+  color: var(--ll-amber);
+}
+.ll-topbar-right .ll-mock-badge {
+  background: transparent;
+  border: 1.5px solid var(--ll-amber);
+  color: var(--ll-amber);
+}
+/* Press feedback: immediate (no transition), released on pointer up; tint only under reduced motion. */
+.ll-shell button:active:not(:disabled) {
+  transform: scale(0.98);
+  background-color: var(--ll-surface-2);
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ll-shell button:active:not(:disabled) {
+    transform: none;
+  }
+}
