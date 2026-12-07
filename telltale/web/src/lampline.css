@@ -3846,3 +3846,12 @@ button.ll-ai-text:focus-visible {
     padding-top: 0;
   }
 }
+
+/* DQ X5: link lost on mock data shows LINK LOST and MOCK DATA side by side. To keep the lamps clear,
+   the view toggle collapses to its icons (aria-label and title keep the names) and the X hint hides. */
+.ll-shell.is-link-lost .ll-view-btn > span {
+  display: none;
+}
+.ll-shell.is-link-lost .ll-kbd-hint {
+  display: none;
+}

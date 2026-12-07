@@ -422,7 +422,7 @@ export function XrayView({
           </section>
 
           <section class="ll-xpanel">
-            <div class="ll-eyebrow">/DEV/OBD · OBD_GW RESOURCE MANAGER</div>
+            <div class="ll-eyebrow">/DEV/OBD · OBD_GW RESOURCE MANAGER · SIMULATED DEVICES</div>
             <ul class="ll-xdev-list">
               {state.obd.map((dev) => (
                 <li key={dev.device} class="ll-xdev-row">
@@ -449,7 +449,7 @@ export function XrayView({
                       </div>
                       {dev.status === 'flagged' && (
                         <>
-                          <div class="ll-muted-sm">logged, flagged; blocked only on confirm</div>
+                          <div class="ll-muted-sm">logged, flagged; blocked when you confirm</div>
                           <button
                             type="button"
                             class="ll-btn ll-btn--outline ll-btn--sm ll-mt-8"

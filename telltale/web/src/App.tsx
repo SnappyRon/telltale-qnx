@@ -853,8 +853,8 @@ export function App() {
               <span class="ll-footer-primary" data-testid="screen-footer-source">
                 {state.source === 'qnx'
                   ? 'Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS'
-                  : 'Mock data: values are illustrative · BLE, OBD and GNSS are simulated'}{' '}
-                · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT
+                  : 'Mock data: values are illustrative · BLE, OBD and GNSS are simulated'}
+                {/* DQ X5: patent numbers live in the X-ray footer only */}
               </span>
               <span class="ll-footer-hint" data-testid="screen-footer-note">
                 Screen: the car's centre display (simulated in a browser) · Press X for the QNX X-ray

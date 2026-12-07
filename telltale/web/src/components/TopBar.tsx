@@ -199,6 +199,8 @@ export function TopBar({
             class={`ll-view-btn ${view === 'xray' ? 'is-active' : ''}`}
             aria-pressed={view === 'xray'}
             data-testid="view-toggle-xray"
+            aria-label="QNX X-ray"
+            title="QNX X-ray"
             onClick={() => onViewChange('xray')}
           >
             <LayersIcon size={15} />
@@ -210,11 +212,13 @@ export function TopBar({
           X
         </kbd>
 
-        {linkLost ? (
+        {linkLost && (
           <span class="ll-link-chip is-lost" data-testid="link-lost" role="status">
             LINK LOST · last data {lastDataMs !== null ? hms(lastDataMs) : '—'}
           </span>
-        ) : state.source === 'mock' ? (
+        )}
+        {/* DQ X5: a dimmed mock frame keeps its MOCK DATA label next to the link-lost chip */}
+        {linkLost && state.source !== 'mock' ? null : state.source === 'mock' ? (
           <span
             class="ll-mock-badge"
             data-testid="mock-data-badge"
@@ -228,7 +232,7 @@ export function TopBar({
             data-testid="live-qnx-chip"
             title={`Data from tt_httpd on QNX · dashboard build ${__BUILD_HASH__}`}
           >
-            LIVE · QNX · {__BUILD_HASH__}
+            LIVE · QNX · web {__BUILD_HASH__}
           </span>
         )}
       </div>

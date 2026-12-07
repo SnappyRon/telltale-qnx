@@ -103,7 +103,7 @@ function formatPlainRecord(
     };
   }
   if (entry.client === 'guardian' && entry.precision === 'seed-synthetic') {
-    return { actor: 'Your car', detail: 'Synthetic demo week added (labelled)', isMode: false };
+    return { actor: 'Your car', detail: 'Synthetic demo week added (simulated)', isMode: false };
   }
   if (entry.client === 'driver' && entry.precision === 'obd-unblock-request') {
     return { actor: 'You', detail: `Asked to unblock the port device${outcomeSuffix(outcome, held)}`, isMode: false };
@@ -526,7 +526,7 @@ export function DriverView({
                   <span class="ll-record-time">—</span>
                   <span class="ll-record-actor">Synthetic week</span>
                   <span class="ll-record-detail">
-                    {syntheticCount > 0 ? `${syntheticCount} simulated overnight records, labelled` : 'Simulated overnight records, labelled'}
+                    {syntheticCount > 0 ? `${syntheticCount} simulated overnight records` : 'Simulated overnight records'}
                   </span>
                 </li>
               )}
@@ -784,8 +784,9 @@ export function DriverView({
                   <div>
                     <div class="ll-finding-title">A Bluetooth tag travels with your car</div>
                     <div class="ll-finding-sub">
+                      {/* DQ X5: simulator counts carry "simulated" on their own line */}
                       {bleTrips(tag).trips} trips over {bleTrips(tag).days}{' '}
-                      {bleTrips(tag).days === 1 ? 'day' : 'days'} · not one of your devices
+                      {bleTrips(tag).days === 1 ? 'day' : 'days'} (simulated) · not one of your devices
                     </div>
                   </div>
                 </li>
@@ -800,7 +801,7 @@ export function DriverView({
                     <div class="ll-finding-title">
                       A device in the diagnostic port asks for location
                     </div>
-                    <div class="ll-finding-sub"><Count n={obdRequests(dev)} /> requests so far</div>
+                    <div class="ll-finding-sub"><Count n={obdRequests(dev)} /> requests so far (simulated)</div>
                   </div>
                 </li>
               ))}
@@ -915,7 +916,7 @@ export function DriverView({
                   <span class="ll-finding-icon ll-finding-icon--sm" aria-hidden="true">
                     <RadarIcon size={15} />
                   </span>
-                  <span>Bluetooth tag · {bleTrips(tag).trips} trips with your car</span>
+                  <span>Bluetooth tag · {bleTrips(tag).trips} trips with your car (simulated)</span>
                 </li>
               ))}
               {flaggedObd.map((dev) => (
@@ -923,7 +924,7 @@ export function DriverView({
                   <span class="ll-finding-icon ll-finding-icon--sm" aria-hidden="true">
                     <PortIcon size={15} />
                   </span>
-                  <span>Port device · <Count n={obdRequests(dev)} /> location requests</span>
+                  <span>Port device · <Count n={obdRequests(dev)} /> location requests (simulated)</span>
                 </li>
               ))}
               {blockedObd.length > 0 && (
@@ -961,7 +962,7 @@ export function DriverView({
                     Watching {watchingBle.length === 1 ? 'one' : watchingBle.length} unknown
                     Bluetooth {watchingBle.length === 1 ? 'tag' : 'tags'}, seen on{' '}
                     {bleTrips(watchingBle[0]).trips}{' '}
-                    {bleTrips(watchingBle[0]).trips === 1 ? 'trip' : 'trips'} so far.
+                    {bleTrips(watchingBle[0]).trips === 1 ? 'trip' : 'trips'} so far (simulated).
                   </p>
                   <span class="ll-chip ll-chip--watching" data-testid="driver-watching-chip">
                     ◌ WATCHING
