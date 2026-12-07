@@ -11,8 +11,13 @@ function buildHash(): string {
     const dirty = execSync('git status --porcelain -- src mock index.html vite.config.ts package.json public', {
       encoding: 'utf8',
     }).trim();
+    if (dirty && process.env.TT_RELEASE === '1') {
+      // DQ F3: a recorded / deployed build must name a commit exactly.
+      throw new Error(`TT_RELEASE build refused: uncommitted web sources\n${dirty}`);
+    }
     return dirty ? `${hash}-dirty` : hash;
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('TT_RELEASE')) throw err;
     return 'nogit';
   }
 }
