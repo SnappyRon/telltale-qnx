@@ -23,14 +23,20 @@ This file provides the exact `grep`-matched source lines from `telltale/qnx/src/
   ```
 - `telltale/qnx/src/locd.c` (`attach_devices()`):
   ```c
+  {TT_LOCATION, &location_attr, 0444},
+  {TT_CONTROL, &control_attr, 0666},
+  {TT_LEDGER, &ledger_attr, 0444},
+  {TT_CONFIRM, &confirm_attr, 0666} /* C1: access decided by kernel-verified uid */
   if (resmgr_attach(dispatch, &res, devices[i].path, _FTYPE_ANY, 0,
   ```
 - `telltale/qnx/src/obd_gw.c` (`main()`):
   ```c
+  iofunc_attr_init(&obd_attr, S_IFREG | 0666, NULL, NULL);
   if (resmgr_attach(dispatch, &res, TT_OBD_DEV, _FTYPE_ANY, 0,
   ```
 - `telltale/qnx/src/ble_sim.c` (`main()`):
   ```c
+  iofunc_attr_init(&ble_attr, S_IFREG | 0444, NULL, NULL);
   if (resmgr_attach(dispatch, &res, TT_BLE_DEV, _FTYPE_ANY, 0,
   ```
 - `telltale/qnx/src/detect.c` (`main()`):
@@ -146,9 +152,18 @@ This file provides the exact `grep`-matched source lines from `telltale/qnx/src/
     size_t want = _IO_READ_GET_NBYTES(msg);
     ```
 - `iofunc_write_verify()` / `_IO_WRITE_GET_NBYTES()` / `_IO_SET_WRITE_NBYTES()`:
-  - `telltale/qnx/src/locd.c` (`get_command()`, `write_confirm()`, `write_control()`):
+  - `telltale/qnx/src/locd.c` (`get_command()`): `_IO_WRITE_GET_NBYTES` and `resmgr_msgget`:
     ```c
     uint64_t want = _IO_WRITE_GET_NBYTES(msg);
+    ssize_t n = resmgr_msgget(ctp, command, (size_t)want, sizeof msg->i);
+    ```
+  - `telltale/qnx/src/locd.c` (`write_confirm()`): `iofunc_write_verify`, `get_command` and `_IO_SET_WRITE_NBYTES`:
+    ```c
+    status = iofunc_write_verify(ctp, msg, (iofunc_ocb_t *)ocb, NULL);
+    _IO_SET_WRITE_NBYTES(ctp, n);
+    ```
+  - `telltale/qnx/src/locd.c` (`write_control()`): `iofunc_write_verify`, `get_command` and `_IO_SET_WRITE_NBYTES`:
+    ```c
     status = iofunc_write_verify(ctp, msg, (iofunc_ocb_t *)ocb, NULL);
     _IO_SET_WRITE_NBYTES(ctp, n);
     ```
@@ -174,6 +189,7 @@ This file provides the exact `grep`-matched source lines from `telltale/qnx/src/
   - `telltale/qnx/include/sos_msg.h` (`<file-scope>`): `TT_SOS_MGRID = _IOMGR_PRIVATE_BASE + 0x54,`
   - `telltale/qnx/src/clients.c` (`report_sos_e2e()`): `.type = _IO_MSG,`
   - `telltale/qnx/src/locd.c` (`attach_devices()`): `io.msg = msg_device;`
+  - `telltale/qnx/src/locd.c` (`msg_device()`): `if (msg->i.mgrid != TT_SOS_MGRID || msg->i.subtype != TT_SOS_SUB_E2E)`
 
 ---
 
@@ -193,6 +209,7 @@ This file provides the exact `grep`-matched source lines from `telltale/qnx/src/
   - `telltale/qnx/src/crashd.c` (`main()`): `name_attach_t *channel = tt_fixed_channel(TT_CRASH_NAME);`
   - `telltale/qnx/src/tt_super.c` (`main()`): `name_attach_t *web = name_attach(NULL, TT_SUPER_NAME, 0);`
 - `name_open()` / `name_close()`:
+  - Only `clients.c:run_sos` and `ipc.c:tt_ipc_close` call `name_close` directly.
   - `telltale/qnx/src/ipc.c` (`tt_ipc_close()`): `if (name_close(coid) == -1)`
   - `telltale/qnx/src/clients.c` (`run_sos()`): `coid = name_open(TT_PULSE_NAME, 0);` and `(void)name_close(coid);`
   - `telltale/qnx/src/crashd.c` (`send_crash()`): `int coid = name_open(TT_PULSE_NAME, 0);`
@@ -201,7 +218,7 @@ This file provides the exact `grep`-matched source lines from `telltale/qnx/src/
   - `telltale/qnx/src/tt_super.c` (`handle_super_msg()`): `int coid = name_open(TT_CRASH_NAME, 0);`
   - `telltale/qnx/src/ttctl.c` (`request_crash()`, `reset_demo()`): `int coid = name_open(TT_CRASH_NAME, 0);` and `int coid = name_open(TT_SUPER_NAME, 0);`
   - `telltale/qnx/src/c5_probe.c` (`start_web_client()`): `int coid = name_open(TT_SUPER_NAME, 0);`
-  - `telltale/qnx/src/m2_probe.c` (`probe_slowloris()`): `int coid = name_open(TT_SUPER_NAME, 0);`
+  - `telltale/qnx/src/m2_probe.c` (`probe_b5_ipc()`): `int coid = name_open(TT_SUPER_NAME, 0);`
 - `message_attach()` / `message_connect()`:
   - `telltale/qnx/src/locd.c` (`run()`):
     ```c
@@ -275,14 +292,17 @@ This file provides the exact `grep`-matched source lines from `telltale/qnx/src/
     if (ClientInfoExtFree(&info) == -1)
     ```
 - `iofunc_client_info_ext()` / `iofunc_client_info_ext_free()`:
+  - `obd_gw.c` and `ble_sim.c`: `client_uid_ext()` calls `iofunc_client_info_ext()`; `open_obd()` and `open_ble()` call `client_uid_ext()` and then `iofunc_client_info_ext_free()`.
   - `telltale/qnx/src/obd_gw.c` (`client_uid_ext()`, `open_obd()`):
     ```c
     int status = iofunc_client_info_ext(ctp, ioflag, &info, 0);
+    int status = client_uid_ext(ctp, msg->connect.ioflag, &info, &uid);
     int free_status = iofunc_client_info_ext_free(&info);
     ```
   - `telltale/qnx/src/ble_sim.c` (`client_uid_ext()`, `open_ble()`):
     ```c
     int status = iofunc_client_info_ext(ctp, ioflag, &info, 0);
+    int status = client_uid_ext(ctp, msg->connect.ioflag, &info, &uid);
     int free_status = iofunc_client_info_ext_free(&info);
     ```
 - `procmgr_ability()`:
@@ -323,7 +343,7 @@ This file provides the exact `grep`-matched source lines from `telltale/qnx/src/
     int status = procmgr_ability(0, PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY |
                                  PROCMGR_AOP_LOCK | PROCMGR_AID_EOL);
     ```
-- `setgroups()` / `setgid()` / `setuid()` (Plain POSIX):
+- `setgroups()` (non-POSIX Unix extension), `setgid()` and `setuid()` (POSIX):
   - `telltale/qnx/src/common.c` (`tt_set_identity()`): `if (setgroups(0, NULL) == -1 || setgid((gid_t)uid) == -1 || setuid(uid) == -1)`
   - `telltale/qnx/src/tt_button.c` (`main()`): `if (setuid(0) == 0) { /* must be irreversible */`
 
@@ -333,9 +353,22 @@ This file provides the exact `grep`-matched source lines from `telltale/qnx/src/
 
 - `procmgr_event_notify()`:
   - `telltale/qnx/src/tt_super.c` (`arm_death_pulses()`): `if (procmgr_event_notify(PROCMGR_EVENT_PROCESS_DEATH, &ev) == -1) {`
-- `fork()` / `execv()` (Plain POSIX):
+- `fork()` / `execv()` / `waitpid()` (Plain POSIX):
+  - `telltale/qnx/src/tt_super.c` (`spawn_child()`): `pid_t pid = fork();`
   - `telltale/qnx/src/tt_super.c` (`exec_child()`): `execv(path, args);`
+  - `telltale/qnx/src/tt_super.c` (`reap_children()`): `pid_t pid = waitpid(-1, &status, WNOHANG);`
   - `telltale/qnx/src/detect.c` (`main()`): `pid_t child = fork();`
+- `kill()` (Plain POSIX):
+  - `telltale/qnx/src/tt_super.c` (`handle_super_msg()`): `kill(children[0].pid, SIGKILL)`
+  - `telltale/qnx/src/tt_super.c` (`stop_children()`): `kill(children[i].pid, SIGTERM)`
+- `fork()` / `pipe()` / `close()` (Plain POSIX):
+  - `telltale/qnx/src/detect.c` (`main()`):
+    ```c
+    if (pipe(to_child) == -1 || pipe(to_parent) == -1) {
+    pid_t child = fork();
+    (void)close(to_child[1]);
+    (void)close(to_parent[0]);
+    ```
 
 ---
 
@@ -408,8 +441,9 @@ Changes made after `grep`-verifying every row against `telltale/qnx/src/` and `t
    - Fixed `_NTO_CHF_FIXED_PRIORITY` description: it **disables** message-driven priority inheritance (pinning the crash thread at FIFO-40), whereas `dispatch_create()` keeps priority inheritance enabled.
    - Fixed priority numbers to match `telltale/qnx/include/telltale.h`: `TT_CRASH_PRIO=40`, `TT_SOS_PRIO=35`, `TT_SUP_PRIO=30`, `TT_LOC_PRIO=25`, `TT_OBD_PRIO=22`, `TT_GNSS_PRIO=20`, `TT_OTHER_PRIO=10`.
    - Fixed device path macros (`TT_LOCATION`, `TT_CONTROL`, `TT_LEDGER`, `TT_CONFIRM`, `TT_OBD_DEV`, `TT_BLE_DEV`).
+   - Clarified classification: the rows include selected POSIX calls, and `setgroups()` is a non-POSIX Unix extension.
 4. **Added missed QNX APIs and files**:
    - Added `telltale/qnx/src/detect.c` (`/dev/detect`, `/dev/detect-insights`, `/dev/detect-verify`, `ConnectClientInfo`, `iofunc_open_default`, `resmgr_*`, `dispatch_*`, `MsgReply`, `_RESMGR_NOREPLY`, `procmgr_ability` in both forked verifier child and parent parser).
-   - Added `/dev/location-ctl` (`TT_CONTROL`), `_IO_MSG` / `_IOMGR_PRIVATE_BASE` (`sos_msg.h`, `clients.c:report_sos_e2e`, `locd.c:msg_device`), `TimerTimeout`, `ThreadCtl(_NTO_TCTL_RUNMASK)`, `ConnectDetach`, `MsgInfo`, `MsgRegisterEvent`, `SIGEV_MAKE_UPDATEABLE`, `SYSPAGE_ENTRY(qtime)->cycles_per_sec`, `pulse_attach`, `message_attach`, `message_connect`, `iofunc_unblock_default`, `iofunc_close_ocb_default`, `iofunc_client_info_ext`, `iofunc_client_info_ext_free`, `ClientInfoExtFree`, `resmgr_msgget`, and `c5_probe.c` / `m2_probe.c` / `tt_button.c` / `ai_probe.c` entries.
+   - Added `/dev/location-ctl` (`TT_CONTROL`), `_IO_MSG` / `_IOMGR_PRIVATE_BASE` (`sos_msg.h`, `clients.c:report_sos_e2e`, `locd.c:attach_devices`, `locd.c:msg_device`), `TimerTimeout`, `ThreadCtl(_NTO_TCTL_RUNMASK)`, `ConnectDetach`, `MsgInfo`, `MsgRegisterEvent`, `SIGEV_MAKE_UPDATEABLE`, `SYSPAGE_ENTRY(qtime)->cycles_per_sec`, `pulse_attach`, `message_attach`, `message_connect`, `iofunc_unblock_default`, `iofunc_close_ocb_default`, `iofunc_client_info_ext`, `iofunc_client_info_ext_free`, `ClientInfoExtFree`, `resmgr_msgget`, and `c5_probe.c:start_web_client()` / `m2_probe.c:probe_b5_ipc()` / `tt_button.c` / `ai_probe.c` entries.
 5. **Verified absence of unused APIs**:
    - Confirmed via `grep` that `slog`/`slogf`/`slog2`, `devctl`, and `pthread_setschedparam` do not appear anywhere in `telltale/qnx/src/` or `telltale/qnx/include/`.

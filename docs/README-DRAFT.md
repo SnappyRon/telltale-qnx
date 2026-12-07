@@ -13,7 +13,7 @@ Telltale is an in-vehicle anti-stalking and location-privacy system built on QNX
 - **Signed receipt ledger**: Every location disclosure, refusal window, mode change, and pending-request outcome is appended to a hash-chained HMAC-SHA256 ledger exposed read-only at `/dev/location-ledger` and verifiable on demand.
 - **Tracker and port-device findings**:
   - A simulated Bluetooth scanner (`/dev/ble`) reports unknown tag sightings across trips and days.
-  - An OBD-II gateway (`/dev/obd`) mediates port queries by kernel-verified caller UID, flags unknown dongles requesting GPS data, and lets the driver block or unblock a device.
+  - An OBD-II gateway (`/dev/obd`) mediates port queries by kernel-verified caller UID, flags unknown dongles requesting GPS data, accepts `block` from the dashboard service (UID 200) or trusted root, and only accepts `unblock` from root via the in-car confirmation flow.
   - A dedicated pattern detector (`tt_detect`) exposes verified structured facts (`/dev/detect`) and insights (`/dev/detect-insights`) for the driver UI.
 - **In-car confirmation**: Tightening privacy takes effect immediately. Loosening privacy (for example, moving from `Unfollow` to `Discreet` or `Sharing`, or unblocking a blocked OBD device) is held pending for 15 seconds and only commits when confirmed from the in-car console (`TT_HMI`, kernel-verified UID 205) via `/dev/location-confirm` (`tt_button` or `ttctl`). Unconfirmed requests expire automatically on a kernel timer.
 - **Screen vs QNX X-ray**: The web dashboard provides two views — a driver-facing **Screen** view (privacy mode lamp, pending confirmation prompt, receipts, and tracker/port findings) and a **QNX X-ray** view showing the live QNX process boundaries, kernel-verified UIDs, `/dev/*` resource-manager gates, signed receipt chain, and measured crash-to-SOS and guardian-restart latencies.
@@ -24,14 +24,14 @@ Telltale is an in-vehicle anti-stalking and location-privacy system built on QNX
 
 See the full architecture diagram in [docs/architecture/diagram.md](docs/architecture/diagram.md).
 
-Telltale runs as isolated C processes under a `SCHED_FIFO` supervisor (`tt_super`) on QNX 8.0 (`aarch64le`), each dropped to its own role UID (`200`–`291`) and locked down with `procmgr_ability()`:
+Telltale runs as isolated C processes under a `SCHED_FIFO` supervisor (`tt_super`) on QNX 8.0 (`aarch64le`). `tt_super`, `locd`, and `obd_gw` run as root (with `locd` and `obd_gw` denying and locking root-domain abilities after setup), while non-root services drop to dedicated role UIDs (`200`–`291`) and lock down their respective `procmgr_ability()` domains:
 
-- **`tt_super`** (FIFO 30): Spawns and supervises all 13 child processes, receives instant `PROCMGR_EVENT_PROCESS_DEATH` pulses on a private channel, and serves control requests on a separate `SCHED_OTHER` thread.
-- **`locd`** (FIFO 25 dispatch, FIFO 40 crash thread): QNX resource manager owning `/dev/location`, `/dev/location-ctl`, `/dev/location-ledger`, and `/dev/location-confirm`; receives GNSS fixes on `telltale_gnss` and crash pulses on `telltale_locd`.
-- **`crashd`** (FIFO 40) & **`tt_client` (`sos`, FIFO 35)**: Delivers crash-triggered SOS release via `MsgSendPulsePtr()` and wakes parked SOS waiters immediately without touching disk on the crash path.
-- **`obd_gw`** (FIFO 22), **`obd_sim`**, **`ble_sim`**, **`gnss_sim`** (FIFO 20): Resource-manager OBD-II gateway and simulated vehicle/tracker sources.
-- **`tt_detect`** (UID 290, plus forked HMAC key-holding verifier at UID 291): Resource manager owning `/dev/detect`, `/dev/detect-insights`, and `/dev/detect-verify`.
-- **`tt_httpd`** (UID 200): Serves the static web dashboard and `/api/*` HTTP + SSE endpoints on port `9090`.
+- **`tt_super`** (UID 0, FIFO 30): Spawns and supervises 13 direct child processes, receives `PROCMGR_EVENT_PROCESS_DEATH` pulses on a private channel (reaping children and respawning with backoff on rapid repeated deaths), and serves web control requests on a separate `SCHED_OTHER` (priority 10 base) thread with default message-driven priority inheritance.
+- **`locd`** (UID 0, FIFO 25 dispatch base, FIFO 40 crash thread): QNX resource manager owning `/dev/location`, `/dev/location-ctl`, `/dev/location-ledger`, and `/dev/location-confirm`; receives GNSS fixes on `telltale_gnss` and crash pulses on `telltale_locd`.
+- **`crashd`** (UID 260, FIFO 40) & **`tt_client` (`sos`, UID 240, FIFO 35)**: Delivers crash-triggered SOS release via `MsgSendPulsePtr()` and wakes parked SOS waiters immediately without touching disk on the crash path.
+- **`obd_gw`** (UID 0, FIFO 22), **`obd_sim`** (UIDs 270/271), **`ble_sim`** (UID 280), **`gnss_sim`** (UID 250, FIFO 20): Resource-manager OBD-II gateway and simulated vehicle/tracker sources.
+- **`tt_detect`** (UID 290, plus forked HMAC key-holding verifier at UID 291): Resource manager owning `/dev/detect`, `/dev/detect-insights`, and `/dev/detect-verify`, with both domains denied and locked via `procmgr_ability()`.
+- **`tt_httpd`** (UID 200): Serves the static web dashboard from `/data/telltale/web` and `/api/*` HTTP + SSE endpoints on port `9090`.
 
 ---
 
@@ -48,9 +48,9 @@ The complete, grep-verified inventory (including explicit QNX-specific vs plain 
 | `ChannelCreate()` / `name_attach()` / `name_open()` | `ipc.c`, `locd.c`, `crashd.c`, `tt_super.c`, `tt_httpd.c`, `gnss_sim.c`, `clients.c`, `ttctl.c` | `tt_fixed_channel()`, `run()`, `main()`, `call_super_worker()`, `run_sos()` | Creates fixed-priority (`_NTO_CHF_FIXED_PRIORITY`) crash channels, private supervisor channels, and named IPC endpoints. |
 | `MsgSend()` / `MsgReceive()` / `MsgReply()` / `_RESMGR_NOREPLY` | `ipc.c`, `locd.c`, `crashd.c`, `clients.c`, `tt_super.c`, `obd_gw.c`, `ble_sim.c`, `detect.c` | `tt_send_recv()`, `crash_loop()`, `read_location()`, `wake_sos_waiters()`, `web_loop()` | Synchronous message passing, deferred replies for parked SOS waiters, and `_IO_MSG` latency reports. |
 | `MsgSendPulse()` / `MsgSendPulsePtr()` / `pulse_attach()` | `crashd.c`, `locd.c` | `send_crash()`, `release_sos()`, `wake_sos_waiters()`, `run()` | Non-blocking priority-40 crash pulses and internal dispatch notifications (including pending-request timer expiry). |
-| `procmgr_ability()` | `tt_super.c`, `locd.c`, `crashd.c`, `obd_gw.c`, `ble_sim.c`, `detect.c` | `exec_child()`, `run()`, `main()` | Grants narrow startup abilities (`PROCMGR_AID_PATHSPACE`, `PROCMGR_AID_CONNECTION`), then denies and locks them after attach. |
-| `procmgr_event_notify()` / `MsgRegisterEvent()` / `MsgReceivePulse()` | `tt_super.c` | `arm_death_pulses()`, `main()` | Delivers `PROCMGR_EVENT_PROCESS_DEATH` pulses to `tt_super` for immediate respawn of crashed children. |
-| `ClockCycles()` / `SYSPAGE_ENTRY(qtime)` / `ThreadCtl()` / `TimerTimeout()` | `crashd.c`, `locd.c`, `clients.c`, `ipc.c`, `tt_super.c` | `send_crash()`, `release_sos()`, `run_sos()`, `crash_loop()`, `tt_send_recv()`, `main()` | CPU-pinned cycle-counter latency measurement and monotonic kernel timeouts on blocking IPC calls. |
+| `procmgr_ability()` | `tt_super.c`, `locd.c`, `crashd.c`, `obd_gw.c`, `ble_sim.c`, `detect.c` | `exec_child()`, `run()`, `main()` | Grants narrow non-root startup abilities (`PATHSPACE`, `CONNECTION`) where needed, then denies and locks per-daemon ability domains after setup. |
+| `procmgr_event_notify()` / `MsgRegisterEvent()` / `MsgReceivePulse()` | `tt_super.c` | `arm_death_pulses()`, `main()` | Delivers `PROCMGR_EVENT_PROCESS_DEATH` pulses to `tt_super`, which reaps children and respawns them (with backoff on rapid repeated deaths). |
+| `ClockCycles()` / `SYSPAGE_ENTRY(qtime)` / `ThreadCtl()` / `TimerTimeout()` | `crashd.c`, `locd.c`, `clients.c`, `ipc.c`, `tt_super.c` | `send_crash()`, `release_sos()`, `run_sos()`, `crash_loop()`, `tt_send_recv()`, `main()` | CPU-pinned cycle-counter latency measurement and monotonic kernel timeouts on selected synchronous IPC attempts. |
 
 *(All paths above are under `telltale/qnx/src/`.)*
 
