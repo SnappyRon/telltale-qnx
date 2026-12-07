@@ -332,7 +332,8 @@ export function XrayView({
           <div class="ll-strip-dev-copy">
             <div class="ll-mono-sm">/dev/obd · uid {unknownDongle?.uid ?? 270}</div>
             <div class="ll-muted-sm">
-              <Segs parts={[<><Count n={unknownDongle?.requests ?? 0} /> req</>, `pid ${unknownDongle?.last_pid ?? 'vin'}`]} />
+              {/* DQ-3b 4 (X5): the finding itself says it is simulated. */}
+              <Segs parts={[<><Count n={unknownDongle?.requests ?? 0} /> req</>, `pid ${unknownDongle?.last_pid ?? 'vin'}`, 'simulated']} />
             </div>
           </div>
           {unknownDongle?.status === 'flagged' ? (
@@ -371,10 +372,11 @@ export function XrayView({
                   parts={[
                     <><Count n={unknownBle.trips_seen} /> {plural(unknownBle.trips_seen, 'trip', 'trips')}</>,
                     <><Count n={unknownBle.days} /> {plural(unknownBle.days, 'day', 'days')}</>,
+                    'simulated',
                   ]}
                 />
               ) : (
-                'all tags known'
+                'all tags known · simulated'
               )}
             </div>
           </div>
