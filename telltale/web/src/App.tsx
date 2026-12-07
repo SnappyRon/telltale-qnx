@@ -408,6 +408,13 @@ export function App() {
             setNotice({ text: early || restartRecent ? RESTART_EXPIRY_NOTICE : TIMEOUT_EXPIRY_NOTICE, tsMs: Date.now() });
             lastExpiryNoticeMsRef.current = Date.now();
           }
+          if (ev.status === 'committed') {
+            // DQ W12 (UIUX-08, ruling 11): QNX's committed event, not the click's 200, closes the request.
+            setNotice({
+              text: `Confirmed by the in-car control. ${ev.mode === 'discreet' ? 'Discreet' : 'Sharing'} resumed.`,
+              tsMs: Date.now(),
+            });
+          }
           if (ev.status === 'held') setMockConsoleResult(null);
           void syncStateAndHistory(false);
           scheduleLedgerSync();
@@ -519,6 +526,9 @@ export function App() {
             setObdUnblockPending({ uid: ev.device_uid, sinceMs: ev.ts_ms, seq: ev.seq });
           } else {
             setObdUnblockPending(null);
+          }
+          if (ev.status === 'committed') {
+            setNotice({ text: 'Confirmed by the in-car control. Port device unblocked.', tsMs: Date.now() });
           }
           if (ev.status === 'expired') {
             const held = obdUnblockPendingRef.current;
