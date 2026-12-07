@@ -484,6 +484,10 @@ export function createMockServer(options?: {
     if (obdUnblockPending && status === 'expired') {
       appendLedger(disclosureSeq++, 'guardian', 'obd-unblock-expired', `uid-${obdUnblockPending.uid}:${obdUnblockPending.seq}`, Date.now());
     }
+    if (obdUnblockPending && status === 'cancelled') {
+      // Mirrors locd end_obd_pending(..., "driver", "obd-unblock-cancel") (DQ W3).
+      appendLedger(disclosureSeq++, 'driver', 'obd-unblock-cancel', `uid-${obdUnblockPending.uid}:${obdUnblockPending.seq}`, Date.now());
+    }
     if (obdUnblockPending && status) {
       emitSSE('obd_request', { action: 'unblock', device_uid: obdUnblockPending.uid, status, seq: obdUnblockPending.seq, ts_ms: Date.now() });
     }
@@ -503,6 +507,8 @@ export function createMockServer(options?: {
       const prev = pendingRequest;
       pendingRequest = null;
       if (reason === 'expired') appendLedger(disclosureSeq++, 'guardian', 'mode-expired', `${prev.mode}:${prev.seq}`, Date.now());
+      // Mirrors locd end_pending("cancelled", "driver", "mode-cancel"): a cancel is signed too (DQ W3).
+      if (reason === 'cancelled') appendLedger(disclosureSeq++, 'driver', 'mode-cancel', `${prev.mode}:${prev.seq}`, Date.now());
       emitSSE('mode_request', {
         mode: prev.mode,
         status: reason,
@@ -534,7 +540,7 @@ export function createMockServer(options?: {
       emitSSE('refusal', { client: `uid-${asUid}`, reason: 'not-in-car', ts_ms: now });
       return { status: 200, body: { ok: false, refused: true, error: `EACCES: uid ${asUid} is not the in-car control (uid 205)` } };
     }
-    if (!held) return { status: 200, body: { ok: false, error: 'nothing is waiting for the in-car button' } };
+    if (!held) return { status: 200, body: { ok: false, error: 'nothing is waiting for the in-car control' } };
     confirmRefusalSigned = false;
     if (held.kind === 'mode') {
       appendLedger(disclosureSeq++, 'in-car', 'mode-confirm', `${held.target}:${held.seq}`, now);

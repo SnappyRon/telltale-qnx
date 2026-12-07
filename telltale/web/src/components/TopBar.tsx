@@ -10,6 +10,7 @@ import {
   RestartIcon,
   SteeringIcon,
 } from './Icons';
+import { flaggedDeviceCount } from '../format';
 
 export type DashboardView = 'driver' | 'xray';
 
@@ -18,14 +19,26 @@ interface TopBarProps {
   view: DashboardView;
   onViewChange: (next: DashboardView) => void;
   liveVerify: LedgerVerifyResult | null;
+  /** DQ W2: the last live verify request failed, so there is no result to show. */
+  verifyError: boolean;
   guardianRestartRecent: boolean;
+  /** DQ W1: no fresh data from the hub (state poll stale > 3 s or SSE reconnecting). */
+  linkLost: boolean;
+  /** Browser time of the last successful GET /api/state. */
+  lastDataMs: number | null;
+}
+
+function hms(tsMs: number): string {
+  const d = new Date(tsMs);
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
 interface LampSpec {
   id: string;
   label: string;
   value: string;
-  tone: 'off' | 'amber' | 'green' | 'red' | 'cyan';
+  /** DQ W10 (HMI-03): 'amber-outline' = exposure (location leaving); filled 'amber' = something to check. */
+  tone: 'off' | 'amber' | 'amber-outline' | 'green' | 'red' | 'cyan';
   testId?: string;
 }
 
@@ -34,7 +47,10 @@ export function TopBar({
   view,
   onViewChange,
   liveVerify,
+  verifyError,
   guardianRestartRecent,
+  linkLost,
+  lastDataMs,
 }: TopBarProps) {
   const cloudFlow = state.flows.find((f) => f.client === 'cloud');
   const offCarActive = state.flows.filter((f) => f.leaves_car && f.precision !== 'none');
@@ -58,9 +74,7 @@ export function TopBar({
     state.mode === 'unfollow' ? 'On' : state.mode === 'discreet' ? 'Discreet' : 'Off';
 
   // Lamp 3: Trackers (M1: derived strictly from obd[].status === 'flagged' + ble[].status === 'flagged')
-  const flaggedObd = state.obd.filter((d) => d.status === 'flagged').length;
-  const flaggedBle = state.ble.filter((b) => b.status === 'flagged').length;
-  const flaggedTotal = flaggedObd + flaggedBle;
+  const flaggedTotal = flaggedDeviceCount(state);
 
   // Lamp 4: SOS
   const sosLit = state.sos_released;
@@ -68,18 +82,24 @@ export function TopBar({
   // Lamp 5: Guardian (lit cyan within 60 s after guardian_restart)
   const guardianLit = guardianRestartRecent;
 
-  // Lamp 6: Receipts (live GET /api/ledger/verify only — never copy-test tamper)
+  // Lamp 6: Receipts (live GET /api/ledger/verify only — never copy-test tamper).
+  // DQ W2: three states plus Altered. "Verified" only after a successful verify.
   const receiptsFailed = liveVerify !== null && !liveVerify.ok;
   const receiptsValue = receiptsFailed
     ? `Altered #${liveVerify.bad_entry ?? '?'}`
-    : 'Verified';
+    : liveVerify?.ok
+      ? 'Verified'
+      : verifyError
+        ? 'Unknown'
+        : 'Checking…';
+  const receiptsTone: LampSpec['tone'] = receiptsFailed ? 'red' : !liveVerify && verifyError ? 'amber' : 'off';
 
   const lamps: LampSpec[] = [
     {
       id: 'loc-out',
       label: 'LOCATION OUT',
       value: locOutValue,
-      tone: locOutLit ? 'amber' : 'off',
+      tone: locOutLit ? 'amber-outline' : 'off',
     },
     {
       id: 'unfollow',
@@ -98,20 +118,22 @@ export function TopBar({
     {
       id: 'sos',
       label: 'SOS',
-      value: sosLit ? 'Released' : 'Armed',
+      // DQ W7: one word for the armed state everywhere: "Ready".
+      value: sosLit ? 'Released' : 'Ready',
       tone: sosLit ? 'red' : 'off',
     },
     {
       id: 'guardian',
       label: 'GUARDIAN',
-      value: guardianLit ? 'Restarted' : 'Running',
-      tone: guardianLit ? 'cyan' : 'off',
+      // DQ W1: a lamp never claims "Running" when nothing is reachable.
+      value: linkLost ? '—' : guardianLit ? 'Restarted' : 'Running',
+      tone: !linkLost && guardianLit ? 'cyan' : 'off',
     },
     {
       id: 'receipts',
       label: 'RECEIPTS',
-      value: receiptsValue,
-      tone: receiptsFailed ? 'red' : 'off',
+      value: linkLost ? '—' : receiptsValue,
+      tone: linkLost ? 'off' : receiptsTone,
     },
   ];
 
@@ -147,6 +169,7 @@ export function TopBar({
             key={lamp.id}
             class={`ll-lamp ll-lamp--${lamp.tone}`}
             data-testid={lamp.testId ?? `lamp-${lamp.id}`}
+            title={`${lamp.label}: ${lamp.value}`}
           >
             <span class="ll-lamp-glyph" aria-hidden="true">
               {renderLampIcon(lamp.id)}
@@ -166,7 +189,7 @@ export function TopBar({
             class={`ll-view-btn ${view === 'driver' ? 'is-active' : ''}`}
             aria-pressed={view === 'driver'}
             data-testid="view-toggle-driver"
-            aria-label="Screen: the driver's display or phone (simulated in a browser)"
+            aria-label="Screen: the car's centre display (simulated in a browser)"
             onClick={() => onViewChange('driver')}
           >
             <SteeringIcon size={15} />
@@ -177,6 +200,8 @@ export function TopBar({
             class={`ll-view-btn ${view === 'xray' ? 'is-active' : ''}`}
             aria-pressed={view === 'xray'}
             data-testid="view-toggle-xray"
+            aria-label="QNX X-ray"
+            title="QNX X-ray"
             onClick={() => onViewChange('xray')}
           >
             <LayersIcon size={15} />
@@ -188,13 +213,27 @@ export function TopBar({
           X
         </kbd>
 
-        {state.source === 'mock' && (
+        {linkLost && (
+          <span class="ll-link-chip is-lost" data-testid="link-lost" role="status">
+            LINK LOST · last data {lastDataMs !== null ? hms(lastDataMs) : '—'}
+          </span>
+        )}
+        {/* DQ X5: a dimmed mock frame keeps its MOCK DATA label next to the link-lost chip */}
+        {linkLost && state.source !== 'mock' ? null : state.source === 'mock' ? (
           <span
             class="ll-mock-badge"
             data-testid="mock-data-badge"
             title="Synthetic demo data from the local mock server"
           >
             MOCK DATA
+          </span>
+        ) : (
+          <span
+            class="ll-link-chip is-live"
+            data-testid="live-qnx-chip"
+            title={`Data from tt_httpd on QNX · dashboard build ${__BUILD_HASH__}`}
+          >
+            LIVE · QNX · web {__BUILD_HASH__}
           </span>
         )}
       </div>

@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:release": "TT_RELEASE=1 npm run build",
     "preview": "vite preview --port 4173",
     "mock": "node mock/server.ts",
     "typecheck": "tsc --noEmit",

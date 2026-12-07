@@ -22,7 +22,9 @@ export function citesFact(ins: Insight, id: string): boolean {
 /** The Driver card shows rules text without its "Rule-based summary (...):" prefix: the source label carries it. */
 export function driverInsightText(ins: Insight): string {
   if (ins.source !== 'rules') return ins.text;
-  return ins.text.replace(/^Rule-based summary(?:\s*\([^)]*\))?:\s*/i, '');
+  const t = ins.text.replace(/^Rule-based summary(?:\s*\([^)]*\))?:\s*/i, '');
+  // DQ W7 (AUD-06): a sentence starts with a capital after the prefix is stripped.
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 function driverSafe(ins: Insight): boolean {
