@@ -29,7 +29,7 @@ import {
   SpeedometerIcon,
 } from './Icons';
 import { DriverInsightCard } from './AiInsights';
-import { Count, Segs } from '../format';
+import { Count, Segs, isSyntheticReceipt } from '../format';
 
 interface DriverViewProps {
   state: TelltaleState;
@@ -120,10 +120,6 @@ function formatPlainRecord(
     }
     if (entry.precision === 'none') {
       return { actor: 'Carmaker app', detail: 'Nothing sent', isMode: false };
-    }
-    if (entry.data.startsWith('syn@')) {
-      // C7: a seeded synthetic poll, signed at the real time and labelled as such.
-      return { actor: 'Carmaker app', detail: 'Exact location · synthetic demo week', isMode: false };
     }
     return { actor: 'Carmaker app', detail: 'Exact location', isMode: false };
   }
@@ -229,10 +225,15 @@ export function DriverView({
         ? [...ledger].reverse().find((e) => e.client === 'driver' && e.precision === 'mode')
         : undefined;
 
-  const recentOthers = [...ledger]
-    .reverse()
-    .filter((e) => e.seq !== pinnedEntry?.seq)
-    .slice(0, pinnedEntry ? 3 : 4);
+  // DQ W6: synthetic-week receipts never pose as recent records with today's clock. If any are among
+  // the newest receipts, one labelled summary row (no clock time) stands for all of them.
+  const rowSlots = pinnedEntry ? 3 : 4;
+  const newest = [...ledger].reverse();
+  const syntheticRecent = newest.slice(0, rowSlots + 2).some(isSyntheticReceipt);
+  const syntheticCount = f1?.count_synthetic ?? ledger.filter((e) => e.client === 'cloud' && isSyntheticReceipt(e)).length;
+  const recentOthers = newest
+    .filter((e) => e.seq !== pinnedEntry?.seq && !isSyntheticReceipt(e))
+    .slice(0, syntheticRecent ? rowSlots - 1 : rowSlots);
 
   // Condition M2: non-hollow middle metadata per tile (bound to real API/SSE state)
   // DQ W4: meta lines wrap only between segments, never leaving a lone number on a line.
@@ -513,7 +514,16 @@ export function DriverView({
                   </li>
                 );
               })}
-              {!pinnedEntry && recentOthers.length === 0 && (
+              {syntheticRecent && (
+                <li class="ll-record-row is-synthetic" data-testid="record-synthetic-summary">
+                  <span class="ll-record-time">—</span>
+                  <span class="ll-record-actor">Synthetic week</span>
+                  <span class="ll-record-detail">
+                    {syntheticCount > 0 ? `${syntheticCount} simulated overnight records, labelled` : 'Simulated overnight records, labelled'}
+                  </span>
+                </li>
+              )}
+              {!pinnedEntry && recentOthers.length === 0 && !syntheticRecent && (
                 <li class="ll-record-row">
                   <span class="ll-record-time">—</span>
                   <span class="ll-record-actor">Your car</span>

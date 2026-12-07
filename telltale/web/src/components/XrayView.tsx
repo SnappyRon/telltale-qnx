@@ -23,7 +23,7 @@ import {
   ShieldIcon,
 } from './Icons';
 import { XrayFactsPanel, XrayRefereeBand } from './AiInsights';
-import { Count, Segs, fmtUptime } from '../format';
+import { Count, Segs, fmtUptime, syntheticLabel } from '../format';
 
 export interface XrayCrashInfo {
   latencyUs: number | null;
@@ -1174,7 +1174,8 @@ export function XrayView({
                     </span>
                     <span class="ll-mono-muted">{formatHms(entry.ts_ms)}</span>
                   </div>
-                  <div class="ll-mono-muted ll-ticket-data">{entry.data}</div>
+                  {/* DQ W6: no raw syn@epoch: a seeded poll shows its labelled simulated time. */}
+                  <div class="ll-mono-muted ll-ticket-data">{syntheticLabel(entry.data, nowMs) ?? entry.data}</div>
                   <div class="ll-ticket-foot">
                     {isBadCopy ? (
                       <span class="ll-ticket-tag is-red">× EDITED · MAC MISMATCH</span>

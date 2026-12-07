@@ -60,3 +60,26 @@ export function previewBeforeDigits(text: string): string {
 export function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
 }
+
+/** DQ W6: a receipt of the labelled synthetic demo week (C7): the seed marker or a seeded poll. */
+export function isSyntheticReceipt(e: { client: string; precision: string; data: string }): boolean {
+  return (e.client === 'cloud' && e.data.startsWith('syn@')) || (e.client === 'guardian' && e.precision === 'seed-synthetic');
+}
+
+/**
+ * DQ W6: "syn@<sim_ts>:<lat>,<lon>" -> "synthetic · 2 nights ago · 00:40". The receipt was signed at
+ * seed time; the simulated poll time is the one that matters, and it is labelled.
+ */
+export function syntheticLabel(data: string, nowMs: number): string | null {
+  const m = /^syn@(\d+):/.exec(data);
+  if (!m) return null;
+  const sim = new Date(Number(m[1]));
+  const today = new Date(nowMs);
+  today.setHours(0, 0, 0, 0);
+  const simDay = new Date(sim);
+  simDay.setHours(0, 0, 0, 0);
+  const nightsAgo = Math.max(0, Math.round((today.getTime() - simDay.getTime()) / 86_400_000));
+  const hm = `${String(sim.getHours()).padStart(2, '0')}:${String(sim.getMinutes()).padStart(2, '0')}`;
+  const when = nightsAgo === 0 ? 'last night' : `${nightsAgo} ${plural(nightsAgo, 'night', 'nights')} ago`;
+  return `synthetic · ${when} · ${hm}`;
+}
