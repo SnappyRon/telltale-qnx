@@ -32,30 +32,30 @@ Telltale runs natively on QNX 8.0 (`aarch64le` in QEMU) and provides two synchro
 
 ### 1. Native QNX 8.0 Core (`telltale/qnx/`, C17 compiled with `qcc -Vgcc_ntoaarch64le`)
 - **Resource managers (`resmgr_attach`, `iofunc_*`):**
-  - `locd` (`FIFO 25`) owns `/dev/location`, `/dev/location-ctl`, `/dev/location-ledger`, and `/dev/location-confirm`, then drops unnecessary privileges via `procmgr_ability()`.
-  - `obd_gw` (`FIFO 22`) owns `/dev/obd`, logging and flagging unknown diagnostic-port requesters (`uid 271`) and blocking them on driver confirmation.
-  - `ble_sim` (`uid 280`, `OTHER 10`) owns `/dev/ble` for simulated Bluetooth tag sightings.
-  - `tt_detect` (drops to `uid 290`, spawning a key-holding verifier child at `uid 291`) owns `/dev/detect`, `/dev/detect-insights`, and `/dev/detect-verify`.
-- **Kernel-verified identity (`iofunc_client_info_ext` / `ConnectClientInfo`):** Every client (`nav` uid 210, `cloud` uid 220, `insurer` uid 230, `sos` uid 240, `tt_httpd` uid 200, in-car confirm `uid 205`) runs as a separate process. On every open, read, and write, `locd` queries the QNX kernel for the caller's numeric UID rather than trusting client-supplied names.
+  - `locd` (dispatch base `FIFO 25`, fixed crash thread `FIFO 40`) owns `/dev/location`, `/dev/location-ctl`, `/dev/location-ledger`, and `/dev/location-confirm`, then restricts root-domain abilities via `procmgr_ability()`.
+  - `obd_gw` (base `FIFO 22`) owns `/dev/obd`, logging and flagging unknown diagnostic-port requesters (`uid 271`), blocking them on confirmation, and granting read-only access to `tt_detect` (`uid 290`).
+  - `ble_sim` (`uid 280`, `OTHER 10`) owns `/dev/ble` for simulated Bluetooth tag sightings and locks down root-domain abilities and non-root `PATHSPACE`.
+  - `tt_detect` (drops to `uid 290`, spawning a key-holding verifier child at `uid 291` that reads `/data/telltale/ledger.log` via an inherited read-only file descriptor) owns `/dev/detect`, `/dev/detect-insights`, and `/dev/detect-verify`.
+- **Kernel-verified identity (`ConnectClientInfo` / `iofunc_client_info_ext`):** Every client (`tt_client` roles `nav` uid 210, `cloud` uid 220, `insurer` uid 230, `sos` uid 240, plus `tt_httpd` uid 200 and in-car confirm `uid 205`) runs as a separate process. On every open, read, and write, the resource managers obtain the caller's kernel-supplied effective UID rather than trusting client-supplied names.
 - **Generation revocation:** Switching to Unfollow increments a generation counter in `locd`, so an already-open file descriptor held by `cloud` (`uid 220`) receives `EACCES` on every subsequent read.
 - **Native message passing, `SCHED_FIFO` priorities, and reply-blocked SOS:**
   - `gnss_sim` (`uid 250`, `FIFO 20`) sends simulated route fixes to `locd` via `MsgSend` on named channel `telltale_gnss`.
-  - `sos` (`uid 240`, `FIFO 35`) waits reply-blocked via `MsgSend` (`TT_MSG_SOS_WAIT`) on `locd`'s dedicated `FIFO 40` crash channel (`telltale_locd`), isolated from filesystem/ledger I/O.
-  - When simulated airbag sensor `crashd` (`uid 260`, `FIFO 40`) sends a priority-40 pulse via `MsgSendPulsePtr`, `locd`'s `FIFO 40` crash thread preempts lower-priority work and wakes `sos` immediately with `MsgReply` carrying exact coordinates, measuring pulse-to-release and end-to-end latency with `ClockCycles()` (labelled `(emulated)` in QEMU).
-- **Fail-closed microkernel supervision (`tt_super`):** `tt_super` runs its supervision thread at `FIFO 30`, receives child-death pulses via `procmgr_event_notify`, and respawns crashed processes automatically. A separate web-action thread on `telltale_super` inherits the sender's priority (`OTHER 10`) so network requests never preempt supervision or `locd`. If `locd` is killed (`SIGKILL`), `tt_super` respawns it and `locd` reloads the persisted privacy mode from the signed ledger before serving any read.
-- **HMAC-SHA256 signed receipt chain:** `locd` chains off-car disclosure leases (one per recipient every 30 s), mode transitions, mode requests/confirmations, and coalesced refusal summaries with HMAC-SHA256 using a root-only key persisted to `/data/telltale/ledger.log`. A non-destructive **Tamper test (copy)** edits a copy of the ledger and verifies it, exposing the exact MAC mismatch while leaving the live chain intact.
-- **In-car confirmation (`uid 205`):** Loosening requests write a signed `driver|mode-request` receipt and arm a 15-second `CLOCK_MONOTONIC` timer pulse in `locd`. Only a process running as `uid 205` (`ttctl confirm` or `tt_button` on the QNX console) can open and write `/dev/location-confirm`; any other UID (including `tt_httpd` `uid 200`) is refused with `EACCES`.
+  - `sos` (`uid 240`, `FIFO 35`) waits reply-blocked via `MsgSend` (`TT_MSG_SOS_WAIT`) on `locd`'s dedicated fixed-priority `FIFO 40` crash channel (`telltale_locd`), isolated from filesystem/ledger I/O.
+  - When simulated airbag sensor `crashd` (`uid 260`, `FIFO 40`) sends a priority-40 pulse via `MsgSendPulsePtr`, `locd`'s fixed `FIFO 40` crash thread wakes the local simulated `sos` process via `MsgReply` with exact coordinates, measuring pulse-to-release and crash-to-reply latency with `ClockCycles()` (labelled `(emulated)` in QEMU).
+- **Fail-closed microkernel supervision (`tt_super`):** `tt_super` runs its main supervision thread at `FIFO 30`, receives kernel process-death pulses via `procmgr_event_notify`, and respawns crashed children. A separate web-action thread on `telltale_super` starts at `OTHER 10` base and uses message-driven priority inheritance so network requests never preempt supervision or `locd`. If `locd` is killed (`SIGKILL`), `tt_super` respawns it and `locd` reloads the saved mode and reconciles it against the verified receipt ledger before serving any read (`death detected → guardian ready (emulated)`).
+- **HMAC-SHA256 signed receipt chain:** `locd` chains eligible off-car disclosure leases (one per recipient every 30 s), mode transitions, mode requests/confirmations, and coalesced refusal summaries with HMAC-SHA256 using a root-only key persisted to `/data/telltale/ledger.log`. A non-destructive **Tamper test (copy)** edits a byte in a temporary copy of the ledger and verifies it, exposing the affected entry while live verification remains separate and intact.
+- **In-car confirmation (`uid 205`):** Loosening requests write a signed `driver|mode-request` receipt and arm a 15-second `CLOCK_MONOTONIC` timer pulse in `locd`. Reading a held request and confirming it on `/dev/location-confirm` require kernel-verified effective `uid 205` (`ttctl confirm` or `tt_button` on the QNX console; trusted root can launch the console control as `uid 205`). Any other UID (including `tt_httpd` `uid 200`) is refused with `EACCES`.
 
 ### 2. Offline-Capable Web Dashboard (`telltale/web/`, Preact + TypeScript + Vite)
-- Served directly by `tt_httpd` (`uid 200`, `OTHER 10`, TCP `:9090`) over HTTP/1.1 + Server-Sent Events (`/api/events`), with zero external runtime dependencies.
-- Built into a single inlined `dist/index.html` (~30 KB gzipped) plus 5 self-hosted SIL OFL `.woff2` font files so QEMU user-mode networking serves the full application reliably without multi-file request storms.
-- Protected with strict `Host`, `Origin`, `Content-Type: application/json`, and `X-Telltale-Driver: 1` validation on `POST /api/control` and `POST /api/insights`, bounded `fetch` retries, and `Last-Event-ID` SSE reconnection.
+- Served directly by `tt_httpd` (`uid 200`, `OTHER 10` base, TCP `:9090`) from `/data/telltale/web/index.html` at `/` over HTTP/1.1 + Server-Sent Events (`/api/events`), with zero external runtime dependencies.
+- Built into a single inlined `index.html` (~30 KB gzipped) plus 5 self-hosted SIL OFL `.woff2` font files so QEMU user-mode networking serves the full application reliably without multi-file request storms.
+- Protected with strict loopback `Host`, matching `Origin`, `Content-Type: application/json`, and `X-Telltale-Driver: 1` validation on `POST /api/control` and `POST /api/insights`, bounded `fetch` retries, and `Last-Event-ID` SSE reconnection.
 
-### 3. QNX-Refereed AI Explainer (`telltale/ai/` + `tt_detect`)
+### 3. QNX-Refereed AI Explainer (`tt_detect` + optional host explainer)
 - QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
-- `tt_detect` exports counts-only facts on `GET /api/facts` (no raw GPS coordinates leave the car).
-- An optional host explainer (`telltale/ai/`) reads only `GET /api/facts`, sends only counts to the Google Gemini API (or a deterministic QNX rules fallback when offline or without a key), and posts candidate wording to `POST /api/insights` → `/dev/detect-verify`.
-- Inside `tt_detect`, a compiled ASCII vocabulary allow-list rejects invented numbers, disallowed words, or malformed placeholders fail-closed, while a separate `uid 291` verifier child isolates the HMAC key from input parsing.
+- `tt_detect` exposes structured facts without raw GPS coordinates at `GET /api/facts`.
+- `POST /api/insights` hands a candidate explanation to `tt_httpd`, which writes it to `/dev/detect-verify` and reads the verdict. Inside `tt_detect`, a compiled ASCII vocabulary allow-list rejects invented numbers, disallowed words, or malformed placeholders fail-closed (`422`), while a separate `uid 291` verifier child isolates the HMAC key from input parsing.
+- An optional host explainer (separate integration, e.g. using the Google Gemini API) can read `GET /api/facts` and submit candidate wording to `POST /api/insights`; when offline, without a key, or when a candidate is rejected, the QNX-generated deterministic rules insight (`source: "rules"`) covers it.
 
 ---
 
@@ -70,11 +70,11 @@ Telltale runs natively on QNX 8.0 (`aarch64le` in QEMU) and provides two synchro
 
 ## Accomplishments that we're proud of
 
-- End-to-end QNX 8.0 multi-process architecture running live in QEMU (`aarch64le`), with 13 supervised processes, 7 resource manager paths, native message passing, `SCHED_FIFO` priority separation, and `-Wall -Wextra -Werror` clean C17 code.
+- End-to-end QNX 8.0 multi-process architecture running live in QEMU (`aarch64le`), with 13 direct children supervised by `tt_super` (plus the detector's separate `uid 291` verifier), 9 resource manager paths, native message passing, `SCHED_FIFO` priority separation, and `-Wall -Wextra -Werror` clean C17 code.
 - Sub-millisecond `(emulated)` crash-pulse-to-SOS release measured with `ClockCycles()` while simultaneously refusing a non-compliant cloud retry storm.
 - Fail-closed guardian restart in milliseconds `(emulated)` via `procmgr_event_notify` death pulses without rebooting or dropping privacy enforcement.
 - A cohesive, night-safe automotive HMI (**Lampline**) with WCAG AA contrast, zero idle animations, `prefers-reduced-motion` support, and a ~30 KB gzipped single-file build that switches between **Screen** and **QNX X-ray** on the same live moment.
-- A QNX-side vocabulary allow-list referee that enforces counts-only AI explanations and rejects bad candidate answers live on screen.
+- A QNX-side vocabulary allow-list referee that checks candidate AI wording against structured QNX facts (without raw GPS coordinates) and rejects bad candidate answers live on screen.
 
 ---
 
@@ -91,7 +91,7 @@ Telltale runs natively on QNX 8.0 (`aarch64le` in QEMU) and provides two synchro
 
 - Running the same QNX binaries on physical `aarch64` hardware (such as a Raspberry Pi 4 with a real GNSS receiver and CAN/OBD interface) to replace simulated sensors and emulated QEMU timings with real hardware measurements.
 - Wiring a dedicated hardware-backed automotive HMI input for `uid 205` confirmation and hardware-backed key storage for the HMAC-SHA256 ledger key.
-- Expanding the QNX detector suite with additional receipt-grounded anomaly detectors while preserving the counts-only boundary.
+- Expanding the QNX detector suite with additional receipt-grounded anomaly detectors while keeping raw GPS coordinates out of `/api/facts`.
 
 ---
 
@@ -102,7 +102,7 @@ Telltale runs natively on QNX 8.0 (`aarch64le` in QEMU) and provides two synchro
 - QEMU (`aarch64` virt) & `mkqnximage`
 - TypeScript, Preact, Vite, HTML5, CSS3, Server-Sent Events (SSE), SVG
 - Node.js (contract validator, local mock server, Playwright verification)
-- Google Gemini API (optional host-side explainer; counts-only input, QNX rules fallback)
+- Google Gemini API (optional host-side explainer; structured facts without raw GPS coordinates, QNX rules fallback)
 - SIL OFL 1.1 self-hosted fonts (Barlow, Barlow Condensed, JetBrains Mono)
 
 ---
@@ -110,7 +110,7 @@ Telltale runs natively on QNX 8.0 (`aarch64le` in QEMU) and provides two synchro
 ## Honest Scope, Prior Art & Disclosures
 
 - **Simulated inputs & emulated timings:** All GNSS, Bluetooth (BLE), diagnostic-port (OBD), Emergency SOS (simulated), and airbag crash inputs are simulated; 7-day history data is synthetic; all microsecond/millisecond timings are measured in QEMU `(emulated)` and are not hardware or safety-certification claims.
-- **Trust model:** Root access on the QNX target is trusted and can confirm requests. Turning tracking back on needs the in-car control (`uid 205`, simulated by the QNX console), so it can't be done through the car's app or web service.
-- **External AI API disclosure:** When the optional host explainer uses the Google Gemini API, only counts are sent (no raw coordinates); free-tier prompts may be used by the provider under its terms. No provider logos or studio interfaces appear in the UI or video.
+- **Trust model:** Root access on the QNX target is trusted and can adopt UID 205 to confirm requests. Turning tracking back on needs the in-car control (`uid 205`, simulated by the QNX console), so it can't be done through the car's app or web service.
+- **External AI API disclosure:** When an optional host explainer uses the Google Gemini API, it reads structured facts from `GET /api/facts` (no raw GPS coordinates); free-tier prompts may be used by the provider under its terms. No provider logos or studio interfaces appear in the UI or video.
 - **Prior art:** Built with awareness of prior work in automaker privacy modes, US10531341B1, US12696094, and IETF DULT.
 - **AI-assisted development:** AI coding assistants were used during development under the entrant's direction, architecture decisions, and verification on QNX 8.0. All submitted code and assets are original work under the MIT License.

@@ -1,6 +1,6 @@
 # Telltale — QNX 8.0 Architecture Diagram
 
-Every process name, numeric user ID (`uid`), scheduling policy/priority, channel name, resource manager path, and HTTP/SSE route in this diagram is verified directly against `telltale/qnx/include/` and `telltale/qnx/src/`. All GNSS, BLE, OBD, and crash inputs are simulated; QEMU timings are emulated.
+The diagram shows the QNX target, its simulated inputs and the browser. Process settings are base priorities unless identified as fixed; QNX timings shown in recordings are emulated.
 
 ## System Topology (Mermaid)
 
@@ -8,8 +8,8 @@ Every process name, numeric user ID (`uid`), scheduling policy/priority, channel
 flowchart LR
     subgraph QNX["QNX 8.0 Microkernel Target (QEMU aarch64le)"]
         subgraph SUP["Supervision & Control"]
-            tt_super["tt_super\nuid 0 (root)\nMain: FIFO 30 (death pulses)\nWeb thread: inherits sender prio\nch: telltale_super"]
-            in_car["ttctl confirm / tt_button\ndrops to uid 205 (TT_HMI)\nOTHER 10 (QNX console)"]
+            tt_super["tt_super\nuid 0 (root)\nMain: FIFO 30 (death pulses)\nWeb thread: OTHER 10 base, sender-priority inheritance\nch: telltale_super"]
+            in_car["ttctl confirm / tt_button\nconsole controls use effective uid 205 (TT_HMI)\ntrusted root can adopt uid 205"]
         end
 
         subgraph SENSORS["Simulated Inputs & Priority Trigger"]
@@ -19,8 +19,8 @@ flowchart LR
             obd_dongle["obd_sim dongle (sim)\nuid 271 (TT_OBD_DONGLE)\nOTHER 10"]
         end
 
-        subgraph RESMGR["QNX Resource Managers (ConnectClientInfo uid checks)"]
-            locd["locd (Location Guardian)\nuid 0 -> drops abilities\nDispatch: FIFO 25 | Crash thread: FIFO 40\n/dev/location, /dev/location-ctl\n/dev/location-ledger, /dev/location-confirm\nch: telltale_gnss, telltale_locd"]
+        subgraph RESMGR["QNX resource managers (kernel-supplied caller credentials)"]
+            locd["locd (Location Guardian)\nuid 0, restricts abilities after setup\nDispatch base: FIFO 25 | Fixed crash thread: FIFO 40\n/dev/location, /dev/location-ctl\n/dev/location-ledger, /dev/location-confirm\nch: telltale_gnss, telltale_locd"]
             obd_gw["obd_gw\nuid 0 -> drops abilities\nFIFO 22\n/dev/obd"]
             ble_sim["ble_sim (simulated)\nuid 280 (TT_BLE)\nOTHER 10\n/dev/ble"]
             tt_detect["tt_detect (Detector & AI Referee)\ndrops to uid 290 (TT_DETECT), OTHER 10\nchild verifier: uid 291 (TT_DETECT_VERIFY)\n/dev/detect, /dev/detect-insights\n/dev/detect-verify"]
@@ -38,12 +38,12 @@ flowchart LR
             events_log["/data/telltale/events.jsonl\n(0640 root:200, in-place rotation)"]
         end
 
-        tt_httpd["tt_httpd (HTTP/1.1 + SSE Bridge)\nuid 200 (TT_DRIVER)\nOTHER 10 | TCP :9090\nStatic single-file dist/index.html"]
+        tt_httpd["tt_httpd (HTTP/1.1 + SSE bridge)\nuid 200 (TT_DRIVER)\nOTHER 10 base | TCP :9090\nServes /data/telltale/web/index.html at /"]
     end
 
     subgraph HOST["Host / Browser (outside QNX)"]
         browser["Browser Dashboard\nScreen & QNX X-ray views\n(toggle with X)"]
-        ai_exp["telltale/ai/ Explainer (optional)\nGoogle Gemini API / Claude\ncounts-only input"]
+        ai_exp["Optional host explainer (separate integration)\nStructured QNX facts and candidate wording"]
     end
 
     %% Sensor & trigger IPC
@@ -59,45 +59,42 @@ flowchart LR
     sos -- "MsgSend TT_MSG_SOS_WAIT (0x7106)\nreply-blocked -> telltale_locd" --> locd
     locd -- "MsgReply (exact fix on crash)" --> sos
 
-    %% In-car confirm (uid 205 only)
-    in_car -- "read/write /dev/location-confirm\n(uid 205 only)" --> locd
-
-    %% Supervision
-    tt_super -- "procmgr_event_notify death pulse\n& fail-closed respawn" --> locd
-    tt_super -- "supervises all 13 children" --> tt_httpd
+    %% Direct confirmation gate and supervisor channels
+    in_car -- "read held request and write confirm to /dev/location-confirm\nQNX checks effective uid 205" --> locd
+    tt_super -- "observes kernel death pulse and respawns locd" --> locd
+    tt_super -- "supervises tt_httpd as one of 13 direct children" --> tt_httpd
 
     %% Detector & referee data flow
     locd -- "append HMAC receipts" --> ledger_file
     locd -- "O_APPEND JSONL events" --> events_log
     obd_gw -- "O_APPEND events" --> events_log
     ble_sim -- "O_APPEND events" --> events_log
-    tt_detect -- "read-only /dev/obd & /dev/ble\n+ verified ledger receipts" --> obd_gw
+    tt_detect -- "read-only /dev/obd" --> obd_gw
     tt_detect -- "read-only /dev/ble" --> ble_sim
-    tt_detect -- "read-only /dev/location-ledger" --> locd
+    tt_detect -- "opens /data/telltale/ledger.log read-only before dropping privileges; separate verifier checks the chain" --> ledger_file
 
     %% tt_httpd bridges to QNX services
-    tt_httpd -- "read /dev/location-ctl & -ledger\nwrite mode requests (held if loosening)" --> locd
-    tt_httpd -- "read / write block 271 -> /dev/obd" --> obd_gw
+    tt_httpd -- "reads /dev/location-ctl and /dev/location-ledger; writes mode requests to /dev/location-ctl" --> locd
+    tt_httpd -- "reads /dev/obd and writes block commands there; requests unblock through /dev/location-ctl" --> obd_gw
     tt_httpd -- "read /dev/ble" --> ble_sim
-    tt_httpd -- "read /dev/detect & -insights\nwrite/read /dev/detect-verify" --> tt_detect
+    tt_httpd -- "reads /dev/detect and /dev/detect-insights; writes candidate and reads verdict on /dev/detect-verify" --> tt_detect
     tt_httpd -- "MsgSend TT_MSG_SUPER -> telltale_super" --> tt_super
     events_log -- "tail -> SSE /api/events" --> tt_httpd
 
     %% Host HTTP/SSE paths
-    tt_httpd -- "HTTP :9090 GET /api/state, /ledger,\n/ledger/verify, /history, /facts, /insights\n+ SSE /api/events + single-file HTML" --> browser
-    browser -- "POST /api/control (Host + Origin\n+ X-Telltale-Driver: 1)" --> tt_httpd
-    tt_httpd -- "GET /api/facts (counts only)" --> ai_exp
-    ai_exp -- "POST /api/insights (candidate text\nchecked by QNX allow-list)" --> tt_httpd
+    tt_httpd -- "GET /api/state, /api/ledger, /api/ledger/verify, /api/history, /api/facts, /api/insights; SSE /api/events; static HTML at /" --> browser
+    browser -- "POST /api/control with loopback Host, matching Origin, JSON and X-Telltale-Driver: 1" --> tt_httpd
+    ai_exp -- "GET /api/facts and POST /api/insights" --> tt_httpd
 ```
 
 ### AI Referee Trust Boundary
-QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown. The host explainer reads only `GET /api/facts` (counts only; never `/api/history` or `/api/state`), sends only counts to the LLM, and submits candidate wording to `POST /api/insights` → `tt_httpd` → `/dev/detect-verify` (`tt_detect`). Rejected candidates are never shown on the Screen view.
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown. QNX exposes structured facts without raw GPS coordinates at `GET /api/facts`. `POST /api/insights` hands a candidate to `tt_httpd`, which writes it to `/dev/detect-verify` and reads the verdict. Accepted insights are available from `GET /api/insights`; the live rejection can be shown in QNX X-ray. The optional host explainer is a separate integration with its own disclosure and recording requirements.
 
 ---
 
 ## Source-Code Verification Notes
 
-All process names, numeric UIDs, priorities, channel names, and resource manager paths above were verified against `telltale/qnx/` on branch `tt/docs-video`:
+Process names, IDs, priorities, device paths and channel names were checked against `telltale/qnx/src/` and `telltale/qnx/include/` on main `901dcdf`.
 
 ### 1. UIDs, Priorities, Paths & Channels (`telltale/qnx/include/telltale.h`)
 - **Resource manager paths** (`telltale/qnx/include/telltale.h:26-31`):
@@ -142,7 +139,7 @@ All process names, numeric UIDs, priorities, channel names, and resource manager
   ```
 
 ### 2. Supervised Process Table (`telltale/qnx/src/tt_super.c`)
-- **All 13 supervised children** (`telltale/qnx/src/tt_super.c:33-47`):
+- **All 13 direct children** (`telltale/qnx/src/tt_super.c:33-47`):
   ```c
   static struct child children[] = {
       {.program = "locd", .priority = TT_LOC_PRIO, .detected_ms = -1},
@@ -165,18 +162,12 @@ All process names, numeric UIDs, priorities, channel names, and resource manager
   struct sched_param params = {.sched_priority = priority > 0 ? priority : TT_OTHER_PRIO};
   return sched_setscheduler(0, priority > 0 ? SCHED_FIFO : SCHED_OTHER, &params);
   ```
-- **Supervisor main thread priority & split web thread** (`telltale/qnx/src/tt_super.c:737,762-782`):
-  - Main supervision thread: `set_priority(TT_SUP_PRIO)` (`SCHED_FIFO`, priority 30), receiving death pulses on an unnamed private channel (`ChannelCreate(0)` + `arm_death_pulses(sup_coid)`).
-  - Web control thread: `name_attach(NULL, TT_SUPER_NAME, 0)` (`telltale_super`), inherits caller priority (`OTHER 10` from `tt_httpd`).
 
-### 3. Per-Process Attachments, Threads & Ability Drops
-- **`locd`** (`telltale/qnx/src/locd.c:1648-1656,1692,1863-1875`):
-  - Dedicated crash pulse thread: `pthread_attr_setschedpolicy(&attr, SCHED_FIFO)` at `TT_CRASH_PRIO` (40) on fixed-priority channel `tt_fixed_channel(TT_PULSE_NAME)` (`telltale_locd`).
-  - GNSS channel: `name_attach(dispatch, TT_GNSS_NAME, 0)` (`telltale_gnss`).
-  - Resource manager devices: `resmgr_attach(...)` for `/dev/location`, `/dev/location-ctl`, `/dev/location-ledger`, `/dev/location-confirm`, followed by `procmgr_ability(...)` privilege drop.
-- **`crashd`** (`telltale/qnx/src/crashd.c:42-50`): attaches fixed-priority channel `tt_fixed_channel(TT_CRASH_NAME)` (`telltale_crashd`) and denies non-root abilities via `procmgr_ability()`.
-- **`obd_gw`** (`telltale/qnx/src/obd_gw.c:469-482`): attaches `/dev/obd` via `resmgr_attach()`, authorizes `TT_DRIVER` (200) and read-only `TT_DETECT` (290), then drops root abilities via `procmgr_ability()`.
-- **`ble_sim`** (`telltale/qnx/src/ble_sim.c:414-431`): attaches `/dev/ble` via `resmgr_attach()`, authorizes `TT_DRIVER` (200) and read-only `TT_DETECT` (290), then drops pathspace ability.
-- **`tt_detect`** (`telltale/qnx/src/detect.c:1111,1144-1172`): spawns key-holding child verifier dropping to `TT_DETECT_VERIFY` (291), attaches `/dev/detect` (`0444`), `/dev/detect-insights` (`0444`), and `/dev/detect-verify` (`0666`) via `resmgr_attach()`, then drops parent to `TT_DETECT` (290) and denies abilities.
-- **In-car confirm tools** (`telltale/qnx/src/ttctl.c:70`, `telltale/qnx/src/tt_button.c:324`): drop to `TT_HMI` (205) via `tt_set_identity(TT_HMI)` before opening `/dev/location-confirm`.
-- **`tt_httpd`** (`telltale/qnx/src/tt_httpd.c:1193,1200,2556`): runs as `TT_DRIVER` (200), binds TCP `TT_HTTP_PORT` (`9090`), serves static single-file `dist/index.html` + `/api/*` JSON + `/api/events` SSE (tailing `/data/telltale/events.jsonl`), and bridges `/api/facts`, `/api/insights`, and `POST /api/insights` to `/dev/detect*`.
+### 3. Per-Process Attachments, Threads, Credentials & Ability Scope
+- **Supervisor (`tt_super.c:683-689,713-717,737,762-782`):** The supervisor's main thread runs at `FIFO 30` and receives kernel process-death pulses (`procmgr_event_notify`) on an unnamed private channel. The supervisor's web thread starts with `OTHER 10` base and uses message-driven priority inheritance on `telltale_super`.
+- **Guardian (`locd.c:1648-1656,1692,1863-1897`):** The guardian dispatch thread starts at `FIFO 25` base and its fixed-priority crash thread runs at `FIFO 40` on `telltale_locd`. It attaches `/dev/location`, `/dev/location-ctl`, `/dev/location-ledger`, and `/dev/location-confirm` via `resmgr_attach()`, attaches `telltale_gnss` via `name_attach()`, and restricts root-domain abilities after setup via `procmgr_ability()`.
+- **Crash simulator (`crashd.c:42-50`):** Attaches fixed-priority channel `telltale_crashd` and locks down non-root `PATHSPACE` ability via `procmgr_ability()`.
+- **OBD & BLE managers (`obd_gw.c:156,304,469-482`, `ble_sim.c:249,325,414-431`):** `obd_gw` and `ble_sim` permit detector UID 290 to read, and their dashboard credential check also accepts trusted root. `obd_gw` restricts root-domain abilities after setup; `ble_sim` locks down non-root `PATHSPACE` as well.
+- **Detector & referee (`detect.c:1081-1173`):** The detector parser runs at effective UID 290 and its separate key-holding verifier at 291, opening `/data/telltale/ledger.log` read-only before dropping privileges and denying both root and non-root ability domains. It attaches `/dev/detect` (`0444`), `/dev/detect-insights` (`0444`), and `/dev/detect-verify` (`0666`).
+- **In-car confirm controls (`ttctl.c:confirm()`, `tt_button.c:main()`):** When launched as root, `ttctl.c:confirm()` and `tt_button.c:main()` switch to UID 205 before opening `/dev/location-confirm`. Trusted root on the target can adopt UID 205.
+- **HTTP/SSE bridge (`tt_httpd.c:1193,1200,2094-2098,2556`):** `tt_httpd` runs at effective UID 200 (`OTHER 10` base), serves `/data/telltale/web/index.html` at `/`, and exposes JSON and SSE on TCP port `9090`.
