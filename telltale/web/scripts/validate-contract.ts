@@ -563,29 +563,6 @@ async function main() {
       results.push({ endpoint: 'POST /api/insights (ai-refusal)', passed: ok, errors: ok ? [] : [{ path: '', message: `HTTP ${r.status}, expected 422 with reasons` }] });
     }
 
-    // R3-06: Test SSE insight event includes required fields (synthetic, evidence, chain_head, receipts, stale)
-    // Post a valid insight during SSE sampling and validate the SSE event against insight.schema.json
-    if (externalUrl && allowExternalPost) {
-      console.log('\nTesting SSE insight event contract compliance...');
-      // Use a simple template that will be accepted
-      const validTemplate = "The cloud reads {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])";
-      const insightResPost = await fetch(`${baseUrl}/api/insights`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', Origin: baseUrl },
-        body: JSON.stringify({ text: validTemplate }),
-      });
-      if (insightResPost.status === 200) {
-        const insightData = await insightResPost.json();
-        const insightId = insightData.insight?.id;
-        if (insightId) {
-          console.log(`  Posted insight ${insightId}, waiting for SSE event...`);
-          // Wait a bit for the SSE event to arrive
-          await new Promise(r => setTimeout(r, 500));
-          // The SSE test below will catch it, but we can also do a quick check here
-        }
-      }
-    }
-
     // Test SSE /api/events
     console.log(`\nTesting SSE /api/events for ${Math.round(sseDurationMs / 1000)}s...`);
     const ssePromise = fetchSSE(`${baseUrl}/api/events`, sseDurationMs);
@@ -599,8 +576,17 @@ async function main() {
       }
       await fetch(`${baseUrl}/api/insights`, { method: 'POST', headers: h, body: JSON.stringify({ text: 'Your car was checked 52 times overnight, on four nights.' }) });
     }
+    let postedInsightId: string | undefined;
     if (externalUrl && allowExternalPost) {
       await new Promise(r => setTimeout(r, 400));
+      // R3A-10: post the insight AFTER the SSE stream is open, so its event is sampled and validated.
+      const insightResPost = await fetch(`${baseUrl}/api/insights`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', Origin: baseUrl },
+        body: JSON.stringify({ text: 'The cloud reads {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])' }),
+      });
+      if (insightResPost.status === 200) postedInsightId = (await insightResPost.json()).insight?.id;
+      console.log(`  Posted insight ${postedInsightId ?? '(none: HTTP ' + insightResPost.status + ')'} during SSE sampling`);
       for (const act of ['unfollow_on', 'unfollow_off', 'cancel_request', 'crash', 'kill_guardian', 'obd_block', 'obd_unblock', 'tamper_demo', 'reset_demo']) {
         await fetch(`${baseUrl}/api/control`, {
           method: 'POST',
@@ -680,6 +666,14 @@ async function main() {
     }
 
     results.push({ endpoint: 'SSE /api/events', passed: sseFailed === 0, errors: sseErrors });
+
+    // R3A-10: the insight posted during sampling must arrive as an SSE insight event that passes insight.schema.json.
+    if (externalUrl && allowExternalPost) {
+      const ev = sseResult.events.find(e => e.type === 'insight' && (e.data as { id?: string } | null)?.id === postedInsightId);
+      const errs = ev ? validator.validate(ev.data, sseSchemas.insight) : [{ path: 'insight', message: `no SSE insight event for ${postedInsightId}` }];
+      console.log(ev ? `  SSE insight ${postedInsightId}: ${errs.length === 0 ? 'valid' : 'INVALID'} ${JSON.stringify(ev.data)}` : `  ✗ no SSE insight event for ${postedInsightId}`);
+      results.push({ endpoint: 'SSE insight event (posted during sampling)', passed: !!postedInsightId && errs.length === 0, errors: errs });
+    }
 
     // Summary
     console.log('\n=== CONTRACT VALIDATION SUMMARY ===');
