@@ -10,6 +10,7 @@ import {
   verifyLedger,
 } from './api';
 import { DriverView } from './components/DriverView';
+import { STRIP_WINDOW_MS, type StripEvent } from './components/EventStrip';
 import { type MockConsoleResult, MockConsoleStrip } from './components/MockConsole';
 import { type DashboardView, TopBar } from './components/TopBar';
 import {
@@ -59,6 +60,34 @@ function failureNotice(control: keyof typeof CONTROL_LABEL, err: unknown): strin
   const http = /HTTP (\d{3})/.exec(msg);
   const status = http ? `HTTP ${http[1]}` : /refused:/.test(msg) ? msg : 'no response';
   return `Couldn't reach QNX: ${CONTROL_LABEL[control]} not applied (${status}). Nothing changed.`;
+}
+
+/** DQ-2 SHOULD 1: which SSE events become a strip mark, and where. */
+function stripMarkFor(type: SSEEventType, ev: Record<string, unknown>): Omit<StripEvent, 'id' | 't'> | null {
+  const client = String(ev.client ?? '');
+  const offCar = client === 'cloud' || client === 'insurer' || client === 'sos';
+  switch (type) {
+    case 'disclosure':
+      return offCar
+        ? { row: client as StripEvent['row'], kind: 'sent', label: `sent #${String(ev.seq ?? '?')} · ${String(ev.precision ?? '')}` }
+        : null;
+    case 'refusal':
+      if (offCar) return { row: client as StripEvent['row'], kind: 'refused', label: `refused (${String(ev.reason ?? '')})` };
+      if (ev.reason === 'not-in-car') return { row: 'car', kind: 'request', label: `confirm refused: ${client}` };
+      return null;
+    case 'mode':
+      return { row: 'car', kind: 'mode', label: `mode: ${String(ev.mode ?? '')}` };
+    case 'mode_request':
+      return { row: 'car', kind: 'request', label: `request #${String(ev.seq ?? '?')}: ${String(ev.status ?? '')}` };
+    case 'obd_request':
+      return { row: 'car', kind: 'request', label: `port unblock #${String(ev.seq ?? '?')}: ${String(ev.status ?? '')}` };
+    case 'guardian_restart':
+      return { row: 'car', kind: 'restart', label: `guardian restarted (pid ${String(ev.pid ?? '?')})` };
+    case 'crash':
+      return { row: 'sos', kind: 'crash', label: 'crash pulse' };
+    default:
+      return null;
+  }
 }
 
 /** A short, calm notice (CONFIRM-WORKFLOW W-3): shown in the hero's second line, never over a headline. */
@@ -129,6 +158,9 @@ export function App() {
   const [obdUnblockPending, setObdUnblockPending] = useState<ObdUnblockPending | null>(null);
   // CONFIRM-WORKFLOW W-3/W-4: a short, calm notice (no countdown, no nag); clears itself.
   const [notice, setNotice] = useState<AppNotice | null>(null);
+  // DQ-2 SHOULD 1: real SSE events of the last 60 s for the Screen's event strip.
+  const [stripEvents, setStripEvents] = useState<StripEvent[]>([]);
+  const stripSeqRef = useRef(0);
   // DQ W3 (ARCH-04): name the cause when a held request ends because locd restarted.
   const lastPendingRef = useRef<{ seq: number; since_ts_ms: number } | null>(null);
   const lastRestartLocalMsRef = useRef(0);
@@ -330,9 +362,19 @@ export function App() {
     const handleSSEEvent = <K extends SSEEventType>(
       type: K,
       payload: SSEEventMap[K],
+      eventId?: string,
     ) => {
       const eventLocalNow = Date.now();
       setNowMs(eventLocalNow);
+
+      // DQ-2 SHOULD 1: one strip mark per real event (no synthetic filler, no simulator device chatter).
+      const mark = stripMarkFor(type, payload as unknown as Record<string, unknown>);
+      if (mark) {
+        const id = eventId && eventId.length > 0 ? eventId : `local-${++stripSeqRef.current}`;
+        setStripEvents((prev) =>
+          [...prev.filter((e) => eventLocalNow - e.t <= STRIP_WINDOW_MS && e.id !== id), { id, t: eventLocalNow, ...mark }].slice(-400),
+        );
+      }
 
       switch (type) {
         case 'disclosure': {
@@ -831,6 +873,8 @@ export function App() {
               historySynthetic={historySynthetic}
               obdUnblockPending={obdUnblockPending}
               lastEventTsByClient={lastEventTsByClient}
+              stripEvents={stripEvents}
+              nowMs={nowMs}
               notice={notice}
               linkLost={linkLost}
               busyAction={busyAction as ControlAction | null}

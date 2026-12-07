@@ -29,6 +29,7 @@ import {
   SpeedometerIcon,
 } from './Icons';
 import { DriverInsightCard } from './AiInsights';
+import { EventStrip, type StripEvent } from './EventStrip';
 import {
   COUNT_SETTLE_MIN_MS,
   Count,
@@ -49,6 +50,9 @@ interface DriverViewProps {
   historySynthetic: boolean;
   obdUnblockPending: ObdUnblockPending | null;
   lastEventTsByClient: Partial<Record<ClientId, number>>;
+  /** DQ-2 SHOULD 1: real SSE events for the 60 s strip (1920 only). */
+  stripEvents: ReadonlyArray<StripEvent>;
+  nowMs: number;
   notice: AppNotice | null;
   /** DQ F1: no fresh data; no "verified" or live claim may stand (liveVerify arrives as null). */
   linkLost: boolean;
@@ -158,6 +162,8 @@ export function DriverView({
   historySynthetic,
   obdUnblockPending,
   lastEventTsByClient,
+  stripEvents,
+  nowMs,
   notice,
   linkLost,
   busyAction,
@@ -627,6 +633,8 @@ export function DriverView({
             );
           })}
         </section>
+
+        <EventStrip events={stripEvents} nowMs={nowMs} />
       </div>
 
       {/* RIGHT COLUMN */}

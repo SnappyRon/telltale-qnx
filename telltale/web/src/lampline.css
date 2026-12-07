@@ -3874,3 +3874,105 @@ button.ll-ai-text:focus-visible {
     overflow: visible;
   }
 }
+
+/* DQ-2 SHOULD 1: 60 s event strip under the Screen mode control (1920 only). Static marks:
+   no transition or animation; shape + colour carry meaning (amber dot = sent, outlined amber = speed
+   only to the insurer, green bar = refused, red = SOS, cyan diamond = a change in the car). */
+.ll-event-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 1px solid var(--ll-line);
+  border-radius: 12px;
+  background: var(--ll-surface-1);
+}
+.ll-event-strip-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ll-event-strip-note {
+  font-size: 13px;
+  color: var(--ll-text-3);
+}
+.ll-event-empty {
+  margin: 0;
+  min-height: 92px;
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  color: var(--ll-text-3);
+}
+.ll-event-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ll-event-row {
+  display: grid;
+  grid-template-columns: 132px 168px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 21px;
+  font-size: 14px;
+}
+.ll-event-row-title {
+  color: var(--ll-text-2);
+  white-space: nowrap;
+}
+.ll-event-row-count {
+  color: var(--ll-text-3);
+  white-space: nowrap;
+}
+.ll-event-marks {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  border-bottom: 1px dashed var(--ll-line-2);
+  height: 16px;
+}
+.ll-event-more {
+  font-size: 13px;
+  color: var(--ll-text-3);
+  margin-right: auto;
+}
+.ll-event-mark {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ll-amber);
+  transition: none;
+  animation: none;
+}
+.ll-event-mark.is-sent.is-insurer {
+  background: transparent;
+  border: 1.5px solid var(--ll-amber);
+}
+.ll-event-mark.is-refused {
+  width: 3px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--ll-green);
+}
+.ll-event-mark.is-sent.is-sos,
+.ll-event-mark.is-crash {
+  background: var(--ll-red);
+}
+.ll-event-mark.is-car {
+  border-radius: 1px;
+  transform: rotate(45deg);
+  background: var(--ll-cyan);
+}
+@media (max-width: 1520px) {
+  .ll-event-strip {
+    display: none;
+  }
+}
