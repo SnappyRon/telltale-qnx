@@ -170,7 +170,14 @@ async function main() {
   if (separateBundles.length > 0) {
     throw new Error(`W22 FAIL: Expected single-file inlined index.html, found separate assets: ${separateBundles.join(', ')}`);
   }
-  console.log('[M3/W22] 5 self-hosted OFL woff2 fonts + single-file inlined dist/index.html verified.');
+  // DQ W13: the OFL licence text ships with the fonts.
+  for (const lic of ['OFL-Barlow.txt', 'OFL-JetBrainsMono.txt']) {
+    const licPath = path.join(DIST_DIR, 'fonts', lic);
+    if (!fs.existsSync(licPath) || !fs.readFileSync(licPath, 'utf8').includes('SIL OPEN FONT LICENSE Version 1.1')) {
+      throw new Error(`W13 FAIL: dist/fonts/${lic} missing or not the OFL 1.1 text`);
+    }
+  }
+  console.log('[M3/W22] 5 self-hosted OFL woff2 fonts + single-file inlined dist/index.html verified (OFL licence texts shipped).');
 
   // W7a: Verify mock/ and src/ contain no hard-coded latency/downtime described as "measured"
   for (const relDir of ['mock', 'src']) {
