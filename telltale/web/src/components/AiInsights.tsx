@@ -15,6 +15,8 @@ import { ChainIcon, CheckCircleIcon, LayersIcon } from './Icons';
 
 /** The X-ray headline window of a rejection (XrayView moments); after it the card decays. */
 export const REJECTION_WINDOW_MS = 20_000;
+/** DQ-3b 3: the least time a rejection holds the headline before a newer state may outrank it. */
+export const REJECTION_MIN_HOLD_MS = 5_000;
 
 /** Approved wording (G3a decisions). Never "QNX verifies the AI's claims". */
 export const REFEREE_LINE =

@@ -22,7 +22,7 @@ import {
   LayersIcon,
   ShieldIcon,
 } from './Icons';
-import { REJECTION_WINDOW_MS, XrayFactsPanel, XrayRefereeBand } from './AiInsights';
+import { REJECTION_MIN_HOLD_MS, REJECTION_WINDOW_MS, XrayFactsPanel, XrayRefereeBand } from './AiInsights';
 import {
   COUNT_SETTLE_MIN_MS,
   Count,
@@ -78,6 +78,8 @@ interface XrayViewProps {
   lastEventTsByClient: Partial<Record<ClientId, number>>;
   lastDisclosureByClient: Partial<Record<ClientId, XrayDisclosurePulse>>;
   recentCloudRefusalTimestamps: ReadonlyArray<number>;
+  /** DQ-3b 3: browser time of the last mode change seen (SSE or poll); null before any. */
+  modeChangedAtMs: number | null;
   nowMs: number;
   notice: AppNotice | null;
   busyAction: ControlAction | null;
@@ -119,6 +121,7 @@ export function XrayView({
   lastEventTsByClient,
   lastDisclosureByClient,
   recentCloudRefusalTimestamps,
+  modeChangedAtMs,
   nowMs,
   notice,
   busyAction,
@@ -188,7 +191,18 @@ export function XrayView({
   type Moment = 'tamper' | 'rejection' | 'restart' | 'crash';
   const moments: Array<{ kind: Moment; at: number }> = [];
   if (copyTamperCaught && tamperAtMs !== null && nowMs - tamperAtMs < 60_000) moments.push({ kind: 'tamper', at: tamperAtMs });
-  if (lastRejection !== null && nowMs - lastRejection.localMs < REJECTION_WINDOW_MS) moments.push({ kind: 'rejection', at: lastRejection.localMs });
+  // DQ-3b 3 (W9): an AI rejection holds the headline for at least 5 s; after that a held request,
+  // an active refusal burst or a newer mode change outranks it, and its red card decays.
+  const refusalBurstActive = state.mode === 'unfollow' && recentRefusals10s.length >= 4;
+  const rejectionOutranked =
+    lastRejection !== null &&
+    nowMs - lastRejection.localMs > REJECTION_MIN_HOLD_MS &&
+    (Boolean(state.pending) ||
+      refusalBurstActive ||
+      (modeChangedAtMs !== null && modeChangedAtMs > lastRejection.localMs));
+  if (lastRejection !== null && nowMs - lastRejection.localMs < REJECTION_WINDOW_MS && !rejectionOutranked) {
+    moments.push({ kind: 'rejection', at: lastRejection.localMs });
+  }
   if (guardianRestartRecent && restartInfo.atMs !== null) moments.push({ kind: 'restart', at: restartInfo.atMs });
   if (state.sos_released) moments.push({ kind: 'crash', at: crashAtMs ?? 0 });
   const newestMoment = moments.sort((a, b) => b.at - a.at)[0] ?? null;
@@ -225,7 +239,7 @@ export function XrayView({
   } else if (state.pending) {
     headline = `Resume ${state.pending.mode} is held at the gate until the car confirms.`;
     subline = `locd keeps ${modeLabel(state.mode)} in force. Only uid 205, the in-car control, can confirm through /dev/location-confirm.`;
-  } else if (state.mode === 'unfollow' && recentRefusals10s.length >= 4) {
+  } else if (refusalBurstActive) {
     headline = 'The carmaker app keeps retrying. Every read is refused.';
     subline = 'Each attempt arrives with kernel uid 220 and gets EACCES from locd. Refusals are signed in 30 s summaries.';
   } else if (state.mode === 'unfollow') {

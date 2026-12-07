@@ -197,6 +197,16 @@ export function App() {
     atMs: null,
   });
 
+  // DQ-3b 3: when the mode last changed (from SSE or a poll), so a stale AI rejection yields to it.
+  const [modeChangedAtMs, setModeChangedAtMs] = useState<number | null>(null);
+  const prevModeRef = useRef<PrivacyMode | null>(null);
+  const currentMode = state?.mode ?? null;
+  useEffect(() => {
+    if (currentMode === null) return;
+    if (prevModeRef.current !== null && prevModeRef.current !== currentMode) setModeChangedAtMs(Date.now());
+    prevModeRef.current = currentMode;
+  }, [currentMode]);
+
   const stateRef = useRef<TelltaleState | null>(null);
   stateRef.current = state;
   if (state?.pending) lastPendingRef.current = state.pending;
@@ -949,6 +959,7 @@ export function App() {
             lastEventTsByClient={lastEventTsByClient}
             lastDisclosureByClient={lastDisclosureByClient}
             recentCloudRefusalTimestamps={recentCloudRefusals}
+            modeChangedAtMs={modeChangedAtMs}
             nowMs={nowMs}
             notice={notice}
             busyAction={busyAction as ControlAction | null}
