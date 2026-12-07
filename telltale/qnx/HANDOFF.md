@@ -542,3 +542,41 @@ Evidence: `test/R3_RESULTS.md` (rewritten from raw logs only) and the raw logs i
 **Rule text (Q-DQ):** the text after the prefix starts with a capital, counts pluralise in `fact_render`, and a single receipt reads "receipt #N".
 
 **Proof replay (Captain add-on, d209e58):** `ledger.c` `tt_ledger_scan` no longer counts `cloud` receipts whose data starts with `syn@` (the guardian's seeded synthetic week) as cloud disclosures since Unfollow, so after a locd restart the replayed proof matches locd's live count. Regression: `test/run_proof.sh` (Unfollow -> seed -> kill_guardian, plus an independent ledger recount). It makes a real cloud read in Sharing, so run it after `run_ai.sh`, which needs a clean ledger.
+
+## R4: referee tightening, the gate before an LLM connects (Dec 8, `tt-qnx-principal-claude`, branch `tt/r4`)
+
+Evidence: `test/R4_RESULTS.md` and raw logs in `test/logs/r4/`. Source: `detect.c`, the "R4" block above `referee()`, function `g_check()`.
+
+**Principle: positive grammar, not word lists.** The text is split into clauses at `.` `;` `:`. **Every clause that has a word must be a value clause** (G6, no free prose), and every value clause must match exactly one pattern built from the fact it cites:
+
+| Fact | Allowed clause |
+|---|---|
+| F1 (cloud polling, signed receipts) | `[Between {F1.window_start_h} and {F1.window_end_h},] the cloud [service\|provider\|server\|app] (received\|reads\|read\|collected\|requested\|got) {F1.count\|count_live\|count_synthetic}` + MODS, or the same subject + `(read\|…\|polled\|accessed) (the car's\|this car's\|your car's\|your\|the) location` + MODS |
+| | MODS, each at most once, any order: `on {F1.nights}` · `between {F1.window_start_h} and {F1.window_end_h}` · `([from] receipt [#…])` · `([from] receipts [#a] to [#b])` with a < b |
+| F2 (BLE simulator) | `({F2.tag} \| an/the unknown tag/tracker [({F2.tag})]) (was seen on\|was detected on\|appeared on) {F2.trips} [(across\|on) {F2.days}]` |
+| F3 (OBD simulator) | `({F3.device} \| an/the unknown device/dongle) [({F3.uid})] (made\|sent) {F3.requests}` |
+
+**Insight-wide rules:**
+- **G1:** no negation or hedging word anywhere (`not no never … n't might may could would should seems appears suggest if whether unless perhaps …`).
+- **G2:** one F1 quantity (`count`/`count_live`/`count_synthetic`) per insight.
+- **G3:** no time or trip noun anywhere once a value is present.
+- **G4:** a sentence that says "cloud" may not render an F2/F3 value.
+- **G5:** hour windows run start→end, receipt ranges low→high.
+- V1–V4 and the allow-list still run first. Their reasons come first, so earlier tests keep their messages.
+- `(` now ends the unit carry and the V2 post slot. The grammar governs what follows a value, so "(receipts [#a] to [#b])" is legal again.
+
+**What this means for T-AI-2:**
+- The AI chooses which facts to state and which pattern to use; it cannot add interpretation.
+- An interpretation needs a separate, unverified, clearly labelled field. That is a product decision for the Captain, not part of the referee.
+- **Prompt shape:**
+  - `Between {F1.window_start_h} and {F1.window_end_h}, the cloud service received {F1.count} on {F1.nights} (receipts [#{F1.seq_from}] to [#{F1.seq_to}]).`
+  - `An unknown tag ({F2.tag}) was seen on {F2.trips} across {F2.days}.`
+  - `An unknown device ({F3.uid}) made {F3.requests}.`
+  - Put sentences with F1 and with F2/F3 apart (G4).
+
+**Rules text (R3r2-05):** `Rule-based summary…: The cloud service received {F1.count} on {F1.nights} between … (receipts … to …).` It no longer says "under", and the sentence after the prefix fits the F1 pattern. The web mock (`web/mock/d7.ts`) still has the old "went to the cloud service under …" wording. That belongs to the web owner.
+
+**BLE days test (R3r2-04):**
+- `run_r3fix.sh` now bounds `days` against system uptime from `tt_ai_probe uptime` (CLOCK_MONOTONIC, the clock `ble_sim` uses).
+- The hard-coded "fresh boot" text is gone.
+- Trips still follow the simulator cadence and are not capped.
