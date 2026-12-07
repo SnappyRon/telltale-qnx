@@ -41,6 +41,8 @@ interface DriverViewProps {
   obdUnblockPending: ObdUnblockPending | null;
   lastEventTsByClient: Partial<Record<ClientId, number>>;
   notice: AppNotice | null;
+  /** DQ F1: no fresh data; no "verified" or live claim may stand (liveVerify arrives as null). */
+  linkLost: boolean;
   busyAction: ControlAction | null;
   onControl: (action: ControlAction) => Promise<void>;
 }
@@ -148,6 +150,7 @@ export function DriverView({
   obdUnblockPending,
   lastEventTsByClient,
   notice,
+  linkLost,
   busyAction,
   onControl,
 }: DriverViewProps) {
@@ -681,7 +684,7 @@ export function DriverView({
                 class={`ll-proof-compact-status ${liveVerifyFailed ? 'is-red' : 'is-green'}`}
                 data-testid="proof-verify-status"
               >
-                {liveVerifyFailed ? 'Altered' : liveVerifyOk ? '✓ Verified' : 'Not checked yet'}
+                {liveVerifyFailed ? 'Altered' : liveVerifyOk ? '✓ Verified' : linkLost ? '— link lost' : 'Not checked yet'}
               </span>
             </section>
           ) : (
@@ -717,7 +720,9 @@ export function DriverView({
                     ? `Signed record check failed at #${liveVerify?.bad_entry ?? '?'}`
                     : liveVerifyOk
                       ? 'Signed log verified'
-                      : 'Signed log not checked yet'}
+                      : linkLost
+                        ? 'Signed log: no data (link lost)'
+                        : 'Signed log not checked yet'}
                 </span>
               </div>
             </section>

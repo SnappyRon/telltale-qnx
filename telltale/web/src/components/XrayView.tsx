@@ -562,7 +562,7 @@ export function XrayView({
                 <RestartIcon size={14} />
                 <span class="ll-mono-strong">tt_super</span>
                 <span class={guardianRestartRecent ? 'is-cyan' : 'll-muted-sm'}>
-                  {guardianRestartRecent ? 'respawned' : 'supervisor'}
+                  {linkLost ? '— no data' : guardianRestartRecent ? 'respawned' : 'supervisor'}
                 </span>
               </div>
               {(state.pending || obdUnblockPending) && (
@@ -996,7 +996,7 @@ export function XrayView({
                 </li>
                 <li>
                   <span class="ll-step-dot">✓</span>
-                  <strong>Serving</strong>
+                  <strong>{linkLost ? '— no data' : 'Serving'}</strong>
                   <span class="ll-mono-muted" data-testid="guardian-downtime">
                     {restartInfo.downtimeMs ?? state.guardian.last_restart_ms ?? 0} ms {timingTag}
                   </span>
@@ -1034,7 +1034,7 @@ export function XrayView({
                   class={`ll-proof-compact-status ${liveVerifyFailed ? 'is-red' : 'is-green'}`}
                   data-testid="proof-verify-status"
                 >
-                  {liveVerifyFailed ? 'Log altered' : liveVerifyOk ? 'Signed log verified ✓' : 'Log not checked yet'}
+                  {liveVerifyFailed ? 'Log altered' : liveVerifyOk ? 'Signed log verified ✓' : linkLost ? '— link lost' : 'Log not checked yet'}
                 </span>
               </section>
             ) : (
@@ -1074,7 +1074,9 @@ export function XrayView({
                         ? `Log altered at entry #${liveVerify?.bad_entry ?? '?'}`
                         : liveVerifyOk
                           ? 'Signed log verified'
-                          : 'Log not checked yet'}
+                          : linkLost
+                            ? 'Signed log: no data (link lost)'
+                            : 'Log not checked yet'}
                     </span>
                   </div>
                   {headEntry && (
@@ -1226,7 +1228,11 @@ export function XrayView({
                     ⚗ Copy: edit caught at #{tamperVerify?.bad_entry ?? '?'}
                   </div>
                   <div class="ll-muted-sm">
-                    {liveVerifyOk ? `✓ Live chain: ${liveVerify?.entries ?? ledger.length} entries intact` : 'Live chain: not checked yet'}
+                    {liveVerifyOk
+                      ? `✓ Live chain: ${liveVerify?.entries ?? ledger.length} entries intact`
+                      : linkLost
+                        ? 'Live chain: no data (link lost)'
+                        : 'Live chain: not checked yet'}
                   </div>
                 </>
               ) : liveVerifyFailed ? (
@@ -1235,8 +1241,10 @@ export function XrayView({
                 </div>
               ) : !liveVerifyOk ? (
                 <>
-                  <div class="ll-verify-title">Chain not checked yet</div>
-                  <div class="ll-mono-muted">GET /api/ledger/verify gave no result</div>
+                  <div class="ll-verify-title">{linkLost ? 'Chain: — link lost' : 'Chain not checked yet'}</div>
+                  <div class="ll-mono-muted">
+                    {linkLost ? 'no data from tt_httpd' : 'GET /api/ledger/verify gave no result'}
+                  </div>
                 </>
               ) : (
                 <>

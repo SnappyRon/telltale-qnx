@@ -767,13 +767,14 @@ export function App() {
             <DriverView
               state={state}
               ledger={ledger}
-              liveVerify={liveVerify}
+              liveVerify={linkLost ? null : liveVerify}
               facts={facts}
               insights={insights}
               historySynthetic={historySynthetic}
               obdUnblockPending={obdUnblockPending}
               lastEventTsByClient={lastEventTsByClient}
               notice={notice}
+              linkLost={linkLost}
               busyAction={busyAction as ControlAction | null}
               onControl={handleControl}
             />
@@ -806,7 +807,7 @@ export function App() {
           <XrayView
             state={state}
             ledger={ledger}
-            liveVerify={liveVerify}
+            liveVerify={linkLost ? null : liveVerify}
             tamperVerify={tamperVerify}
             facts={facts}
             insights={insights}
