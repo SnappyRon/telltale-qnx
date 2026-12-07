@@ -1006,9 +1006,10 @@ async function main() {
       if (!strip.includes('MOCK') || !strip.includes('ttctl confirm') || !strip.includes('Not QNX')) {
         throw new Error(`M-1 FAIL: the mock console must be labelled MOCK / not QNX: "${strip}"`);
       }
-      const demoLine = (await page.textContent('[data-testid="pending-demo-note"]')) ?? '';
-      if (!demoLine.includes('Mock data: no QNX console is connected.')) {
-        throw new Error(`M-1 FAIL: pending panel must say no QNX console is connected (mock): "${demoLine}"`);
+      // DQ X8: the mock-only line lives in the mock console strip, never in the pending panel.
+      const pendingPanel = (await page.textContent('[data-testid="driver-pending-panel"]')) ?? '';
+      if (!strip.includes('Mock data: no QNX console is connected.') || pendingPanel.includes('Mock data')) {
+        throw new Error(`M-1/X8 FAIL: "Mock data: no QNX console is connected." must be in the mock strip only: "${strip}"`);
       }
       await page.click('[data-testid="mock-wrong-confirm-btn"]');
       await page.waitForSelector('[data-testid="mock-console-result"]');

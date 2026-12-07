@@ -469,19 +469,18 @@ export function DriverView({
                 <h2 class="ll-pending-title" id="pend-h">
                   Resume {state.pending.mode === 'sharing' ? 'sharing' : 'Discreet'} requested
                 </h2>
+                {/* DQ X8: three lines at 1920 (title, instruction + demo note, chip + time). The
+                    "Mock data" line lives in the mock console strip, which only the mock shows. */}
                 <p class="ll-pending-desc">
-                  Confirm on the in-car control to resume. Until then {modeTitle(state.mode)} stays
-                  on.
-                </p>
-                <p class="ll-pending-demo" data-testid="pending-demo-note">
-                  Demo: the QNX console stands in for the in-car control.
-                  {state.source === 'mock' ? ' Mock data: no QNX console is connected.' : ''}
+                  Confirm on the in-car control to resume. Until then {modeTitle(state.mode)} stays on.{' '}
+                  <span class="ll-pending-demo" data-testid="pending-demo-note">
+                    Demo: the QNX console stands in for the in-car control.
+                  </span>
                 </p>
                 <div class="ll-pending-meta">
                   <span class="ll-chip ll-chip--cyan">⧗ WAITING FOR IN-CAR CONFIRMATION</span>
                   <span class="ll-pending-expiry">
                     Requested {formatHms(state.pending.since_ts_ms)} · expires by itself after 15 s
-                    if not confirmed
                   </span>
                 </div>
               </div>

@@ -29,7 +29,8 @@ export function MockConsoleStrip({
         </span>
       </div>
       <p class="ll-mock-note">
-        Not QNX: on real QNX this is <code>ttctl confirm</code> on the QNX console. Waiting: {heldLabel}.
+        Not QNX. Mock data: no QNX console is connected. On real QNX this is <code>ttctl confirm</code>{' '}
+        on the QNX console. Waiting: {heldLabel}.
       </p>
       <div class="ll-mock-actions">
         <button
