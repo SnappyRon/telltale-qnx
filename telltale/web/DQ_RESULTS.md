@@ -1,4 +1,4 @@
-# DQ-1 results: W1–W13 and review fixes F1–F3 (web, `tt/web`)
+# DQ-1 / DQ-3 results: W1–W13, review fixes F1–F3, DQ-2 MUSTs X1–X8 and SHOULDs 1–2 (web, `tt/web`)
 
 - **Implementer:** tt-web-dq-impl-claude. **Date:** Dec 7, 2026.
 - **Scope:** all web MUSTs W1–W13 of `docs/reviews/dashboard-quality/DQ-1-RULINGS.md`, the Captain's review fixes F1–F3, and the "in-car control" vocabulary ruling. Round 2 (F1–F3, vocabulary, W8–W13) starts at the section "Round 2" below.
@@ -406,3 +406,185 @@ The same checks before the change, at 1920: 8 clipped (including `#43–#548` sh
    - the OFL `.txt` files must be deployed with `dist/fonts/` to the target;
    - record only a `build:release` build, so the chip shows a clean hash.
 4. **SOS chain at the crash beat:** W9 counts the crashd chip, the locd SOS verdict, the lane and the sos client as "the SOS card and its lane" (UIUX-04 wording). If the Captain wants those neutral too, it is a CSS-only change.
+
+---
+
+# DQ-3 batch: X1–X8 and SHOULDs (after `DQ-2-RULINGS.md`)
+
+## Release measured
+
+- **Release bundle:** **bd253d5**, built with `npm run build:release` from a clean tree.
+  - Live C's chip reads `LIVE · QNX · web bd253d5`.
+  - `dist/index.html` is 173.0 KB raw and 42.54 KB gzip (Vite), or 42.1 KB with `gzip -9`. The budget is 60 KB.
+- **Everything below was re-run on that bundle** (Dec 8): the mock on :8185 serves the same `dist/`, and live C (:9092) was checked GET only with 0 non-GET requests.
+  - X5 was re-checked by grep; its screenshots are from its own commits.
+  - The scratchpad scripts were recreated after the Mac rebooted.
+- **Branch:** `main` (1131cb4, DQ-2 rulings, DESIGN-SPEC v0.4) was merged into `tt/web` first, as fde0005.
+- **Gates on bd253d5:**
+
+  | Gate | Result |
+  |---|---|
+  | `npm run typecheck` | Pass |
+  | `npm run build:release` | Pass |
+  | `npm run verify` | `ALL ACCEPTANCE CRITERIA (W1–W27) PASSED` |
+  | `npm run contract` | 21 passed, 0 failed |
+
+  `contract/README.md` was not committed (it only changes a timestamp).
+
+## Commits
+
+| Item | Commits |
+|---|---|
+| X1 | 9281520 (+ 7bd9b85, comment wording) |
+| X2 | 5f9c0ec |
+| X3 | f7a3906 (+ bd253d5, OK `ledger_verify` events) |
+| X4 | 59f82b9 |
+| X5 | fc2e65f (+ ac56870, eyebrow on one line) |
+| X6 | 938cab1 |
+| X7 | fd758f2 |
+| X8 | d1a16b3 |
+| SHOULD 1 | ac644b2 |
+| SHOULD 2 | 3e08cfd |
+
+## X1: no hidden inner scroll at 1440×900 and 1280×800
+
+**Fix:**
+- The one-viewport X-ray (W8) now applies only at ≥1521 px width and ≥1000 px height, where everything fits.
+- On laptops and short screens, columns take their natural height, so nothing scrolls inside a column.
+- Density instead of overflow:
+  - the referee band follows the schematic, so a tall right rail can't push the AI sentence below the fold;
+  - the decorative eyebrow is hidden;
+  - a 36 px boundary band;
+  - recipient sub-lines hidden (name and counts kept);
+  - tighter verdicts, tickets, strip and cards.
+
+**Measured** (fit harness, 12 storyboard states × Screen and X-ray × 1920/1440/1280 = 72 checks; **0 fail**):
+- **1440×900 and 1280×800 X-ray:**
+  - 0 elements clip vertically anywhere on the page;
+  - crashd, "MsgSendPulse · prio 40" and the approved AI sentence are fully inside the first viewport in every state;
+  - Verify, Tamper and INJECT are reachable.
+- **1920×1080:** exactly 1080, with 0 clipping, in all 24.
+- **Live C on bd253d5:**
+  - X-ray 1440×900 is exactly 900, with key items visible;
+  - 1280×800 is 897 (page scroll, allowed);
+  - 0 clippers at every size.
+- **Page height at 1440×900 on the mock:**
+  - tall moments (rejection card, held request, crash with both right-rail cards) scroll the page, 922–1103 px;
+  - calm states fit at 900.
+
+## X2: failed controls are never silent
+
+**Measured on bd253d5:**
+
+| Case | First notice | Final notice |
+|---|---|---|
+| Kill guardian, forced 500 | "Couldn't reach QNX: Kill guardian not applied (HTTP 500). Nothing changed." at 53 ms | same |
+| Crash pulse, network error | "No response from QNX for Crash pulse; retrying…" at 51 ms | "…not applied (no response). Nothing changed." at 763 ms, after the W22 retry |
+
+- **Link lost:** 9 of 9 visible X-ray POST controls are disabled with "Paused: no link to QNX…" in their title and `aria-description`.
+- **At the X2 commit**, the Screen check found 3 of 3 such controls disabled.
+
+## X3: the chain-verified count is fresh
+
+**Fix:**
+- Each new receipt runs a debounced live verify, at most one per 2 s.
+- The result records the newest receipt on screen; until a newer check lands, the box reads "N entries · intact · as of #n".
+- bd253d5 also routes OK `ledger_verify` SSE events through the same check. A second 60 s run before that fix found 1 unlabelled stale sample.
+
+**Measured on bd253d5** (60 s Unfollow + retry storm, against the receipts on screen):
+- 30 samples; 0 showed a count older than the newest receipt on screen without "as of";
+- 11 samples were labelled "as of";
+- worst on-screen lag 0; worst lag against the server ledger 1.
+
+## X4: one HELD marker per request per view
+
+**Measured on bd253d5** (visible elements holding ⧗, HELD or WAITING; held mode request): exactly 1 in each of Screen@1920, X-ray@1920, Screen@1440 and X-ray@1440.
+- On the Screen it is the pending-panel chip.
+- In the X-ray it is the locd banner "⧗ HELD · #n · NEEDS UID 205".
+- At the X4 commit: a held OBD unblock shows 1 chip in the X-ray at each size, and the "Unblock requested" block on the Screen.
+
+## X5: copy fixes
+
+- **Simulated labels:** each simulator count on the Screen carries "(simulated)" on its own line (10 such strings in `DriverView.tsx`):
+  - "9 trips over 4 days (simulated) · …";
+  - "42 requests so far (simulated)";
+  - the compact and "watching" lines.
+- **X-ray:** the /dev/obd eyebrow reads "SIMULATED DEVICES".
+- **Chip:** `LIVE · QNX · web bd253d5` on live C.
+- **Link lost on mock data:** LINK LOST and MOCK DATA sit side by side, and the view toggle collapses to icons. At 1920/1440/1280 the last lamp stays left of the toggle and `scrollWidth` equals the viewport (`x5-mock-link-lost-*.png`).
+- **Grep on bd253d5:** no "labelled" in UI strings; no "blocked only on confirm"; no patents in the Screen footer (`App.tsx`); the X-ray footer keeps them.
+
+## X6: counter motion is rate-limited
+
+**Measured on bd253d5** (20 s Unfollow + retry storm, `getAnimations()` every frame):
+
+| View | Frames animating | Refused value updates on screen |
+|---|---|---|
+| Screen | 3.3 % (was 14.3 %) | 15 |
+| X-ray | 7.6 % (was 66.4 %) | 14 |
+
+- The count settles at most once per 5 s, for 160 ms.
+- Packets spawn at most once per lane per 15 s.
+- Burst ticks are static.
+
+## X7: glance tier and type floor
+
+**Measured on bd253d5** (8 states × both views × 1920/1440/1280):
+- **Titles:** none over 30 characters (headline, alert, card, mode, pending titles and lamp values). Before X7, 7 were over, the longest 49.
+- **Type:** 0 text elements under 13 px. Before X7, the retry chip and the laptop footer were 12 px.
+
+## X8: the pending panel takes 3 lines
+
+**Measured on bd253d5** (1920, text line boxes):
+- 3 lines (title; instruction plus inline demo note; chip and time). It was 5.
+- "Mock data: no QNX console is connected." appears only in the mock console strip, which sits 22 px below the mode control.
+
+## SHOULD 1: 60 s event strip (Screen, 1920)
+
+**What it is:**
+- One mark per real SSE event: off-car sent and refused per recipient, plus car changes. Each mark is keyed by its SSE id.
+- Marks are right-aligned, and nothing moves between events.
+- A row with more than 28 marks shows "+N".
+- When quiet it reads "No events in the last 60 s".
+- Hidden at laptop sizes.
+
+**Measured on bd253d5** (with a parallel SSE reader on the mock):
+- "No events in the last 60 s" on load and 61 s after the last event.
+- 20 s of the retry storm, sampled every 250 ms:
+  - 0 marks moved without a new event;
+  - 0 marks without a matching SSE id;
+  - 0 strip animations.
+- **Accounting:** every qualifying event in the window is a mark or counted in "+N":
+
+  | Row | Events | Shown as |
+  |---|---|---|
+  | Carmaker app | 87 | 28 marks + "+61" |
+  | Insurer | 15 | 15 marks |
+  | Emergency SOS | 8 | 8 marks |
+  | Your car | 1 | 1 mark |
+
+- **Empty band under the left column at 1920:** 26 px in Sharing and 21 px in Unfollow (it was about 180).
+- **Shots:** `strip-unfollow-storm.png`, `strip-quiet.png`.
+
+## SHOULD 2: quiet-dark lamps
+
+**What it is:**
+- An unlit lamp shows only its glyph and title.
+- Its value is visually hidden with `clip-path`; no `overflow` clipping is used.
+- The value is still read by screen readers and kept in the title tooltip.
+- With the link lost, all values stay visible.
+
+**Measured on bd253d5:**
+- In Sharing, Unfollow with trackers, and restart + crash: every unlit lamp hides its value and every lit lamp shows it.
+- Link lost: all values are shown, including Guardian and Receipts "—".
+- **Shots:** `lamps-sharing.png`, `lamps-unfollow.png`.
+
+## Not done (DQ-3)
+
+1. **SHOULD 3:** X-ray legibility for QNX engineers.
+   - Not started: "tt_super FIFO 30 · death pulse → respawn", the in-car control → locd connector, and "OBD PID".
+   - The connector needs new layout work that could not be finished and proven in this batch, so none of it is committed.
+2. **SHOULD 4:** 1920×720 Screen fit. Not started.
+3. **SHOULD 5:** 390 px Screen. Not started; the phone claim stays removed.
+4. **Live C data after the reboot:** F1 reads "84 receipts · 7 nights · #27–#128" from QNX. This web build does not interpret that.
+   - The BLE day counter's credibility belongs to Q-DQ (QNX).
