@@ -360,8 +360,8 @@ static void emit_mode_request(const char *status, enum tt_mode target, uint64_t 
 {
     if (cause != NULL)
         tt_event(events_fd, "{\"type\":\"mode_request\",\"mode\":\"%s\",\"status\":\"%s\""
-                 ",\"cause\":\"%s\",\"seq\":%" PRIu64 ",\"ts_ms\":%" PRId64 "}",
-                 tt_mode_name[target], status, cause, seq, ts);
+                 ",\"seq\":%" PRIu64 ",\"ts_ms\":%" PRId64 ",\"cause\":\"%s\"}",
+                 tt_mode_name[target], status, seq, ts, cause); /* cause last: existing key order kept */
     else
         tt_event(events_fd, "{\"type\":\"mode_request\",\"mode\":\"%s\",\"status\":\"%s\""
                  ",\"seq\":%" PRIu64 ",\"ts_ms\":%" PRId64 "}",

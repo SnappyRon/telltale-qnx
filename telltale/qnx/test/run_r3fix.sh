@@ -65,7 +65,7 @@ sleep 16
 slog_has "[Telltale] Request #$seq (switch to sharing) expired, nothing changed"
 echo "===== Q-DQ: mode_request expired carries cause=timeout ====="
 grep "\"type\":\"mode_request\"" "$E" | grep "\"seq\":$seq," | tee "$work/ev"
-grep -q '"status":"expired","cause":"timeout"' "$work/ev" || fail "no cause=timeout"
+grep -Eq '"status":"expired","seq":[0-9]+,"ts_ms":[0-9]+,"cause":"timeout"' "$work/ev" || fail "no cause=timeout"
 mode_is unfollow || fail "expired request changed the mode"
 echo "PASS R3A-06-mode"
 echo "PASS Q-DQ-cause-timeout"
@@ -80,7 +80,7 @@ until grep "\"type\":\"mode_request\"" "$E" | grep "\"seq\":$seq," | grep -q '"s
     sleep 0.2
 done
 grep "\"type\":\"mode_request\"" "$E" | grep "\"seq\":$seq," | tee "$work/ev"
-grep -q '"status":"expired","cause":"restart"' "$work/ev" || fail "no cause=restart"
+grep -Eq '"status":"expired","seq":[0-9]+,"ts_ms":[0-9]+,"cause":"restart"' "$work/ev" || fail "no cause=restart"
 slog_has "[Telltale] Request #$seq (switch to sharing) expired, nothing changed"
 mode_is unfollow || fail "restart changed the mode"
 echo "PASS Q-DQ-cause-restart"
