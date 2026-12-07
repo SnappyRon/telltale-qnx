@@ -3855,3 +3855,12 @@ button.ll-ai-text:focus-visible {
 .ll-shell.is-link-lost .ll-kbd-hint {
   display: none;
 }
+
+/* DQ X6: rate-limited counter motion. Refusal ticks are static marks (the count is the motion-free
+   signal); the count settle is short. */
+.ll-burst-tick {
+  animation: none;
+}
+.ll-tick {
+  animation-duration: 160ms;
+}

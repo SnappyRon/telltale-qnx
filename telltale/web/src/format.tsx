@@ -1,6 +1,7 @@
 // DQ W4: numbers that survive real QNX values (live counters pass 10,000 within hours).
 // Every number renders whole: compact above 10,000, never clipped, never split across lines.
 import { Fragment, type ComponentChildren } from 'preact';
+import { useRef } from 'preact/hooks';
 
 /** 9,999 and below as is; 10,000+ compact ("10.2k", "125k", "1.3M"). The exact value goes in a title. */
 export function fmtCount(n: number): string {
@@ -102,3 +103,26 @@ export const LINK_LOST_REASON = 'Paused: no link to QNX. Nothing can be sent unt
 export function lockAttrs(linkLost: boolean): Record<string, string> {
   return linkLost ? { title: LINK_LOST_REASON, 'aria-description': LINK_LOST_REASON } : {};
 }
+
+/**
+ * DQ X6: rate-limited motion. Returns a key that changes when `value` changes, but at most once per
+ * `minMs`. Keying an element on it replays a one-shot animation no more often than that, while the
+ * element's text (the latest value) is rendered immediately on every change.
+ */
+export function useThrottledKey(value: string | number | null | undefined, minMs: number): string {
+  const ref = useRef<{ value: unknown; key: number; at: number }>({ value, key: 0, at: 0 });
+  const r = ref.current;
+  if (value !== r.value) {
+    r.value = value;
+    const now = Date.now();
+    if (now - r.at >= minMs) {
+      r.key += 1;
+      r.at = now;
+    }
+  }
+  return String(r.key);
+}
+
+/** Count settle: once per 5 s at most. Disclosure packet: once per lane per 15 s at most. */
+export const COUNT_SETTLE_MIN_MS = 5_000;
+export const PACKET_MIN_MS = 15_000;

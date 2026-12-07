@@ -23,7 +23,17 @@ import {
   ShieldIcon,
 } from './Icons';
 import { REJECTION_WINDOW_MS, XrayFactsPanel, XrayRefereeBand } from './AiInsights';
-import { Count, Segs, fmtUptime, lockAttrs, plural, syntheticLabel } from '../format';
+import {
+  COUNT_SETTLE_MIN_MS,
+  Count,
+  PACKET_MIN_MS,
+  Segs,
+  fmtUptime,
+  lockAttrs,
+  plural,
+  syntheticLabel,
+  useThrottledKey,
+} from '../format';
 
 export interface XrayCrashInfo {
   latencyUs: number | null;
@@ -145,6 +155,12 @@ export function XrayView({
   };
 
   const timingTag = state.source === 'mock' ? '(mock)' : '(emulated)';
+  // DQ X6: motion is rate-limited. A packet replays at most once per lane per 15 s and the refused
+  // count settles at most once per 5 s; the values themselves always render immediately.
+  const cloudPacketKey = useThrottledKey(lastDisclosureByClient.cloud?.seq, PACKET_MIN_MS);
+  const insurerPacketKey = useThrottledKey(lastDisclosureByClient.insurer?.seq, PACKET_MIN_MS);
+  const sosPacketKey = useThrottledKey(lastDisclosureByClient.sos?.seq, PACKET_MIN_MS);
+  const refusedSettleKey = useThrottledKey(state.proof?.refused, COUNT_SETTLE_MIN_MS);
   const copyTamperCaught = tamperVerify !== null && !tamperVerify.ok;
   const liveVerifyFailed = liveVerify !== null && !liveVerify.ok;
   // DQ W2: "verified" only after a successful live verify.
@@ -802,7 +818,7 @@ export function XrayView({
                     {cloudFlow.precision === 'none' && <span class="ll-lane-stopbar" />}
                     {cloudFlow.precision !== 'none' && lastDisclosureByClient.cloud && (
                       <span
-                        key={`pkt-cloud-${lastDisclosureByClient.cloud.seq}`}
+                        key={`pkt-cloud-${cloudPacketKey}`}
                         class="ll-packet ll-packet--amber"
                       />
                     )}
@@ -850,7 +866,7 @@ export function XrayView({
                   <div class="ll-lane-track ll-lane-track--amber-dotted" aria-hidden="true">
                     {lastDisclosureByClient.insurer && (
                       <span
-                        key={`pkt-insurer-${lastDisclosureByClient.insurer.seq}`}
+                        key={`pkt-insurer-${insurerPacketKey}`}
                         class="ll-packet ll-packet--amber"
                       />
                     )}
@@ -886,7 +902,7 @@ export function XrayView({
                   >
                     {state.sos_released && lastDisclosureByClient.sos && (
                       <span
-                        key={`pkt-sos-${lastDisclosureByClient.sos.seq}`}
+                        key={`pkt-sos-${sosPacketKey}`}
                         class="ll-packet ll-packet--red"
                       />
                     )}
@@ -1091,7 +1107,7 @@ export function XrayView({
                   <span class="ll-proof-hero-label">locations sent to the cloud</span>
                 </div>
                 <div class="ll-proof-row">
-                  <span key={state.proof.refused} class="ll-proof-refused ll-tick" data-testid="proof-refused-count">
+                  <span key={refusedSettleKey} class="ll-proof-refused ll-tick" data-testid="proof-refused-count">
                     <Count n={state.proof.refused} />
                   </span>
                   <span class="ll-proof-row-label">attempts refused by your car</span>

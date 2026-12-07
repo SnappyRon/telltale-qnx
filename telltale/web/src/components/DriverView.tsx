@@ -29,7 +29,16 @@ import {
   SpeedometerIcon,
 } from './Icons';
 import { DriverInsightCard } from './AiInsights';
-import { Count, Segs, flaggedDeviceCount, isSyntheticReceipt, lockAttrs, plural } from '../format';
+import {
+  COUNT_SETTLE_MIN_MS,
+  Count,
+  Segs,
+  flaggedDeviceCount,
+  isSyntheticReceipt,
+  lockAttrs,
+  plural,
+  useThrottledKey,
+} from '../format';
 
 interface DriverViewProps {
   state: TelltaleState;
@@ -155,6 +164,8 @@ export function DriverView({
   onControl,
 }: DriverViewProps) {
   const outcomes = requestOutcomes(ledger);
+  // DQ X6: the refused count updates at once; its settle replays at most once per 5 s.
+  const refusedSettleKey = useThrottledKey(state.proof?.refused, COUNT_SETTLE_MIN_MS);
   const heldSeqs = [state.pending?.seq, obdUnblockPending?.seq];
   const [reviewExpanded, setReviewExpanded] = useState(false);
   const [confirmBlockOpen, setConfirmBlockOpen] = useState(false);
@@ -706,7 +717,7 @@ export function DriverView({
               </div>
               <div class="ll-proof-row">
                 {/* DQ W11: the count settles once per change (keyed on its value). */}
-                <span key={state.proof.refused} class="ll-proof-refused ll-tick" data-testid="proof-refused-count">
+                <span key={refusedSettleKey} class="ll-proof-refused ll-tick" data-testid="proof-refused-count">
                   <Count n={state.proof.refused} />
                 </span>
                 <span class="ll-proof-row-label">attempts refused by your car</span>
