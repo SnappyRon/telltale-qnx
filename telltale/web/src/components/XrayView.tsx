@@ -169,7 +169,20 @@ export function XrayView({
   if (lastRejection !== null && nowMs - lastRejection.localMs < REJECTION_WINDOW_MS) moments.push({ kind: 'rejection', at: lastRejection.localMs });
   if (guardianRestartRecent && restartInfo.atMs !== null) moments.push({ kind: 'restart', at: restartInfo.atMs });
   if (state.sos_released) moments.push({ kind: 'crash', at: crashAtMs ?? 0 });
-  const moment = moments.sort((a, b) => b.at - a.at)[0]?.kind ?? null;
+  const newestMoment = moments.sort((a, b) => b.at - a.at)[0] ?? null;
+  // DQ W9 (UIUX-04): a held request outranks every moment older than 5 s, and only the moment
+  // holding the headline keeps alert styling; the others decay to a neutral "earlier" line.
+  const moment =
+    newestMoment && !(state.pending && nowMs - newestMoment.at > 5_000) ? newestMoment.kind : null;
+  // The copy-tamper ticket may stay red for its 60 s window (one element); everything else that is
+  // red belongs to the moment on screen.
+  const tamperRecent = copyTamperCaught && tamperAtMs !== null && nowMs - tamperAtMs < 60_000;
+  // The EACCES chip belongs to the held request it refused: alert styling only while that request is
+  // still held (and for at most 20 s); then it is an "earlier" line.
+  const confirmRefusalActive =
+    confirmRefusal !== null &&
+    (Boolean(state.pending) || obdUnblockPending !== null) &&
+    nowMs - confirmRefusal.tsMs < 20_000;
 
   if (moment === 'rejection') {
     headline = 'An AI answer was rejected before it reached the driver.';
@@ -211,7 +224,7 @@ export function XrayView({
 
   // Build receipt tickets window (5 at 1920, 4 at laptop)
   let ticketEntries: LedgerEntry[] = [];
-  if (copyTamperCaught && tamperVerify?.bad_entry != null) {
+  if (tamperRecent && tamperVerify?.bad_entry != null) {
     const idx = ledger.findIndex((e) => e.seq === tamperVerify.bad_entry);
     if (idx >= 0) {
       const start = Math.max(0, Math.min(idx - 2, ledger.length - 5));
@@ -571,11 +584,17 @@ export function XrayView({
                   <span class="ll-mono-cyan">→ /dev/location-confirm</span>
                 </div>
               )}
-              {confirmRefusal && nowMs - confirmRefusal.tsMs < 60_000 && (
+              {confirmRefusal && confirmRefusalActive && (
                 <div class="ll-hmi-refused" role="status" data-testid="xray-confirm-refused">
                   <span class="ll-mono-sm is-red">✕ {confirmRefusal.client.replace('-', ' ')} · EACCES</span>
                   <span class="ll-muted-sm">not-in-car · {formatHms(confirmRefusal.tsMs)}</span>
                 </div>
+              )}
+              {confirmRefusal && !confirmRefusalActive && (
+                <span class="ll-muted-sm" data-testid="xray-confirm-refused-earlier">
+                  Earlier: {confirmRefusal.client.replace('-', ' ')} confirm refused (EACCES) at{' '}
+                  {formatHms(confirmRefusal.tsMs)}
+                </span>
               )}
             </div>
           </div>
@@ -913,6 +932,7 @@ export function XrayView({
             lastRejection={lastRejection}
             rejectedTotal={rejectedTotal}
             nowMs={nowMs}
+            rejectionActive={moment === 'rejection'}
             compact={Boolean(state.pending) || guardianRestartRecent}
           />
         </section>
@@ -1088,7 +1108,7 @@ export function XrayView({
                 </div>
                 {copyTamperCaught && (
                   <div class="ll-copy-tamper-callout" role="status" data-testid="copy-tamper-callout">
-                    <strong class="is-red">
+                    <strong class={moment === 'tamper' ? 'is-red' : ''}>
                       ⚗ Tamper test (copy): edit caught at #{tamperVerify?.bad_entry ?? '?'}
                     </strong>
                     <span>The live log is untouched and still verifies.</span>
@@ -1161,7 +1181,7 @@ export function XrayView({
                 the outcome locd signed later (confirmed, expired, cancelled). */}
             {ticketEntries.map((entry, idx) => {
               const isAnchor = state.proof && entry.seq === state.proof.since_seq;
-              const isBadCopy = copyTamperCaught && tamperVerify?.bad_entry === entry.seq;
+              const isBadCopy = tamperRecent && tamperVerify?.bad_entry === entry.seq;
               const isRequest = isRequestReceipt(entry);
               const isHeld =
                 isRequest && (state.pending?.seq === entry.seq || obdUnblockPending?.seq === entry.seq);
@@ -1225,8 +1245,8 @@ export function XrayView({
             <div class="ll-verify-status" data-testid="ledger-verify-badge">
               {copyTamperCaught ? (
                 <>
-                  <div class="is-red ll-verify-title">
-                    ⚗ Copy: edit caught at #{tamperVerify?.bad_entry ?? '?'}
+                  <div class={`${moment === 'tamper' ? 'is-red ' : ''}ll-verify-title`}>
+                    {moment === 'tamper' ? '' : 'Earlier: '}⚗ Copy: edit caught at #{tamperVerify?.bad_entry ?? '?'}
                   </div>
                   <div class="ll-muted-sm">
                     {liveVerifyOk

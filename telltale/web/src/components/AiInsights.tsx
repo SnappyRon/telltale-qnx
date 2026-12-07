@@ -193,6 +193,7 @@ export function XrayRefereeBand({
   lastRejection,
   rejectedTotal,
   nowMs,
+  rejectionActive,
   compact,
 }: {
   facts: ReadonlyArray<Fact>;
@@ -201,6 +202,8 @@ export function XrayRefereeBand({
   rejectedTotal: number;
   /** DQ W8/W9: a rejection older than its 20 s headline window collapses to one neutral line. */
   nowMs: number;
+  /** DQ W9: the rejection holds the X-ray headline; otherwise a newer moment outranks it. */
+  rejectionActive: boolean;
   compact: boolean;
 }) {
   const ordered = xrayInsightOrder(insights);
@@ -208,7 +211,8 @@ export function XrayRefereeBand({
   // F-2 (visual r1): any row expands to its full referee text. While a rejection card is shown the
   // accepted column has its height to spare, so the newest AI row opens by itself.
   const [openId, setOpenId] = useState<string | null>(null);
-  const rejectionFresh = lastRejection !== null && nowMs - lastRejection.localMs < REJECTION_WINDOW_MS;
+  const rejectionFresh =
+    lastRejection !== null && rejectionActive && nowMs - lastRejection.localMs < REJECTION_WINDOW_MS;
   const autoOpen = rejectionFresh ? shown.find((i) => i.source === 'ai')?.id ?? null : null;
   // '' = the reader collapsed everything (overrides the auto-open); null = no choice made yet.
   const expandedId = openId ?? autoOpen;
