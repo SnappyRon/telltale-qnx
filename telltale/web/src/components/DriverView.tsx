@@ -29,7 +29,7 @@ import {
   SpeedometerIcon,
 } from './Icons';
 import { DriverInsightCard } from './AiInsights';
-import { Count, Segs, flaggedDeviceCount, isSyntheticReceipt, plural } from '../format';
+import { Count, Segs, flaggedDeviceCount, isSyntheticReceipt, lockAttrs, plural } from '../format';
 
 interface DriverViewProps {
   state: TelltaleState;
@@ -481,7 +481,8 @@ export function DriverView({
               type="button"
               class="ll-btn ll-btn--outline"
               data-testid="cancel-request-btn"
-              disabled={busyAction !== null}
+              disabled={busyAction !== null || linkLost}
+              {...lockAttrs(linkLost)}
               onClick={() => void onControl('cancel_request')}
             >
               Cancel request
@@ -588,7 +589,8 @@ export function DriverView({
                 aria-describedby={isPendingTarget ? 'pend-h' : undefined}
                 title={needsInCar ? 'Needs the in-car control' : undefined}
                 data-testid={`driver-mode-${seg.id}`}
-                disabled={busyAction !== null}
+                disabled={busyAction !== null || linkLost}
+                {...lockAttrs(linkLost)}
                 onClick={() => void onControl(seg.action)}
               >
                 <span class={`ll-mode-icon ${seg.id === 'unfollow' && !isActive ? 'is-green' : ''}`} aria-hidden="true">
@@ -811,7 +813,8 @@ export function DriverView({
                   type="button"
                   class="ll-btn ll-btn--outline"
                   data-testid="driver-block-port-btn"
-                  disabled={busyAction !== null}
+                  disabled={busyAction !== null || linkLost}
+                  {...lockAttrs(linkLost)}
                   onClick={() => setConfirmBlockOpen(true)}
                 >
                   <LockIcon size={15} />
@@ -825,7 +828,8 @@ export function DriverView({
                       type="button"
                       class="ll-btn ll-btn--outline"
                       data-testid="driver-unblock-port-btn"
-                      disabled={busyAction !== null}
+                      disabled={busyAction !== null || linkLost}
+                      {...lockAttrs(linkLost)}
                       onClick={() => void onControl('obd_unblock')}
                     >
                       Unblock…
@@ -876,6 +880,8 @@ export function DriverView({
                     type="button"
                     class="ll-btn ll-btn--danger"
                     data-testid="confirm-block-port-btn"
+                    disabled={busyAction !== null || linkLost}
+                    {...lockAttrs(linkLost)}
                     onClick={() => void handleConfirmBlock()}
                   >
                     Block device

@@ -36,6 +36,31 @@ import type {
 import { BAD_AI_ANSWER_TEMPLATE, historyHasSynthetic } from './types';
 import { RESTART_EXPIRY_NOTICE, TIMEOUT_EXPIRY_NOTICE, expiredBeforeTimeout } from './requests';
 
+const CONTROL_LABEL: Record<ControlAction | 'bad_ai_answer' | 'mock_confirm' | 'verify', string> = {
+  unfollow_on: 'Unfollow',
+  unfollow_discreet: 'Discreet',
+  unfollow_off: 'Sharing',
+  cancel_request: 'Cancel request',
+  crash: 'Crash pulse',
+  kill_guardian: 'Kill guardian',
+  cloud_noncompliant_on: 'Retry cloud',
+  obd_block: 'Block port device',
+  obd_unblock: 'Unblock port device',
+  tamper_demo: 'Tamper test',
+  reset_demo: 'Reset',
+  bad_ai_answer: 'Try a bad AI answer',
+  mock_confirm: 'In-car confirm (mock)',
+  verify: 'Verify Chain',
+};
+
+/** DQ X2 (Architect NEW-1): a failed control is never silent. Names the control and the HTTP status. */
+function failureNotice(control: keyof typeof CONTROL_LABEL, err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  const http = /HTTP (\d{3})/.exec(msg);
+  const status = http ? `HTTP ${http[1]}` : /refused:/.test(msg) ? msg : 'no response';
+  return `Couldn't reach QNX: ${CONTROL_LABEL[control]} not applied (${status}). Nothing changed.`;
+}
+
 /** A short, calm notice (CONFIRM-WORKFLOW W-3): shown in the hero's second line, never over a headline. */
 export interface AppNotice {
   text: string;
@@ -614,7 +639,12 @@ export function App() {
     async (action: ControlAction) => {
       setBusyAction(action);
       try {
-        const res = await sendControl(action);
+        const res = await sendControl(action, () =>
+          setNotice({ text: `No response from QNX for ${CONTROL_LABEL[action]}; retrying…`, tsMs: Date.now() }),
+        );
+        if (res.ok === false && !res.pending) {
+          throw new Error(`refused: ${res.error ?? 'no reason given'}`);
+        }
         if (action === 'tamper_demo' && res.verifyResult) {
           setTamperVerify(res.verifyResult);
           setTamperAtMs(Date.now());
@@ -660,7 +690,7 @@ export function App() {
         if (isLoosening && otherHeld) {
           setNotice({ text: 'Another request is waiting for the in-car control.', tsMs: Date.now() });
         } else {
-          setApiError(err instanceof Error ? err.message : `Control failed: ${action}`);
+          setNotice({ text: failureNotice(action, err), tsMs: Date.now() });
         }
       } finally {
         setBusyAction(null);
@@ -674,14 +704,16 @@ export function App() {
     setBusyAction('bad_ai_answer');
     try {
       lastLocalRejectionMsRef.current = Date.now();
-      const res = await postInsight(BAD_AI_ANSWER_TEMPLATE);
+      const res = await postInsight(BAD_AI_ANSWER_TEMPLATE, () =>
+        setNotice({ text: `No response from QNX for ${CONTROL_LABEL.bad_ai_answer}; retrying…`, tsMs: Date.now() }),
+      );
       if (!res.accepted) {
         lastLocalRejectionMsRef.current = Date.now();
         setLastRejection({ text: BAD_AI_ANSWER_TEMPLATE, reasons: res.reasons, tsMs: Date.now(), count: 1, localMs: Date.now() });
       }
       await syncD7();
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : 'Insight request failed');
+      setNotice({ text: failureNotice('bad_ai_answer', err), tsMs: Date.now() });
     } finally {
       setBusyAction(null);
     }
@@ -697,6 +729,7 @@ export function App() {
           headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Telltale-Driver': '1' },
           body: JSON.stringify({ uid }),
         });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const body = (await res.json()) as { ok: boolean; refused?: boolean; error?: string; committed?: string };
         setMockConsoleResult(
           body.ok
@@ -707,7 +740,7 @@ export function App() {
         await syncLedger();
         await syncD7();
       } catch (err) {
-        setApiError(err instanceof Error ? err.message : 'Mock console request failed');
+        setNotice({ text: failureNotice('mock_confirm', err), tsMs: Date.now() });
       } finally {
         setBusyAction(null);
       }
@@ -729,7 +762,7 @@ export function App() {
       await refreshVerify();
       setTamperVerify(null);
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : 'Ledger verification failed');
+      setNotice({ text: failureNotice('verify', err), tsMs: Date.now() });
     }
   }, [refreshVerify]);
 
@@ -796,7 +829,7 @@ export function App() {
                     : `unblock the port device${obdUnblockPending?.seq != null ? ` (request #${obdUnblockPending.seq})` : ''}`
                 }
                 result={mockConsoleResult}
-                busy={busyAction !== null}
+                busy={busyAction !== null || linkLost}
                 onConfirm={(uid) => void handleMockConfirm(uid)}
               />
             )}

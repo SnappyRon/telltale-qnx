@@ -23,7 +23,7 @@ import {
   ShieldIcon,
 } from './Icons';
 import { REJECTION_WINDOW_MS, XrayFactsPanel, XrayRefereeBand } from './AiInsights';
-import { Count, Segs, fmtUptime, plural, syntheticLabel } from '../format';
+import { Count, Segs, fmtUptime, lockAttrs, plural, syntheticLabel } from '../format';
 
 export interface XrayCrashInfo {
   latencyUs: number | null;
@@ -276,7 +276,8 @@ export function XrayView({
                   state.pending?.mode === seg.id ? 'is-pending' : ''
                 }`}
                 aria-pressed={state.mode === seg.id}
-                disabled={busyAction !== null}
+                disabled={busyAction !== null || linkLost}
+                {...lockAttrs(linkLost)}
                 onClick={() => void onControl(seg.action)}
               >
                 {seg.label}
@@ -302,7 +303,8 @@ export function XrayView({
             <button
               type="button"
               class="ll-btn ll-btn--outline ll-btn--sm"
-              disabled={busyAction !== null}
+              disabled={busyAction !== null || linkLost}
+              {...lockAttrs(linkLost)}
               onClick={() => void onControl('obd_block')}
             >
               Block uid {unknownDongle.uid}
@@ -377,7 +379,8 @@ export function XrayView({
                     state.pending?.mode === seg.id ? 'is-pending' : ''
                   }`}
                   aria-pressed={state.mode === seg.id}
-                  disabled={busyAction !== null}
+                  disabled={busyAction !== null || linkLost}
+                  {...lockAttrs(linkLost)}
                   onClick={() => void onControl(seg.action)}
                 >
                   {seg.label}
@@ -393,7 +396,8 @@ export function XrayView({
                   <button
                     type="button"
                     class="ll-btn ll-btn--outline ll-btn--sm"
-                    disabled={busyAction !== null}
+                    disabled={busyAction !== null || linkLost}
+                    {...lockAttrs(linkLost)}
                     onClick={() => void onControl('cancel_request')}
                   >
                     Cancel
@@ -444,7 +448,8 @@ export function XrayView({
                             type="button"
                             class="ll-btn ll-btn--outline ll-btn--sm ll-mt-8"
                             data-testid="xray-block-obd-btn"
-                            disabled={busyAction !== null}
+                            disabled={busyAction !== null || linkLost}
+                            {...lockAttrs(linkLost)}
                             onClick={() => void onControl('obd_block')}
                           >
                             <LockIcon size={14} />
@@ -457,7 +462,8 @@ export function XrayView({
                           type="button"
                           class="ll-btn ll-btn--outline ll-btn--sm ll-mt-8"
                           data-testid="xray-unblock-obd-btn"
-                          disabled={busyAction !== null}
+                          disabled={busyAction !== null || linkLost}
+                          {...lockAttrs(linkLost)}
                           onClick={() => void onControl('obd_unblock')}
                         >
                           Unblock uid {dev.uid}
@@ -1291,7 +1297,8 @@ export function XrayView({
                 type="button"
                 class="ll-btn ll-btn--outline ll-btn--sm"
                 data-testid="xray-tamper-btn"
-                disabled={busyAction !== null}
+                disabled={busyAction !== null || linkLost}
+                {...lockAttrs(linkLost)}
                 onClick={() => void onControl('tamper_demo')}
               >
                 ⚗ Tamper test (copy)
@@ -1316,7 +1323,8 @@ export function XrayView({
             <button
               type="button"
               class="ll-fault-btn"
-              disabled={busyAction !== null}
+              disabled={busyAction !== null || linkLost}
+              {...lockAttrs(linkLost)}
               onClick={() => void onControl('cloud_noncompliant_on')}
             >
               <CloudIcon size={15} className="is-red" />
@@ -1325,7 +1333,8 @@ export function XrayView({
             <button
               type="button"
               class="ll-fault-btn"
-              disabled={busyAction !== null}
+              disabled={busyAction !== null || linkLost}
+              {...lockAttrs(linkLost)}
               onClick={() => void onControl('crash')}
             >
               <BeaconIcon size={15} className="is-red" />
@@ -1334,7 +1343,8 @@ export function XrayView({
             <button
               type="button"
               class="ll-fault-btn"
-              disabled={busyAction !== null}
+              disabled={busyAction !== null || linkLost}
+              {...lockAttrs(linkLost)}
               onClick={() => void onControl('kill_guardian')}
             >
               <RestartIcon size={15} className="is-red" />
@@ -1344,7 +1354,8 @@ export function XrayView({
               type="button"
               class="ll-fault-btn"
               data-testid="xray-bad-ai-btn"
-              disabled={busyAction !== null}
+              disabled={busyAction !== null || linkLost}
+              {...lockAttrs(linkLost)}
               onClick={() => void onBadAiAnswer()}
             >
               <LayersIcon size={15} className="is-red" />
@@ -1355,7 +1366,8 @@ export function XrayView({
           <button
             type="button"
             class="ll-btn ll-btn--outline ll-btn--sm"
-            disabled={busyAction !== null}
+            disabled={busyAction !== null || linkLost}
+            {...lockAttrs(linkLost)}
             onClick={() => void onControl('reset_demo')}
           >
             Reset (signed)

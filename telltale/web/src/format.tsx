@@ -94,3 +94,11 @@ export function flaggedDeviceCount(state: {
 }): number {
   return state.ble.filter((b) => !b.known && b.status === 'flagged').length + state.obd.filter((d) => d.status === 'flagged').length;
 }
+
+/** DQ X2: while the link is lost every POST control is disabled, with this reason in title and aria. */
+export const LINK_LOST_REASON = 'Paused: no link to QNX. Nothing can be sent until the link is back.';
+
+/** Spread after `disabled` (and after any own title) on a POST control. */
+export function lockAttrs(linkLost: boolean): Record<string, string> {
+  return linkLost ? { title: LINK_LOST_REASON, 'aria-description': LINK_LOST_REASON } : {};
+}
