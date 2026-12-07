@@ -652,7 +652,7 @@ static void cite(char *cited, size_t cap, const char *fid)
  *            | between {F1.window_start_h} and {F1.window_end_h}
  *            | ( [from] receipt CITE ) | ( [from] receipts CITE to CITE )
  *   F2: SUBJECT2 (was seen on | was detected on | appeared on) {F2.trips}
- *       [(across | over | on) {F2.days}]
+ *       [(across | on) {F2.days}]
  *   F3: SUBJECT3 [( {F3.uid} )] (made | sent) {F3.requests}
  *
  * COUNT1 is one of {F1.count}, {F1.count_live}, {F1.count_synthetic}. Nothing
@@ -877,7 +877,7 @@ static bool g_clause_f2(const struct gtok *t, int i, int end)
     if ((j = g_phrase(t, end, j, verb, NWORDS(verb))) < 0 || !gv(t, end, j, "F2.trips"))
         return false;
     j += 1;
-    if ((gw(t, end, j, "across") || gw(t, end, j, "over") || gw(t, end, j, "on")) && gv(t, end, j + 1, "F2.days"))
+    if ((gw(t, end, j, "across") || gw(t, end, j, "on")) && gv(t, end, j + 1, "F2.days"))
         j += 2;
     return j == end;
 }
