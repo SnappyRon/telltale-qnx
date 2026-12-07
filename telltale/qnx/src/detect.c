@@ -561,8 +561,8 @@ static const char *const unit_words[] = {
  *      '.' may come after it. Closes -84, --84, 84-night, 84.84, un84.
  *      '-' is allowed only between two letters (no minus sign anywhere).
  *   V2 slots: the word right before a count or an hour must be a verb or a
- *      preposition from pre_ok; the word right after any value must be a
- *      connector from post_ok. Closes about/close to/some/only/just/a further/
+ *      preposition from pre_ok; the word right after any value (before a
+ *      , ) . ; or :) must be a connector from post_ok. Closes about/close to/some/only/just/a further/
  *      an exact/even 84 and 84 a/an/the/per/again. Unknown words fail closed.
  *   V3 no rates: from a value to the end of its sentence, no time or trip
  *      noun (time_words). Closes "84 ... in a night / the night / a given
@@ -873,6 +873,9 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
             post_slot = false;    /* V2 slots end with the clause */
             last_word[0] = '\0';
         }
+        if (*p == ',' || *p == ')')
+            post_slot = false;    /* ...and the slot after a value ends with its phrase
+                                   * (units and time words are still caught: after_value, V3) */
         /* R2-05 / R3-01: punctuation between a value and a unit does not hide it.
          * Only allowed punctuation (space, tab, . , ; : ' ( ) -) preserves after_value. */
         if (*p != ' ' && *p != '\t' && *p != '.' && *p != ',' && *p != ';' && *p != ':' &&

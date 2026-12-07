@@ -221,9 +221,13 @@ echo "uid 220 refused on /dev/detect, /dev/detect-insights, /dev/detect-verify"
 echo "PASS A5"
 
 echo "===== A6. G3a-05: long insights never blank the list ====="
-long=""
+# R3-FIX (R3A-01): allowed text only ('"' and 'under' are no longer allowed;
+# one placeholder per insight, V4). Long, near the 600-char limit.
+long="The car's location was shared with the cloud service"
 k=0
-while [ "$k" -lt 10 ]; do long="$long\\\"seen\\\" under {F1.count}; "; k=$((k + 1)); done
+while [ "$k" -lt 7 ]; do long="$long; the car's location was shared with the cloud service"; k=$((k + 1)); done
+long="$long; the cloud received {F1.count}."
+echo "A6 input: ${#long} chars: $long"
 ok=0
 k=0
 while [ "$k" -lt 16 ]; do
@@ -233,7 +237,7 @@ done
 code=$("$CURL" -sS -o "$work/ins2" -w '%{http_code}' "$URL/api/insights")
 ai=$(grep -o '"source":"ai"' "$work/ins2" | wc -l | tr -d ' ')
 rules=$(grep -o '"source":"rules"' "$work/ins2" | wc -l | tr -d ' ')
-echo "16 long, quote-heavy insights accepted=$ok; GET /api/insights HTTP $code: ai=$ai rules=$rules ($(wc -c <"$work/ins2" | tr -d ' ') bytes)"
+echo "16 long insights accepted=$ok; GET /api/insights HTTP $code: ai=$ai rules=$rules ($(wc -c <"$work/ins2" | tr -d ' ') bytes)"
 [ "$ok" -eq 16 ] && [ "$code" = 200 ] && [ "$ai" -ge 16 ] && [ "$rules" -ge 1 ] || fail "insights list blanked or truncated"
 echo "PASS A6"
 echo "===== A7. R2 allow-list, ASCII gates and verdict size (adversarial) ====="
@@ -277,7 +281,7 @@ expect_reject "unknown word" "The zorblax saw {F1.count}." "word 'zorblax' is no
 expect_reject "capital mid-sentence" "The Cloud saw {F1.count}." "capitalised word 'Cloud' is not allowed here"
 echo "--- R2b: CPT-1/2/3 vocabulary trim (frequency, implicit quantities, location nouns) ---"
 # Control: accepted template using only allowed words
-code=$(post_insight "The cloud reads {F1.count} under {F1.nights} (from receipt [#{F1.seq_from}])")
+code=$(post_insight "The cloud reads {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])")
 printf 'R2b control                    HTTP %s %s\n' "$code" "$(cat "$work/resp")"
 [ "$code" = 200 ] && grep -q '"accepted":true' "$work/resp" || fail "R2b control was not accepted"
 
@@ -339,13 +343,16 @@ expect_reject "citation then unit" "See [#{F1.seq_to}] times under {F1.count}." 
 expect_reject "hour then unit" "Until {F1.window_end_h} times under {F1.count}." "unit 'times' after a rendered value"
 expect_reject "unit across a comma" "Under {F1.count}, times over." "unit 'times' after a rendered value"
 echo "--- R2-02: a long accepted verdict is never truncated ---"
+# R3-FIX (R3A-01): '"' is no longer allowed, so pad with 480 "'" (allowed)
+# and require the verdict to be at least as long as the insight it carries.
 q=""
 k=0
-while [ "$k" -lt 480 ]; do q="$q\\\""; k=$((k + 1)); done
-code=$(post_insight "Under {F1.count}: $q")
+while [ "$k" -lt 480 ]; do q="$q'"; k=$((k + 1)); done
+text="The cloud received {F1.count}: $q"
+code=$(post_insight "$text")
 bytes=$(wc -c <"$work/resp" | tr -d ' ')
-echo "quote-heavy accepted insight: HTTP $code, $bytes bytes, ends with: $(tail -c 60 "$work/resp")"
-[ "$code" = 200 ] && [ "$bytes" -gt 1100 ] || fail "R2-02 expected a >1100-byte 200 verdict"
+echo "long accepted insight (${#text} chars): HTTP $code, $bytes bytes, ends with: $(tail -c 60 "$work/resp")"
+[ "$code" = 200 ] && [ "$bytes" -gt "${#text}" ] || fail "R2-02 expected a complete 200 verdict longer than the insight"
 tail -c 3 "$work/resp" | grep -q '}}' && grep -q '"evidence":"signed-receipts"' "$work/resp" &&
     grep -q '"synthetic":true' "$work/resp" || fail "R2-02 verdict truncated or missing labels"
 echo "PASS A7"
@@ -377,15 +384,20 @@ echo "PASS A8"
 echo "===== A9. R2-06/R3-06 F1 scoped to current session; time-of-day independent; trap cleanup ====="
 # R3-06: derive expected counts from /api/facts (not hard-coded) and trap cleanup on failure
 # Trap to restore clock and seed a today-dated session on any exit (success or failure)
+# R3-FIX (R3A-09): the scratch-dir cleanup stays chained; the clock is shifted
+# back only if the forward shift succeeded; the re-seed loop is bounded.
+shifted=0
 restore_today() {
-    "$P" shift -86400000 2>/dev/null || :
+    if [ "$shifted" = 1 ]; then "$P" shift -86400000 2>/dev/null || :; shifted=0; fi
     as 200 "$CTL" reset 2>/dev/null || :
     as 200 "$CTL" cancel 2>/dev/null || :
-    until "$CTL" seed-week 7 2>/dev/null; do sleep 1; done
+    r=0
+    until "$CTL" seed-week 7 2>/dev/null; do r=$((r + 1)); [ "$r" -lt 30 ] || break; sleep 1; done
 }
-trap restore_today EXIT
+trap 'restore_today; rm -rf "$work"' EXIT
 
-"$P" shift 86400000               # tomorrow
+"$P" shift 86400000 && shifted=1  # tomorrow
+[ "$shifted" = 1 ] || fail "clock shift forward failed"
 as 200 "$CTL" reset
 as 200 "$CTL" cancel >/dev/null 2>&1 || :
 n=0
@@ -404,7 +416,7 @@ echo "after a next-day demo-reset + seed: F1 nights=$exp_nights count=$exp_count
     fail "R2-06/R3-06: F1 not scoped to the current session (nights=$exp_nights count=$exp_count live=$exp_live)"
 # restore today's session (trap will also do this on exit)
 restore_today
-trap - EXIT
+trap 'rm -rf "$work"' EXIT
 "$CTL" verify "$D/ledger.log" | grep -q '"ok":true' || fail "ledger verify after clock tests"
 echo "PASS A9"
 echo "===== A10. Rules fallback capitalization (first letter after prefix must be uppercase) ====="
@@ -414,9 +426,66 @@ while IFS= read -r line; do
     # Extract text after "Rule-based summary ...): "
     after=$(echo "$text" | sed -E 's/.*Rule-based summary[^)]*\):[[:space:]]*//')
     first=$(echo "$after" | cut -c1)
-    if ! [[ "$first" =~ ^[A-Z]$ ]]; then
-        fail "Rules insight not capitalized: $text"
+    case "$first" in   # R3-FIX (R3A-01): POSIX sh (QNX sh has no [[ =~ ]])
+        [A-Z]) echo "rules text starts '$first': $(echo "$after" | cut -c1-60)" ;;
+        *) fail "Rules insight not capitalized: $text" ;;
+    esac
+    # Q-DQ: correct plurals
+    if echo "$text" | grep -Eq '(^|[^0-9])1 (nights|days|trips|signed receipts|location requests)'; then
+        fail "Rules insight has a wrong plural: $text"
     fi
 done <"$work/rules"
-echo "All rules insights start with uppercase letter after prefix."
+echo "All rules insights start with an uppercase letter after the prefix; no '1 <plural>'."
+echo "PASS A10"
+echo "===== A11. R3-FIX: AUDIT-R3 section 3 bypasses (slot rules V1-V4 + vocabulary trim) ====="
+ok_insight() { # LABEL TEXT: must be accepted
+    code=$(post_insight "$2")
+    printf '%-28s HTTP %s %s\n' "$1" "$code" "$(cat "$work/resp")"
+    [ "$code" = 200 ] && grep -q '"accepted":true' "$work/resp" || fail "$1 was not accepted"
+}
+ok_insight "control F1" "The cloud received {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])."
+ok_insight "control F1 hours" "Between {F1.window_start_h} and {F1.window_end_h}, the cloud received {F1.count} on {F1.nights}."
+ok_insight "control F2" "{F2.tag} was seen on {F2.trips} across {F2.days}."
+ok_insight "control F3" "An unknown device ({F3.uid}) made {F3.requests}."
+ok_insight "control hyphen word" "The cloud service read the car's location late-night on {F1.nights}."
+echo "--- V1: a value stands alone; '-' only between letters ---"
+expect_reject "punct minus" "The cloud received -{F1.count}." "'-' is allowed only between two letters"
+expect_reject "punct dash dash" "The cloud received --{F1.count}." "'-' is allowed only between two letters"
+expect_reject "rate dash a night" "The cloud received {F1.count} - a night." "'-' is allowed only between two letters"
+expect_reject "rate dash night" "The cloud received {F1.count}-night." "must stand alone"
+expect_reject "punct decimal" "The cloud received {F1.count}.{F1.nights}." "must stand alone"
+expect_reject "glued values" "The cloud received {F1.count}{F1.nights}." "must stand alone"
+echo "--- V2: the word right after / right before a value ---"
+for r in "a week" "an hour" "a journey" "a drive" "an evening" "a morning" "a given night" "a late night"; do
+    expect_reject "rate $r" "The cloud received {F1.count} $r." "word 'a[n]*' may not come right after a rendered value"
+done
+expect_reject "rate the night" "The cloud received {F1.count} the night." "word 'the' may not come right after a rendered value"
+expect_reject "syn again" "The cloud received {F1.count} again." "word 'again' may not come right after a rendered value"
+for q in about near some only just even possibly likely past toward towards probably maybe; do
+    expect_reject "syn $q" "The cloud received $q {F1.count}." "word '$q' may not come right before a rendered value"
+done
+for q in "a further" "a full" "a high" "a low" "an exact"; do
+    expect_reject "syn $q" "The cloud received $q {F1.count}." "may not come right before a rendered value"
+done
+expect_reject "syn close to" "The cloud received close to {F1.count}." "word 'close' is not in the allowed vocabulary"
+expect_reject "value after value" "The cloud received {F1.count} {F1.nights}." "may not come right before a rendered value"
+echo "--- V3: no time or trip noun in a sentence with a value ---"
+expect_reject "rate in a night" "The cloud received {F1.count} in a night." "time word 'night' in a sentence with a rendered value"
+expect_reject "rate during the week" "The cloud received {F1.count} during the week." "time word 'week' in a sentence with a rendered value"
+expect_reject "rate on a trip" "{F2.tag} was seen on {F2.trips} on a trip." "time word 'trip' in a sentence with a rendered value"
+echo "--- V4: one mention per placeholder ---"
+expect_reject "syn double placeholder" "The cloud received {F1.count} and then {F1.count}." "is used twice"
+expect_reject "syn added" "The cloud read {F1.count} to {F1.count}." "is used twice"
+expect_reject "citation + placeholder" "The cloud read {F1.seq_from} and [#{F1.seq_from}]." "is used twice"
+echo "--- vocabulary: label, accusation, Q-DQ parked ---"
+expect_reject "honesty verified" "This is verified: {F1.count}." "word 'verified' is not in the allowed vocabulary"
+expect_reject "accuse they" "They saw your location: {F1.count}." "word 'they' is not in the allowed vocabulary"
+expect_reject "Q-DQ parked" "The car was parked when the cloud received {F1.count}." "word 'parked' is not in the allowed vocabulary"
+expect_reject "syn added (word)" "The cloud added {F1.count}." "word 'added' is not in the allowed vocabulary"
+echo "--- R3A-08: the symbol reason names the symbol, once ---"
+expect_reject "symbol once" "The cloud reads >{F1.count} ~ ~." "symbol '>' is not allowed (punctuation allow-list)"
+n=$(grep -o "symbol '" "$work/resp" | wc -l | tr -d ' ')
+echo "symbol reasons in that verdict: $n"
+[ "$n" = 1 ] || fail "R3A-08: expected one symbol reason"
+echo "PASS A11"
 echo "T-AI-1 acceptance suite complete."
