@@ -20,6 +20,7 @@ import {
   RadarIcon,
   RestartIcon,
   LayersIcon,
+  ShieldIcon,
 } from './Icons';
 import { XrayFactsPanel, XrayRefereeBand } from './AiInsights';
 import { Count, Segs, fmtUptime } from '../format';
@@ -182,7 +183,7 @@ export function XrayView({
       cloudFlow.precision === 'none'
         ? 'Crash: SOS has your exact location. The cloud is still cut off.'
         : 'Crash: SOS has your exact location.';
-    subline = "crashd's FIFO 40 pulse woke locd, which replied to the parked SOS read with the exact fix.";
+    subline = "crashd's FIFO 40 pulse woke locd, which replied to the reply-blocked SOS read with the exact fix.";
   } else if (moment === 'restart') {
     headline = `The guardian was killed and came back with ${modeLabel(state.mode)} still on.`;
     subline = 'tt_super saw locd die and respawned it. locd reloaded the saved mode before serving any read (fail-closed).';
@@ -698,7 +699,7 @@ export function XrayView({
                         ? lastEventTsByClient.sos
                           ? formatHms(lastEventTsByClient.sos)
                           : 'MsgReply sent'
-                        : 'rcvid parked'}
+                        : 'rcvid held (NOREPLY)'}
                     </div>
                   </div>
                 </div>
@@ -722,7 +723,7 @@ export function XrayView({
                 </div>
                 <div class="ll-client-card ll-client-card--nav">
                   <span class="ll-mono-strong">nav</span>
-                  <span class="ll-mono-muted ll-nw">🛡 uid 210</span>
+                  <span class="ll-mono-muted ll-nw"><ShieldIcon size={12} /> uid 210</span>
                 </div>
                 <div class="ll-nav-incar-recip">
                   <strong class="ll-nav-recip-title">Driver display</strong>
@@ -782,7 +783,7 @@ export function XrayView({
                 </div>
                 <div class="ll-client-card">
                   <span class="ll-mono-strong">cloud</span>
-                  <span class="ll-mono-muted ll-nw">🛡 uid 220</span>
+                  <span class="ll-mono-muted ll-nw"><ShieldIcon size={12} /> uid 220</span>
                 </div>
                 <div class="ll-lane-out" aria-hidden="true">
                   {cloudFlow.precision !== 'none' && (
@@ -819,7 +820,7 @@ export function XrayView({
                 </div>
                 <div class="ll-client-card">
                   <span class="ll-mono-strong">insurer</span>
-                  <span class="ll-mono-muted ll-nw">🛡 uid 230</span>
+                  <span class="ll-mono-muted ll-nw"><ShieldIcon size={12} /> uid 230</span>
                 </div>
                 <div class="ll-lane-out" aria-hidden="true">
                   <div class="ll-lane-track ll-lane-track--amber-dotted" />
@@ -858,13 +859,13 @@ export function XrayView({
                     <span class="ll-mono-strong">sos</span>
                     <span class="ll-mono-muted ll-nw">FIFO 35</span>
                   </div>
-                  <span class="ll-mono-muted ll-nw">🛡 uid 240</span>
+                  <span class="ll-mono-muted ll-nw"><ShieldIcon size={12} /> uid 240</span>
                 </div>
                 <div class="ll-lane-out" aria-hidden="true">
                   {state.sos_released && <div class="ll-lane-track ll-lane-track--red" />}
                 </div>
                 <div class="ll-recip">
-                  <div class="ll-recip-name">Emergency services</div>
+                  <div class="ll-recip-name">Emergency SOS (simulated)</div>
                   <div class="ll-recip-sub">
                     {state.sos_released ? 'released by crash pulse' : 'only after a crash'}
                   </div>
@@ -872,7 +873,7 @@ export function XrayView({
                     <Segs
                       parts={[
                         <>served <Count n={sosFlow.served} /></>,
-                        state.sos_released ? <>refused <Count n={sosFlow.refused} /></> : 'parked',
+                        state.sos_released ? <>refused <Count n={sosFlow.refused} /></> : 'reply-blocked',
                       ]}
                     />
                   </div>
@@ -895,7 +896,7 @@ export function XrayView({
               <span class="ll-muted-sm">
                 {state.sos_released && crashInfo.latencyUs !== null
                   ? `→ locd releases SOS with MsgReply · ${crashInfo.latencyUs} µs ${timingTag}`
-                  : 'a crash wakes the parked SOS read first'}
+                  : 'a crash wakes the reply-blocked SOS read first'}
               </span>
             </div>
           </div>
@@ -924,7 +925,7 @@ export function XrayView({
                   <h2 class="ll-card-title">SOS has your exact location</h2>
                 </div>
               </div>
-              <p class="ll-muted-sm">crashd pulse → locd MsgReply to the parked sos read</p>
+              <p class="ll-muted-sm">crashd pulse → locd MsgReply to the reply-blocked sos read</p>
 
               {showTimeline && (
                 <div class="ll-sos-timeline" aria-hidden="true">
@@ -1102,7 +1103,7 @@ export function XrayView({
                   <span class="ll-chip ll-chip--cyan">⧗ REPLY-BLOCKED</span>
                 </div>
                 <p class="ll-muted-sm">
-                  Its read is parked in locd (_RESMGR_NOREPLY) until a crash pulse.
+                  Its read is held in locd (_RESMGR_NOREPLY) until a crash pulse.
                 </p>
               </div>
             </section>
@@ -1268,8 +1269,10 @@ export function XrayView({
       {/* X-RAY FAULT INJECTION & HONEST-SCOPE FOOTER BAR */}
       <footer class="ll-xray-footer">
         <div class="ll-footer-primary">
-          BLE, OBD and GNSS are simulated · QEMU timings are emulated (A/B only) · Applies where
-          QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT ·
+          {state.source === 'qnx'
+            ? 'Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated'
+            : 'Mock data: values are illustrative · BLE, OBD and GNSS are simulated'}{' '}
+          · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT ·{' '}
           <span class="ll-nw">{linkLost ? 'uptime — (link lost)' : `uptime ${fmtUptime(state.uptime_s)}`}</span>
         </div>
         <div class="ll-fault-bar">

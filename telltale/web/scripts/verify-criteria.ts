@@ -24,6 +24,12 @@ const FORBIDDEN_PATTERNS: ReadonlyArray<RegExp> = [
   /impossible\s+to/i,
   /root\s+access/i,
   /phone\s+or\s+the\s+internet/i,
+  // DQ-1 W5 (AUD-01, AUD-11, ARCH-07, rulings 5/7/10): unbacked claims stay out of the UI.
+  /\bparked\b/i,
+  /emergency\s+services/i,
+  /\bor\s+phone\b/i,
+  /A\/B\s+only/i,
+  /\u{1F6E1}/u,
   /first\s+ever/i,
   /blocks\s+all\s+(?:obd\s+)?trackers/i,
   /impossible\s+on\s+linux/i,
@@ -623,7 +629,7 @@ async function main() {
     const toggleLabel = ((await page.textContent('[data-testid="view-toggle-driver"]')) ?? '').trim();
     if (toggleLabel !== 'Screen') throw new Error(`D8 FAIL: view toggle must read "Screen", got "${toggleLabel}"`);
     const footNote = ((await page.textContent('[data-testid="screen-footer-note"]')) ?? '').replace(/\s+/g, ' ');
-    if (!footNote.includes("the driver's display or phone (simulated in a browser)")) {
+    if (!footNote.includes("the car's centre display (simulated in a browser)")) {
       throw new Error(`D8 FAIL: footer note missing, got "${footNote}"`);
     }
     if ((await page.getAttribute('[data-testid="driver-mode-sharing"]', 'title')) !== 'Needs the in-car button') {
@@ -1189,9 +1195,13 @@ async function main() {
         throw new Error(`W6/W11/W21 FAIL: Forbidden claim matched ${pat} in rendered UI text.`);
       }
     }
+    // DQ-1 W5: the footer depends on the source ("illustrative" only on mock data).
+    if (externalTarget && /illustrative/i.test(bodyText)) {
+      throw new Error('W5 FAIL: "illustrative" must not appear on live QNX data.');
+    }
     const requiredPhrases = [
       'BLE, OBD and GNSS are simulated',
-      'QEMU timings are emulated',
+      externalTarget ? 'QEMU timings are emulated' : 'Mock data: values are illustrative',
       'US10531341B1',
       'US12696094',
       'IETF DULT',

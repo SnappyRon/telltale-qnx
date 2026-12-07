@@ -172,7 +172,7 @@ export function DriverView({
     subheadline =
       cloudFlow?.precision === 'none'
         ? 'The carmaker app stays cut off.'
-        : 'Emergency services received your exact location after the crash signal.';
+        : 'Emergency SOS (simulated) received your exact location after the crash signal.';
   } else if (state.pending) {
     headline =
       state.mode === 'unfollow'
@@ -630,7 +630,7 @@ export function DriverView({
               </div>
             </div>
             <p class="ll-card-body">
-              Released by the crash signal and sent to emergency services.
+              Released by the crash signal to Emergency SOS (simulated).
             </p>
             <div class="ll-sos-pills">
               <span class="ll-pill ll-pill--red-mono" data-testid="driver-sos-gps-pill">
@@ -735,7 +735,8 @@ export function DriverView({
                   </span>
                   <div>
                     <div class="ll-finding-title">
-                      {f1.count} cloud checks while parked overnight
+                      {f1.count} cloud checks overnight ({String(f1.window_start_h ?? 0).padStart(2, '0')}:00–
+                      {String(f1.window_end_h ?? 5).padStart(2, '0')}:00)
                     </div>
                     <div class="ll-finding-sub" data-testid="synthetic-week-label">
                       Over {f1.nights} nights ·{' '}
@@ -980,7 +981,7 @@ export function DriverView({
             <div>
               <h2 class="ll-compact-title">SOS ready</h2>
               <p class="ll-card-body">
-                Emergency services get your exact location only after a crash, even in Unfollow.
+                Emergency SOS (simulated) gets your exact location only after a crash, even in Unfollow.
               </p>
             </div>
           </section>
