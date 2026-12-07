@@ -115,13 +115,18 @@ export function lockAttrs(linkLost: boolean, descriptionId?: string) {
  * `minMs`. Keying an element on it replays a one-shot animation no more often than that, while the
  * element's text (the latest value) is rendered immediately on every change.
  */
-export function useThrottledKey(value: string | number | null | undefined, minMs: number): string {
+export function useThrottledKey(
+  value: string | number | null | undefined,
+  minMs: number,
+  /** DQ-3b 5: while true, changes are absorbed (no replay now, and none later for them). */
+  suppress = false,
+): string {
   const ref = useRef<{ value: unknown; key: number; at: number }>({ value, key: 0, at: 0 });
   const r = ref.current;
   if (value !== r.value) {
     r.value = value;
     const now = Date.now();
-    if (now - r.at >= minMs) {
+    if (!suppress && now - r.at >= minMs) {
       r.key += 1;
       r.at = now;
     }

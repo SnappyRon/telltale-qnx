@@ -160,9 +160,12 @@ export function XrayView({
   const timingTag = state.source === 'mock' ? '(mock)' : '(emulated)';
   // DQ X6: motion is rate-limited. A packet replays at most once per lane per 15 s and the refused
   // count settles at most once per 5 s; the values themselves always render immediately.
-  const cloudPacketKey = useThrottledKey(lastDisclosureByClient.cloud?.seq, PACKET_MIN_MS);
-  const insurerPacketKey = useThrottledKey(lastDisclosureByClient.insurer?.seq, PACKET_MIN_MS);
-  const sosPacketKey = useThrottledKey(lastDisclosureByClient.sos?.seq, PACKET_MIN_MS);
+  // DQ-3b 5: during a refusal storm the storm is the event on screen; routine lane packets hold
+  // still (their served counts still update at once), so the X-ray stays under 10 % animated frames.
+  const stormNow = recentCloudRefusalTimestamps.filter((t) => nowMs - t <= 10_000).length >= 4;
+  const cloudPacketKey = useThrottledKey(lastDisclosureByClient.cloud?.seq, PACKET_MIN_MS, stormNow);
+  const insurerPacketKey = useThrottledKey(lastDisclosureByClient.insurer?.seq, PACKET_MIN_MS, stormNow);
+  const sosPacketKey = useThrottledKey(lastDisclosureByClient.sos?.seq, PACKET_MIN_MS, stormNow);
   const refusedSettleKey = useThrottledKey(state.proof?.refused, COUNT_SETTLE_MIN_MS);
   const copyTamperCaught = tamperVerify !== null && !tamperVerify.ok;
   const liveVerifyFailed = liveVerify !== null && !liveVerify.ok;
