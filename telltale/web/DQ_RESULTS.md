@@ -588,3 +588,29 @@ The same checks before the change, at 1920: 8 clipped (including `#43–#548` sh
 3. **SHOULD 5:** 390 px Screen. Not started; the phone claim stays removed.
 4. **Live C data after the reboot:** F1 reads "84 receipts · 7 nights · #27–#128" from QNX. This web build does not interpret that.
    - The BLE day counter's credibility belongs to Q-DQ (QNX).
+
+# DQ-3b: fixes for the independent visual review (agy-dq3-visual §4, items 1–9)
+
+- **Release:** `fc9a69d` (`npm run build:release` from the clean tree): `dist/index.html` 175.12 kB, **43.08 kB gzip** (budget 60 KB).
+- **Checks:** `npm run typecheck`, `npm run verify` (W1–W27 all pass) and `npm run contract` (21/21) pass. The contract README's timestamp-only change was discarded.
+- **Evidence:** Playwright (local Chrome, `deviceScaleFactor` 1) against the release build on the mock at port 8188. The files are in `docs/reviews/dashboard-quality/shots/dq3b/` (gitignored): `<n>-release-*.png`, `<n>-release.json`, `<n>-before-*` where a before shot exists, and the probe scripts in `probes/`.
+
+| # | Commit | Fix | Measured on fc9a69d |
+|---|---|---|---|
+| 1 | `aba768c` | The mock console is in normal flow, never `position: fixed`. At 1920 it is the right rail's last item. At laptop widths it goes under the mode control when the full discovery alert fills the right rail. | Port-device-held and held-request at 1920, 1440 and 1280: 0 controls and 0 cards overlapped (before: Sharing and Discreet covered at 1920, all three segments at 1440). 1920 still fits (`scrollHeight` 1080). Held-request at 1440 fits (900). |
+| 2 | `52267dc` | Below 1800 px the rejection card spans the referee band in two columns (wording, then reasons), three lines each. Every reason still wraps in full. | 1440×900 with the card open (Sharing, Unfollow, Crash): `scrollHeight` 900 (was 989). Verify Chain, Tamper test, INJECT and the approved AI sentence are all inside the viewport. |
+| 3 | `fc45664` | W9: a rejection holds the headline for at least 5 s. After that, a held request, an active refusal burst (4 or more refusals in 10 s) or a newer mode change takes the headline, and the red card decays to "Earlier: …". | **Refusal storm:** gave way at 5.5 s to "The carmaker app keeps retrying". **Mode change at 2 s:** gave way at 5.5 s. **Mode change at 7 s:** gave way within 0.6 s. **Held request:** gave way at 5.6 s. **No change:** decays at 20.2 s, as before. |
+| 4 | `c19d592` | The laptop X-ray summary strip adds "simulated" to the OBD and BLE findings. | 1440 and 1280: "42 req · pid gps · simulated" and "9 trips · 4 days · simulated". The strip stays 67 px; 1440 still fits. |
+| 5 | `ed77f48` | Packets were already throttled to at most one per lane per 15 s (stricter than the 1 s cap). While a refusal storm is active, packet replays are also absorbed. Values still render immediately. | 20 s retry storm: X-ray **2.5 %** of frames animating (worst 2.2 s window 7.58 %); Screen 2.5 %. The only animation left is the 160 ms count settle. In Sharing, packets still animate (4 in 17 s). |
+| 6 | `3203052` | With the link lost at 1920 the toggle labels and the X keycap stay. The right slot keeps its width, so the lamps don't move. | 1920, both views: labels and keycap visible; the last lamp stays at x = 1201; 129 px gap to the toggle; no horizontal scroll. |
+| 7 | `9bfcfe7` | `sos` and `FIFO 35` get a 6 px gap, and `MsgSend →` no longer wraps. The narrow cards use 7 px side padding at 1320 px and below. | 1280 (Unfollow and Crash): 6 px gap (was 0); `MsgSend →` on 1 line (was 2); 0 cards overflow. |
+| 8 | `0778787` | Counts and nouns agree in number: refusals (tile and proof), locations sent, BLE trips, port requests, and verified entries, in both views. | Caught at refused = 1: "1 attempt refused" and "1 attempt refused by your car" on both the Screen and the X-ray. The plural-bug regex finds 0 matches. |
+| 9 | `fc9a69d` | Verify Chain is disabled while the link is lost. It uses the shared link-lost reason in its title and `aria-describedby`. | Link lost: all 7 X-ray controls are disabled with the same reason. After reconnecting, all are enabled again. |
+
+**Not met or caveats:**
+- **Port-device-held still scrolls at laptop sizes**, because the full discovery alert and the console both need room:
+  - 1440×900: `scrollHeight` 1009;
+  - 1280×800: 1020;
+  - this fit is SHOULD; no control is covered.
+- **Toggle labels at 1440 and 1280:** with LINK LOST + MOCK DATA showing, the toggle still collapses to icons. There isn't enough room: the gap is 73 px and 32 px. Item 6 is fixed at 1920 only.
+- **INJECT at 1280×800** in Sharing with the rejection card sits 5 px below the fold. Page scroll is allowed at 1280 (X1).
