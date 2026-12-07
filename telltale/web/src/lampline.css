@@ -3754,3 +3754,95 @@ button.ll-ai-text:focus-visible {
     animation: none;
   }
 }
+
+/* DQ X1: no hidden inner scroll. The one-viewport X-ray (W8) holds only where everything fits
+   (1920×1080, measured 0 inner overflow). On laptops and short screens the X-ray takes its natural
+   height again: no column ever scrolls inside itself, the key mechanism (crashd, MsgSendPulse, the
+   approved AI sentence) sits in the first viewport, and only a tall moment scrolls the page.
+   Laptop density keeps most states inside the frame. */
+@media (max-width: 1520px), (max-height: 999px) {
+  .ll-shell[data-view='xray'] {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+  .ll-shell[data-view='xray'] .ll-view-stage,
+  .ll-shell[data-view='xray'] .ll-xray-main,
+  .ll-shell[data-view='xray'] .ll-xray-left,
+  .ll-shell[data-view='xray'] .ll-xray-center,
+  .ll-shell[data-view='xray'] .ll-xray-right {
+    overflow: visible;
+  }
+}
+@media (max-width: 1520px) {
+  .ll-xray-strip {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+  .ll-receipts-strip {
+    padding-top: 6px;
+    padding-bottom: 6px;
+    gap: 6px;
+  }
+  .ll-ticket {
+    padding: 6px 12px;
+    gap: 2px;
+  }
+  .ll-ticket-foot {
+    padding-top: 0;
+  }
+  .ll-locd-box {
+    padding: 9px 10px;
+    gap: 6px;
+  }
+  .ll-verdicts {
+    gap: 5px;
+  }
+  .ll-verdict {
+    min-height: 42px;
+    padding: 4px 10px;
+  }
+  .ll-flow-row {
+    min-height: 42px;
+  }
+  .ll-xray-right {
+    gap: 10px;
+  }
+}
+@media (max-width: 1520px) {
+  .ll-flows-col {
+    padding-top: 36px;
+    padding-bottom: 4px;
+    gap: 6px;
+  }
+  /* descriptive sub-lines ("owner app", "usage-based policy") are 1920 detail; name and counts stay */
+  .ll-recip-sub {
+    display: none;
+  }
+}
+@media (max-width: 1520px) {
+  /* the referee band follows the schematic directly: a tall right rail never pushes the approved
+     AI sentence below the fold */
+  .ll-xray-center .ll-ai-band {
+    margin-top: 0;
+  }
+  .ll-xhero > .ll-eyebrow {
+    display: none;
+  }
+  .ll-xray-right .ll-card {
+    padding: 14px 16px;
+    gap: 8px;
+  }
+  .ll-xray-right .ll-restart-steps {
+    padding: 0;
+  }
+}
+@media (max-width: 1520px) {
+  .ll-xray-center {
+    padding-top: 8px;
+    padding-bottom: 6px;
+  }
+  .ll-schem-headers {
+    padding-top: 0;
+  }
+}
