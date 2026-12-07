@@ -262,3 +262,17 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - The Kilo explainer is stopped. Its D10 commit `fc8bb97` (tt/ai) is held for independent review; no key literal found in history.
   - **New rule:** results files must quote committed raw logs; a PASS without a log line is rejected.
 - **Dec 7. DQ-2:** all four principals rate the dashboard STRONG. The DQ-3 batch (X1–X8, then the SHOULD items) is with `tt-web-dq-impl-claude`.
+- **Dec 8, ~02:00 AEDT. Mac rebooted (~00:26).**
+  - Targets A/B/C were rebooted in new console panes: w9:pB, w9:pC, w9:pD.
+  - Telltale was restarted on A and C. A was restored to Unfollow, with tt_button waiting.
+- **Codex re-authorized by the Operator.**
+  - `tt-backup-codex-1` (w8:p3, `CODEX_HOME=~/.codex-tt1`) and `tt-backup-codex-2` (w8:p4, `~/.codex-tt2`).
+  - These are two distinct ChatGPT-plan accounts, verified by fingerprint only; no API-key billing.
+  - Assigned: codex-1 → D10 Gemini security review; codex-2 → submission-readiness checklist.
+- **agy agents re-engaged:**
+  - w7:p1 → T-DOC-1 README QNX API table (tt/docs-readme);
+  - w8:p1 → T-DOC-2 video script + architecture diagram (tt/docs-video);
+  - w7:p2 → DQ-3 visual review (fresh session; the old one was stuck on a stale Dec 5 input).
+  - Kilo `tt-web-rev-kilo` (w8:p2) → DQ-3 first-pass code review.
+- **DQ-3 ready** at tt/web `11dc4b4` (release `bd253d5`; the Captain re-ran all checks).
+- **Live credibility bug found:** after a locd restart, the proof counter replays seeded synthetic cloud receipts as disclosures (`ledger.c` scan). Added to the specialist's R3-FIX.
