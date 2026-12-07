@@ -178,8 +178,9 @@ export function DriverView({
   ).length;
 
   // Headline & sub-headline by state (U1)
-  let headline = `Your location goes to ${offCarNonSosActive} ${offCarNonSosActive === 1 ? 'place' : 'places'} outside the car`;
-  let subheadline = 'The carmaker app and your insurer. Navigation stays in the car.';
+  // DQ X7 (ruling 1, spec §2c): glance-tier titles are at most 30 characters; detail goes below.
+  let headline = `Location goes to ${offCarNonSosActive} ${offCarNonSosActive === 1 ? 'place' : 'places'}`;
+  let subheadline = 'Outside the car: the carmaker app and your insurer. Navigation stays in the car.';
 
   if (state.sos_released) {
     headline = 'SOS has your exact location';
@@ -188,19 +189,16 @@ export function DriverView({
         ? 'The carmaker app stays cut off.'
         : 'Emergency SOS (simulated) received your exact location after the crash signal.';
   } else if (state.pending) {
-    headline =
-      state.mode === 'unfollow'
-        ? 'Still cut off while your request waits'
-        : 'Still in Discreet while your request waits';
+    headline = state.mode === 'unfollow' ? 'Still cut off while waiting' : 'Still Discreet while waiting';
     // D8: the network screen can only ask; a control wired to the car grants it.
     subheadline =
       "Turning tracking back on needs the in-car control, so it can't be done through the car's app or web service.";
   } else if (state.mode === 'unfollow') {
-    headline = 'Cut off. The carmaker app gets nothing.';
+    headline = 'Cut off from the carmaker app';
     subheadline = 'Navigation stays exact in the car. Your insurer gets speed only. SOS is ready.';
   } else if (state.mode === 'discreet') {
-    headline = 'Discreet: the carmaker app gets your city only';
-    subheadline = 'About 11 km precision, so updates never stop suddenly. Navigation stays exact in the car.';
+    headline = 'Carmaker app gets city only';
+    subheadline = 'Discreet: about 11 km precision, so updates never stop suddenly. Navigation stays exact in the car.';
   }
   if (state.pending) {
     // D8: whatever else is on screen, a held loosening states the rule once, under the headline.
@@ -638,11 +636,10 @@ export function DriverView({
         {liveVerifyFailed && (
           <section class="ll-card ll-card--danger" role="status" data-testid="live-verify-failure">
             <div class="ll-card-eyebrow is-red">SIGNED RECORD CHECK</div>
-            <h2 class="ll-card-title">
-              Signed record check failed at #{liveVerify?.bad_entry ?? '?'}
-            </h2>
+            <h2 class="ll-card-title">Signed record check failed</h2>
             <p class="ll-card-body">
-              A record in the car&apos;s live privacy log did not match its signature.
+              Record #{liveVerify?.bad_entry ?? '?'} in the car&apos;s live privacy log did not match its
+              signature.
             </p>
           </section>
         )}
@@ -773,11 +770,12 @@ export function DriverView({
                   </span>
                   <div>
                     <div class="ll-finding-title">
-                      {f1.count} cloud checks overnight ({String(f1.window_start_h ?? 0).padStart(2, '0')}:00–
-                      {String(f1.window_end_h ?? 5).padStart(2, '0')}:00)
+                      {f1.count} overnight cloud checks
                     </div>
                     <div class="ll-finding-sub" data-testid="synthetic-week-label">
-                      Over {f1.nights} {plural(f1.nights ?? 0, 'night', 'nights')} ·{' '}
+                      {String(f1.window_start_h ?? 0).padStart(2, '0')}:00–
+                      {String(f1.window_end_h ?? 5).padStart(2, '0')}:00 · over {f1.nights}{' '}
+                      {plural(f1.nights ?? 0, 'night', 'nights')} ·{' '}
                       {f1.synthetic || historySynthetic ? 'synthetic week (simulated)' : 'past 7 days'}
                     </div>
                     <div class="ll-finding-cite">
@@ -793,7 +791,7 @@ export function DriverView({
                     <RadarIcon size={18} />
                   </span>
                   <div>
-                    <div class="ll-finding-title">A Bluetooth tag travels with your car</div>
+                    <div class="ll-finding-title">Bluetooth tag follows your car</div>
                     <div class="ll-finding-sub">
                       {/* DQ X5: simulator counts carry "simulated" on their own line */}
                       {bleTrips(tag).trips} trips over {bleTrips(tag).days}{' '}
@@ -809,9 +807,7 @@ export function DriverView({
                     <PortIcon size={18} />
                   </span>
                   <div>
-                    <div class="ll-finding-title">
-                      A device in the diagnostic port asks for location
-                    </div>
+                    <div class="ll-finding-title">Port device asks for location</div>
                     <div class="ll-finding-sub"><Count n={obdRequests(dev)} /> requests so far (simulated)</div>
                   </div>
                 </li>
@@ -1006,7 +1002,7 @@ export function DriverView({
               <h2 class="ll-slot-title">
                 {state.mode === 'discreet'
                   ? 'Proof applies in Unfollow'
-                  : 'Appears when you turn on Unfollow'}
+                  : 'Starts when Unfollow is on'}
               </h2>
               <p class="ll-card-body">
                 The car signs a record of the switch and counts every attempt it refuses.

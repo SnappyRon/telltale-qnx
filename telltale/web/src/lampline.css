@@ -1495,7 +1495,7 @@ body {
 
   .ll-footer {
     padding: 10px 22px;
-    font-size: 12px;
+    font-size: 14px; /* DQ X7: body floor (spec v0.4) */
   }
 }
 
@@ -2080,7 +2080,7 @@ body {
   border: 1px solid rgba(82, 217, 143, 0.55);
   background: rgba(82, 217, 143, 0.12);
   font-family: var(--ll-font-cond);
-  font-size: 12px;
+  font-size: 13px; /* DQ X7: caps-label floor */
   font-weight: 600;
   letter-spacing: 0.05em;
   color: var(--ll-green);
@@ -3863,4 +3863,14 @@ button.ll-ai-text:focus-visible {
 }
 .ll-tick {
   animation-duration: 160ms;
+}
+
+/* DQ X7: the insight sentence is never cut (a clamp hid its receipt number at laptop sizes). */
+@media (max-width: 1520px) {
+  .ll-insight-card .ll-insight-text,
+  .ll-insight-inline .ll-insight-text {
+    display: block;
+    -webkit-line-clamp: unset;
+    overflow: visible;
+  }
 }
