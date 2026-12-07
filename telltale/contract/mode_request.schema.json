@@ -8,6 +8,7 @@
   "properties": {
     "mode": { "type": "string", "enum": ["sharing", "discreet", "unfollow"] },
     "status": { "type": "string", "enum": ["held", "committed", "expired", "cancelled"] },
+    "cause": { "type": "string", "enum": ["timeout", "restart"], "description": "Q-DQ: on status=expired: timeout (15 s passed) or restart (the guardian holding it died)." },
     "seq": { "type": "integer", "minimum": 0 },
     "ts_ms": { "type": "integer", "minimum": 0 }
   }

@@ -53,7 +53,7 @@ for file in "${files[@]}"; do
   staged+=("$here/build/$file")
 done
 
-tests=(run_m1.sh run_m2_devices.sh run_core3.sh run_m2.sh run_c1.sh run_ai.sh run_g1_actions.sh run_c5.sh) # C1: G1 integration; T-AI-1: run_ai.sh; G1-01/04; G1-02
+tests=(run_m1.sh run_m2_devices.sh run_core3.sh run_m2.sh run_c1.sh run_ai.sh run_g1_actions.sh run_c5.sh run_r3fix.sh run_proof.sh) # R3-FIX: run_r3fix.sh; C1: G1 integration; T-AI-1: run_ai.sh; G1-01/04; G1-02
 test_paths=()
 for t in "${tests[@]}"; do
   test_paths+=("$here/test/$t")

@@ -1,4 +1,4 @@
-/* T-CORE-5 / D9: tt_button, the in-car confirm button as a native QNX program.
+/* T-CORE-5 / D9: tt_button, the in-car control as a native QNX program.
  *
  * A person starts it on the QNX console (never deploy.sh, never tt_super). It
  * stands in for a confirm control wired to the car: started as root it becomes
@@ -350,7 +350,7 @@ int main(int argc, char **argv)
         perror("tt_button: configure the console");
         return 1;
     }
-    say("tt_button: in-car confirm button (uid %d, %s). Ctrl-C to stop.\n"
+    say("tt_button: in-car control (uid %d, %s). Ctrl-C to stop.\n"
         "Waiting for a request to turn tracking back on...\n",
         (int)getuid(), TT_CONFIRM);
 

@@ -347,6 +347,48 @@ static bool extract_event_type(const char *json, char type_out[24])
     return valid_sse_type(type_out);
 }
 
+/* Q-DQ (architect Q-2): the last crash's QNX latencies, so /api/state keeps
+ * the strongest number across a reload or a late-joining browser. Filled from
+ * the crash events (both files are read at start, then tailed): locd's
+ * pulse-to-release event has latency_us; the SOS client's follow-up for the
+ * same crash adds e2e_latency_us. */
+static struct {
+    bool valid;
+    int64_t latency_us, e2e_latency_us, ts_ms; /* e2e < 0: not reported yet */
+} last_crash = {.e2e_latency_us = -1};
+
+static bool json_i64(const char *json, const char *key, int64_t *out)
+{
+    char pat[40];
+    snprintf(pat, sizeof pat, "\"%s\":", key);
+    const char *p = strstr(json, pat);
+    if (p == NULL)
+        return false;
+    char *end;
+    errno = 0;
+    long long v = strtoll(p + strlen(pat), &end, 10);
+    if (errno != 0 || end == p + strlen(pat) || v < 0)
+        return false;
+    *out = (int64_t)v;
+    return true;
+}
+
+static void note_crash_event(const char *json)
+{
+    int64_t lat, ts, e2e;
+    if (!json_i64(json, "latency_us", &lat) || !json_i64(json, "ts_ms", &ts))
+        return;
+    bool has_e2e = json_i64(json, "e2e_latency_us", &e2e);
+    if (has_e2e && last_crash.valid && last_crash.latency_us == lat) {
+        last_crash.e2e_latency_us = e2e; /* the same crash, end to end */
+        return;
+    }
+    last_crash.valid = true;
+    last_crash.latency_us = lat;
+    last_crash.ts_ms = ts;
+    last_crash.e2e_latency_us = has_e2e ? e2e : -1;
+}
+
 static void record_event_line(const char *line, size_t len, bool broadcast, int64_t now_ms)
 {
     if (len == 0 || len >= sizeof sse_ring[0].data)
@@ -358,6 +400,8 @@ static void record_event_line(const char *line, size_t len, bool broadcast, int6
     char type[24];
     if (!extract_event_type(copy, type))
         return;
+    if (strcmp(type, "crash") == 0)
+        note_crash_event(copy);
 
     uint64_t id = next_event_id++;
     size_t slot = (sse_ring_head + sse_ring_count) % SSE_RING_CAP;
@@ -803,6 +847,17 @@ static void handle_get_state(struct http_conn *c, int64_t now_ms)
     ok = ok && buf_append(&out, "],\"ble\":[", 9);
     ok = ok && append_ndjson_file_array(&out, TT_BLE_DEV);
     ok = ok && buf_append(&out, "]", 1);
+    if (ok && !last_crash.valid) {
+        ok = buf_append(&out, ",\"last_crash\":null", 18);
+    } else if (ok) {
+        char e2e[24];
+        if (last_crash.e2e_latency_us < 0)
+            snprintf(e2e, sizeof e2e, "null");
+        else
+            snprintf(e2e, sizeof e2e, "%" PRId64, last_crash.e2e_latency_us);
+        ok = buf_printf(&out, ",\"last_crash\":{\"latency_us\":%" PRId64 ",\"e2e_latency_us\":%s"
+                        ",\"ts_ms\":%" PRId64 "}", last_crash.latency_us, e2e, last_crash.ts_ms);
+    }
 
     if (ok && strcmp(mode, "unfollow") == 0 && has_proof) {
         ok = buf_printf(&out,
@@ -1342,6 +1397,12 @@ static void run_work_job(const struct work_job *job, struct work_result *res)
     }
 
     if (rc == -1) {
+        if (errno == EBUSY) {
+            res->http_code = 409;
+            snprintf(res->json, sizeof res->json,
+                     "{\"error\":\"busy\",\"message\":\"Another request is waiting for the in-car control.\"}");
+            return;
+        }
         res->http_code = 500;
         snprintf(res->json, sizeof res->json, "{\"ok\":false,\"error\":\"Control action failed\"}");
         return;
@@ -2285,7 +2346,12 @@ static void dispatch_http(struct http_conn *c, int64_t now_ms)
     }
 
     if (!is_get) {
-        respond_error(c, 405, "Allow: GET\r\n", "Method not allowed", now_ms);
+        /* R3A-10: outside /api/ there is no route for any other method (no
+         * mock route on QNX), so answer 404; /api/ GET resources answer 405. */
+        if (strncmp(clean_path, "/api/", 5) != 0)
+            respond_error(c, 404, NULL, "Not found", now_ms);
+        else
+            respond_error(c, 405, "Allow: GET\r\n", "Method not allowed", now_ms);
         return;
     }
 

@@ -37,7 +37,8 @@ struct ble_ocb;
 
 enum {
     BLE_FLAG_THRESHOLD = 3,
-    BLE_FAST_TRIPS = 11
+    BLE_FAST_TRIPS = 11,
+    BLE_SEED_DAYS = 1 + (BLE_FAST_TRIPS - 1) / 3 /* 4: the fast start's synthetic days */
 };
 
 struct ble_sighting {
@@ -161,7 +162,17 @@ static int apply_trip(uint32_t trip_num, bool *emit_unknown, uint32_t *unknown_t
         return lock_err;
 
     *emit_unknown = false;
+    /* Q-DQ (auditor N6): the day counter follows real time. The fast start
+     * (a trip every 2 s) seeds a short synthetic history of at most
+     * BLE_SEED_DAYS days; after that one day is added per 24 h of target
+     * uptime, so days <= BLE_SEED_DAYS + ceil(uptime / 24 h). Trips keep
+     * their simulator cadence (labelled simulated everywhere). */
     uint32_t synthetic_days = 1U + (trip_num - 1U) / 3U;
+    if (synthetic_days > BLE_SEED_DAYS)
+        synthetic_days = BLE_SEED_DAYS;
+    int64_t up_ms = tt_ms(CLOCK_MONOTONIC);
+    if (up_ms > 0)
+        synthetic_days += (uint32_t)(up_ms / 86400000);
     for (size_t i = 0; i < count; ++i) {
         struct ble_tag *entry = correlate_by_signature(&batch[i]);
         if (entry == NULL)

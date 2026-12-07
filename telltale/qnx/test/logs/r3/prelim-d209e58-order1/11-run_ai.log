@@ -1,0 +1,19 @@
+### suite=run_ai git d209e58 target B (ssh 2223) 2026-12-07T15:34:22Z
+Telltale T-AI-1 on-target acceptance (QNX referees the AI)
+QNX qnx-cockpit-b 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
+108306467 data/telltale/tt_detect                                                                 290 RECEIVE       
+108363795 data/telltale/tt_detect                                                                 291 REPLY         
+===== A1. Synthetic week seeded by the guardian (real signed receipts, labelled) =====
+seed refused for uid 200 and uid 220 (console/root only)
+(this demo session is already seeded: EEXIST, using the existing week)
+locd: seeded 102 synthetic cloud receipts (7 nights) on a console command
+synthetic receipts in the ledger: 102 -> 102
+12|1796657661016|guardian|seed-synthetic|nights:7
+seed-week: File exists
+second seed-week in the same demo session: refused (EEXIST), ledger unchanged
+113|1796657661016|cloud|exact|syn@1796656800000:-33.868820,151.209290
+114|1796657661016|cloud|exact|syn@1796657520000:-33.868820,151.209290
+{"ok":true,"entries":117,"bad_entry":null}
+/api/history (built on the worker): synthetic-flag occurrences=102 parked(overnight)=84; expected parked=85 synthetic=84; top level: {"synthetic":false,"
+FAIL: history not derived from the synthetic receipts
+### exit=1 (1 s)
