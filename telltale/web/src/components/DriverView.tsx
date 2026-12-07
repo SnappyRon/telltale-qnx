@@ -29,6 +29,7 @@ import {
   SpeedometerIcon,
 } from './Icons';
 import { DriverInsightCard } from './AiInsights';
+import { Count, Segs } from '../format';
 
 interface DriverViewProps {
   state: TelltaleState;
@@ -234,27 +235,25 @@ export function DriverView({
     .slice(0, pinnedEntry ? 3 : 4);
 
   // Condition M2: non-hollow middle metadata per tile (bound to real API/SSE state)
-  const navMeta =
-    navFlow && navFlow.served > 0
-      ? `Active in cabin · ${state.position.kmh} km/h`
-      : 'Active in cabin';
+  // DQ W4: meta lines wrap only between segments, never leaving a lone number on a line.
+  const navMeta = <Segs parts={['Active in cabin', navFlow && navFlow.served > 0 ? `${state.position.kmh} km/h` : null]} />;
 
   const cloudLastTs =
     lastEventTsByClient.cloud ??
     [...ledger].reverse().find((e) => e.client === 'cloud')?.ts_ms;
   const cloudMeta =
     state.mode === 'unfollow'
-      ? `${state.proof?.refused ?? cloudFlow?.refused ?? 0} attempts refused`
+      ? <span class="ll-nw"><Count n={state.proof?.refused ?? cloudFlow?.refused ?? 0} /> attempts refused</span>
       : cloudLastTs
-        ? `Last sent ${formatHm(cloudLastTs)}`
+        ? <span class="ll-nw">Last sent {formatHm(cloudLastTs)}</span>
         : 'Sending updates';
 
   const insurerLastTs =
     lastEventTsByClient.insurer ??
     [...ledger].reverse().find((e) => e.client === 'insurer')?.ts_ms;
-  const insurerMeta = insurerLastTs
-    ? `${state.position.kmh} km/h · last record ${formatHm(insurerLastTs)}`
-    : `${state.position.kmh} km/h · no coordinates`;
+  const insurerMeta = (
+    <Segs parts={[`${state.position.kmh} km/h`, insurerLastTs ? `last record ${formatHm(insurerLastTs)}` : 'no coordinates']} />
+  );
 
   const sosLastTs =
     lastEventTsByClient.sos ??
@@ -654,13 +653,13 @@ export function DriverView({
             >
               <div class="ll-proof-compact-left">
                 <span class="ll-proof-compact-num" data-testid="proof-cloud-disclosures">
-                  {state.proof.cloud_disclosures}
+                  <Count n={state.proof.cloud_disclosures} />
                 </span>
                 <div>
                   <div class="ll-card-eyebrow is-green">PROOF IT IS OFF</div>
                   <div class="ll-proof-compact-sub">
                     sent to the carmaker cloud ·{' '}
-                    <span data-testid="proof-refused-count">{state.proof.refused}</span> refused
+                    <span data-testid="proof-refused-count"><Count n={state.proof.refused} /></span> refused
                   </div>
                 </div>
               </div>
@@ -682,13 +681,13 @@ export function DriverView({
               </div>
               <div class="ll-proof-hero">
                 <span class="ll-proof-num" data-testid="proof-cloud-disclosures">
-                  {state.proof.cloud_disclosures}
+                  <Count n={state.proof.cloud_disclosures} />
                 </span>
                 <span class="ll-proof-hero-label">locations sent to the carmaker cloud</span>
               </div>
               <div class="ll-proof-row">
                 <span class="ll-proof-refused" data-testid="proof-refused-count">
-                  {state.proof.refused}
+                  <Count n={state.proof.refused} />
                 </span>
                 <span class="ll-proof-row-label">attempts refused by your car</span>
               </div>
@@ -773,7 +772,7 @@ export function DriverView({
                     <div class="ll-finding-title">
                       A device in the diagnostic port asks for location
                     </div>
-                    <div class="ll-finding-sub">{obdRequests(dev)} requests so far</div>
+                    <div class="ll-finding-sub"><Count n={obdRequests(dev)} /> requests so far</div>
                   </div>
                 </li>
               ))}
@@ -892,7 +891,7 @@ export function DriverView({
                   <span class="ll-finding-icon ll-finding-icon--sm" aria-hidden="true">
                     <PortIcon size={15} />
                   </span>
-                  <span>Port device · {obdRequests(dev)} location requests</span>
+                  <span>Port device · <Count n={obdRequests(dev)} /> location requests</span>
                 </li>
               ))}
               {blockedObd.length > 0 && (

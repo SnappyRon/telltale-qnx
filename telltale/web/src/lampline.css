@@ -3530,3 +3530,27 @@ button.ll-ai-text:focus-visible {
   border-left: 3px solid var(--ll-cyan);
   padding-left: 10px;
 }
+
+/* DQ W4: numbers survive real QNX values. Tabular digits everywhere; segments never split. */
+.ll-shell {
+  font-variant-numeric: tabular-nums;
+}
+.ll-nw {
+  white-space: nowrap;
+}
+.ll-fact-body {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+.ll-fact-main {
+  display: block;
+}
+.ll-ai-step {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.ll-ai-step-sub {
+  overflow: visible;
+  text-overflow: clip;
+}

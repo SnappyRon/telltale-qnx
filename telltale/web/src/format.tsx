@@ -1,0 +1,62 @@
+// DQ W4: numbers that survive real QNX values (live counters pass 10,000 within hours).
+// Every number renders whole: compact above 10,000, never clipped, never split across lines.
+import { Fragment, type ComponentChildren } from 'preact';
+
+/** 9,999 and below as is; 10,000+ compact ("10.2k", "125k", "1.3M"). The exact value goes in a title. */
+export function fmtCount(n: number): string {
+  if (!Number.isFinite(n)) return '—';
+  const a = Math.abs(n);
+  if (a < 10_000) return String(n);
+  if (a < 100_000) return `${(n / 1000).toFixed(1)}k`;
+  if (a < 1_000_000) return `${Math.round(n / 1000)}k`;
+  return `${(n / 1_000_000).toFixed(1)}M`;
+}
+
+/** A count with its exact value as a tooltip when it was compacted. */
+export function Count({ n }: { n: number }) {
+  const s = fmtCount(n);
+  return <span class="ll-num" title={s === String(n) ? undefined : String(n)}>{s}</span>;
+}
+
+/** Uptime in s / m s / h m. */
+export function fmtUptime(sec: number): string {
+  if (sec < 60) return `${sec} s`;
+  if (sec < 3600) return `${Math.floor(sec / 60)} m ${sec % 60} s`;
+  return `${Math.floor(sec / 3600)} h ${Math.floor((sec % 3600) / 60)} m`;
+}
+
+/**
+ * Segments that may wrap only between each other ("served 10.2k · refused 0"): a line never
+ * starts or ends with a lone number or unit.
+ */
+export function Segs({ parts, sep = ' · ' }: { parts: ReadonlyArray<ComponentChildren>; sep?: string }) {
+  const shown = parts.filter((p) => p !== null && p !== undefined && p !== false && p !== '');
+  return (
+    <>
+      {shown.map((p, i) => (
+        <Fragment key={i}>
+          <span class="ll-nw">
+            {p}
+            {i < shown.length - 1 ? sep.trimEnd() : ''}
+          </span>
+          {i < shown.length - 1 ? ' ' : ''}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/**
+ * Collapsed one-line preview of a sentence: it stops before the first word that holds a digit, so an
+ * ellipsis never cuts a number in half ("#43–#54" for "#43–#548"). The full text shows on expand.
+ */
+export function previewBeforeDigits(text: string): string {
+  const m = /\S*\d/.exec(text);
+  if (!m) return text;
+  const head = text.slice(0, m.index).trimEnd().replace(/[,:;(\-–]+$/, '').trimEnd();
+  return head.length > 0 ? `${head} …` : text;
+}
+
+export function plural(n: number, one: string, many: string): string {
+  return n === 1 ? one : many;
+}

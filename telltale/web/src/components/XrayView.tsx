@@ -22,6 +22,7 @@ import {
   LayersIcon,
 } from './Icons';
 import { XrayFactsPanel, XrayRefereeBand } from './AiInsights';
+import { Count, Segs, fmtUptime } from '../format';
 
 export interface XrayCrashInfo {
   latencyUs: number | null;
@@ -74,12 +75,6 @@ interface XrayViewProps {
 function formatHms(tsMs: number): string {
   const d = new Date(tsMs);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
-}
-
-function formatUptime(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return m > 0 ? `${m} m ${s} s` : `${s} s`;
 }
 
 function modeLabel(m: PrivacyMode): string {
@@ -286,7 +281,7 @@ export function XrayView({
           <div class="ll-strip-dev-copy">
             <div class="ll-mono-sm">/dev/obd · uid {unknownDongle?.uid ?? 270}</div>
             <div class="ll-muted-sm">
-              {unknownDongle?.requests ?? 0} req · pid {unknownDongle?.last_pid ?? 'vin'}
+              <Segs parts={[<><Count n={unknownDongle?.requests ?? 0} /> req</>, `pid ${unknownDongle?.last_pid ?? 'vin'}`]} />
             </div>
           </div>
           {unknownDongle?.status === 'flagged' ? (
@@ -319,9 +314,11 @@ export function XrayView({
           <div class="ll-strip-dev-copy">
             <div class="ll-mono-sm">/dev/ble · {unknownBle?.tag ?? 'known'}</div>
             <div class="ll-muted-sm">
-              {unknownBle
-                ? `${unknownBle.trips_seen} trips · ${unknownBle.days} days`
-                : 'all tags known'}
+              {unknownBle ? (
+                <Segs parts={[<><Count n={unknownBle.trips_seen} /> trips</>, <><Count n={unknownBle.days} /> days</>]} />
+              ) : (
+                'all tags known'
+              )}
             </div>
           </div>
           {unknownBle?.status === 'flagged' ? (
@@ -419,7 +416,7 @@ export function XrayView({
                         )}
                       </div>
                       <div class="ll-mono-muted">
-                        uid {dev.uid} · pid {dev.last_pid} · {dev.requests} req
+                        <Segs parts={[`uid ${dev.uid}`, `pid ${dev.last_pid}`, <><Count n={dev.requests} /> req</>]} />
                       </div>
                       {dev.status === 'flagged' && (
                         <>
@@ -489,10 +486,13 @@ export function XrayView({
                           )}
                         </div>
                         <div class="ll-mono-muted">
-                          trips {tag.trips_seen} · days {tag.days} ·{' '}
-                          {tag.status === 'flagged'
-                            ? 'flagged (≥3 trips, not known)'
-                            : 'watching (<3 trips, not known)'}
+                          <Segs
+                            parts={[
+                              <>trips <Count n={tag.trips_seen} /></>,
+                              <>days <Count n={tag.days} /></>,
+                              tag.status === 'flagged' ? 'flagged (≥3 trips, not known)' : 'watching (<3 trips, not known)',
+                            ]}
+                          />
                         </div>
                       </div>
                     </div>
@@ -622,7 +622,7 @@ export function XrayView({
                   <span class="ll-verdict-icon is-cyan" aria-hidden="true">✓</span>
                   <div>
                     <div class="ll-verdict-title is-cyan">IN-CABIN · EXACT</div>
-                    <div class="ll-verdict-sub">served {navFlow.served}</div>
+                    <div class="ll-verdict-sub">served <Count n={navFlow.served} /></div>
                   </div>
                 </div>
 
@@ -657,10 +657,10 @@ export function XrayView({
                     </div>
                     <div class="ll-verdict-sub">
                       {cloudFlow.precision === 'none'
-                        ? `×${cloudFlow.refused}${lastEventTsByClient.cloud ? ` · ${formatHms(lastEventTsByClient.cloud)}` : ''}`
+                        ? <Segs parts={[<>×<Count n={cloudFlow.refused} /></>, lastEventTsByClient.cloud ? formatHms(lastEventTsByClient.cloud) : null]} />
                         : lastEventTsByClient.cloud
                           ? formatHms(lastEventTsByClient.cloud)
-                          : `served ${cloudFlow.served}`}
+                          : <>served <Count n={cloudFlow.served} /></>}
                     </div>
                   </div>
                 </div>
@@ -673,7 +673,7 @@ export function XrayView({
                     <div class="ll-verdict-sub">
                       {lastEventTsByClient.insurer
                         ? formatHms(lastEventTsByClient.insurer)
-                        : `served ${insurerFlow.served}`}
+                        : <>served <Count n={insurerFlow.served} /></>}
                     </div>
                   </div>
                 </div>
@@ -722,11 +722,11 @@ export function XrayView({
                 </div>
                 <div class="ll-client-card ll-client-card--nav">
                   <span class="ll-mono-strong">nav</span>
-                  <span class="ll-mono-muted">🛡 uid 210</span>
+                  <span class="ll-mono-muted ll-nw">🛡 uid 210</span>
                 </div>
                 <div class="ll-nav-incar-recip">
                   <strong class="ll-nav-recip-title">Driver display</strong>
-                  <span class="ll-mono-muted">served {navFlow.served}</span>
+                  <span class="ll-mono-muted ll-nw">served <Count n={navFlow.served} /></span>
                 </div>
                 <div class="ll-recip" />
               </div>
@@ -782,7 +782,7 @@ export function XrayView({
                 </div>
                 <div class="ll-client-card">
                   <span class="ll-mono-strong">cloud</span>
-                  <span class="ll-mono-muted">🛡 uid 220</span>
+                  <span class="ll-mono-muted ll-nw">🛡 uid 220</span>
                 </div>
                 <div class="ll-lane-out" aria-hidden="true">
                   {cloudFlow.precision !== 'none' && (
@@ -799,7 +799,7 @@ export function XrayView({
                   <div class="ll-recip-name">Carmaker cloud</div>
                   <div class="ll-recip-sub">owner app</div>
                   <div class="ll-mono-muted">
-                    served {cloudFlow.served} · refused {cloudFlow.refused}
+                    <Segs parts={[<>served <Count n={cloudFlow.served} /></>, <>refused <Count n={cloudFlow.refused} /></>]} />
                   </div>
                 </div>
               </div>
@@ -819,7 +819,7 @@ export function XrayView({
                 </div>
                 <div class="ll-client-card">
                   <span class="ll-mono-strong">insurer</span>
-                  <span class="ll-mono-muted">🛡 uid 230</span>
+                  <span class="ll-mono-muted ll-nw">🛡 uid 230</span>
                 </div>
                 <div class="ll-lane-out" aria-hidden="true">
                   <div class="ll-lane-track ll-lane-track--amber-dotted" />
@@ -828,7 +828,7 @@ export function XrayView({
                   <div class="ll-recip-name">Insurer</div>
                   <div class="ll-recip-sub">usage-based policy</div>
                   <div class="ll-mono-muted">
-                    served {insurerFlow.served} · refused {insurerFlow.refused}
+                    <Segs parts={[<>served <Count n={insurerFlow.served} /></>, <>refused <Count n={insurerFlow.refused} /></>]} />
                   </div>
                 </div>
               </div>
@@ -856,9 +856,9 @@ export function XrayView({
                 <div class={`ll-client-card ${state.sos_released ? 'is-red-border' : ''}`}>
                   <div class="ll-client-sos-top">
                     <span class="ll-mono-strong">sos</span>
-                    <span class="ll-mono-muted">FIFO 35</span>
+                    <span class="ll-mono-muted ll-nw">FIFO 35</span>
                   </div>
-                  <span class="ll-mono-muted">🛡 uid 240</span>
+                  <span class="ll-mono-muted ll-nw">🛡 uid 240</span>
                 </div>
                 <div class="ll-lane-out" aria-hidden="true">
                   {state.sos_released && <div class="ll-lane-track ll-lane-track--red" />}
@@ -869,7 +869,12 @@ export function XrayView({
                     {state.sos_released ? 'released by crash pulse' : 'only after a crash'}
                   </div>
                   <div class="ll-mono-muted">
-                    served {sosFlow.served} · {state.sos_released ? `refused ${sosFlow.refused}` : 'parked'}
+                    <Segs
+                      parts={[
+                        <>served <Count n={sosFlow.served} /></>,
+                        state.sos_released ? <>refused <Count n={sosFlow.refused} /></> : 'parked',
+                      ]}
+                    />
                   </div>
                 </div>
               </div>
@@ -1114,12 +1119,12 @@ export function XrayView({
                 <div class="ll-xstatus-title">
                   <strong>{linkLost ? '— no data' : 'Running'}</strong>
                   <span class="ll-mono-muted">
-                    pid {state.guardian.pid} · restarts {state.guardian.restarts}
+                    <Segs parts={[`pid ${state.guardian.pid}`, <>restarts <Count n={state.guardian.restarts} /></>]} />
                   </span>
                 </div>
                 {state.guardian.last_restart_ms !== null && (
                   <div class="ll-mono-muted" data-testid="guardian-downtime">
-                    Last restart: {state.guardian.last_restart_ms} ms {timingTag}
+                    Last restart: <span class="ll-nw">{state.guardian.last_restart_ms} ms {timingTag}</span>
                   </div>
                 )}
                 <p class="ll-muted-sm">
@@ -1265,7 +1270,7 @@ export function XrayView({
         <div class="ll-footer-primary">
           BLE, OBD and GNSS are simulated · QEMU timings are emulated (A/B only) · Applies where
           QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT ·
-          {linkLost ? 'uptime — (link lost)' : `uptime ${formatUptime(state.uptime_s)}`}
+          <span class="ll-nw">{linkLost ? 'uptime — (link lost)' : `uptime ${fmtUptime(state.uptime_s)}`}</span>
         </div>
         <div class="ll-fault-bar">
           <div class="ll-fault-group" role="group" aria-label="Demo fault injection">
