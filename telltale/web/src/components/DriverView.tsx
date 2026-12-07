@@ -1,5 +1,7 @@
-import { useState } from 'preact/hooks';
-import type { ObdUnblockPending } from '../App';
+import type { ComponentChildren } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
+import type { AppNotice, ObdUnblockPending } from '../App';
+import { requestOutcomes, type RequestOutcome } from '../requests';
 import { factById, pickDriverInsight } from '../insights';
 import type {
   ClientId,
@@ -28,6 +30,17 @@ import {
   SpeedometerIcon,
 } from './Icons';
 import { DriverInsightCard } from './AiInsights';
+import { EventStrip, type StripEvent } from './EventStrip';
+import {
+  COUNT_SETTLE_MIN_MS,
+  Count,
+  Segs,
+  flaggedDeviceCount,
+  isSyntheticReceipt,
+  lockAttrs,
+  plural,
+  useThrottledKey,
+} from '../format';
 
 interface DriverViewProps {
   state: TelltaleState;
@@ -38,8 +51,16 @@ interface DriverViewProps {
   historySynthetic: boolean;
   obdUnblockPending: ObdUnblockPending | null;
   lastEventTsByClient: Partial<Record<ClientId, number>>;
+  /** DQ-2 SHOULD 1: real SSE events for the 60 s strip (1920 only). */
+  stripEvents: ReadonlyArray<StripEvent>;
+  nowMs: number;
+  notice: AppNotice | null;
+  /** DQ F1: no fresh data; no "verified" or live claim may stand (liveVerify arrives as null). */
+  linkLost: boolean;
   busyAction: ControlAction | null;
   onControl: (action: ControlAction) => Promise<void>;
+  /** DQ-3b 1: the mock car console sits in the right rail's flow (never over a control). */
+  mockConsole?: ComponentChildren;
 }
 
 function formatHm(tsMs: number): string {
@@ -58,7 +79,28 @@ function modeTitle(mode: PrivacyMode): string {
   return 'Sharing';
 }
 
-function formatPlainRecord(entry: LedgerEntry): { actor: string; detail: string; isMode: boolean } {
+function outcomeSuffix(o: RequestOutcome | undefined, held: boolean): string {
+  if (held) return ' (awaiting the in-car control)';
+  if (!o) return ' · not confirmed';
+  if (o.kind === 'confirmed') return ' · confirmed';
+  if (o.kind === 'cancelled') return ' · cancelled';
+  return o.onRestart ? ' · expired on restart' : ' · expired';
+}
+
+function formatPlainRecord(
+  entry: LedgerEntry,
+  outcomes: Map<number, RequestOutcome>,
+  heldSeqs: ReadonlyArray<number | null | undefined>,
+): { actor: string; detail: string; isMode: boolean } {
+  // DQ W3: a request record closes with its signed outcome instead of awaiting forever.
+  const held = heldSeqs.includes(entry.seq);
+  const outcome = outcomes.get(entry.seq);
+  if (/^(?:mode|obd-unblock)-expired$/.test(entry.precision)) {
+    return { actor: 'Your car', detail: 'Request expired. Nothing changed.', isMode: false };
+  }
+  if (/^(?:mode|obd-unblock)-cancel$/.test(entry.precision)) {
+    return { actor: entry.client === 'driver' ? 'You' : 'Your car', detail: 'Request cancelled. Nothing changed.', isMode: false };
+  }
   if (entry.client === 'driver' && entry.precision === 'mode') {
     const m = entry.data.trim();
     const label = m === 'unfollow' ? 'Unfollow' : m === 'discreet' ? 'Discreet' : 'Sharing';
@@ -67,16 +109,20 @@ function formatPlainRecord(entry: LedgerEntry): { actor: string; detail: string;
   if (entry.client === 'driver' && entry.precision === 'mode-request') {
     const m = entry.data.trim();
     const label = m === 'discreet' ? 'Discreet' : 'Sharing';
-    return { actor: 'You', detail: `Requested ${label} (awaiting the in-car button)`, isMode: false };
+    return { actor: 'You', detail: `Requested ${label}${outcomeSuffix(outcome, held)}`, isMode: false };
   }
   if (entry.client === 'in-car') {
-    return { actor: 'Car console', detail: 'Confirmed mode change', isMode: true };
+    return {
+      actor: 'In-car control',
+      detail: entry.precision === 'obd-unblock-confirm' ? 'Confirmed the port device unblock' : 'Confirmed the mode change',
+      isMode: entry.precision !== 'obd-unblock-confirm',
+    };
   }
   if (entry.client === 'guardian' && entry.precision === 'seed-synthetic') {
-    return { actor: 'Your car', detail: 'Synthetic demo week added (labelled)', isMode: false };
+    return { actor: 'Your car', detail: 'Synthetic demo week added (simulated)', isMode: false };
   }
   if (entry.client === 'driver' && entry.precision === 'obd-unblock-request') {
-    return { actor: 'You', detail: 'Asked to unblock the port device (awaiting the in-car button)', isMode: false };
+    return { actor: 'You', detail: `Asked to unblock the port device${outcomeSuffix(outcome, held)}`, isMode: false };
   }
   if (entry.client === 'guardian' && entry.precision === 'refused') {
     const match = entry.data.match(/^cloud:(\d+)$/);
@@ -97,10 +143,6 @@ function formatPlainRecord(entry: LedgerEntry): { actor: string; detail: string;
     if (entry.precision === 'none') {
       return { actor: 'Carmaker app', detail: 'Nothing sent', isMode: false };
     }
-    if (entry.data.startsWith('syn@')) {
-      // C7: a seeded synthetic poll, signed at the real time and labelled as such.
-      return { actor: 'Carmaker app', detail: 'Exact location · synthetic demo week', isMode: false };
-    }
     return { actor: 'Carmaker app', detail: 'Exact location', isMode: false };
   }
   if (entry.client === 'insurer') {
@@ -114,6 +156,19 @@ function formatPlainRecord(entry: LedgerEntry): { actor: string; detail: string;
   return { actor: 'Your car', detail: 'Signed privacy record', isMode: false };
 }
 
+/** DQ-3b 1: laptop widths (the 1520 px CSS breakpoint) put the mock console under the mode control. */
+const LAPTOP_QUERY = '(max-width: 1520px)';
+function useLaptopWidth(): boolean {
+  const [laptop, setLaptop] = useState(() => window.matchMedia(LAPTOP_QUERY).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(LAPTOP_QUERY);
+    const on = () => setLaptop(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return laptop;
+}
+
 export function DriverView({
   state,
   ledger,
@@ -123,10 +178,21 @@ export function DriverView({
   historySynthetic,
   obdUnblockPending,
   lastEventTsByClient,
+  stripEvents,
+  nowMs,
+  notice,
+  linkLost,
   busyAction,
   onControl,
+  mockConsole,
 }: DriverViewProps) {
+  const outcomes = requestOutcomes(ledger);
+  // DQ X6: the refused count updates at once; its settle replays at most once per 5 s.
+  const refusedSettleKey = useThrottledKey(state.proof?.refused, COUNT_SETTLE_MIN_MS);
+  const heldSeqs = [state.pending?.seq, obdUnblockPending?.seq];
   const [reviewExpanded, setReviewExpanded] = useState(false);
+  // DQ-3b 1: the mock console is in flow, in whichever column has room (never over a control).
+  const laptop = useLaptopWidth();
   const [confirmBlockOpen, setConfirmBlockOpen] = useState(false);
 
   const navFlow = state.flows.find((f) => f.client === 'navigation');
@@ -137,34 +203,32 @@ export function DriverView({
   ).length;
 
   // Headline & sub-headline by state (U1)
-  let headline = `Your location goes to ${offCarNonSosActive} ${offCarNonSosActive === 1 ? 'place' : 'places'} outside the car`;
-  let subheadline = 'The carmaker app and your insurer. Navigation stays in the car.';
+  // DQ X7 (ruling 1, spec §2c): glance-tier titles are at most 30 characters; detail goes below.
+  let headline = `Location goes to ${offCarNonSosActive} ${offCarNonSosActive === 1 ? 'place' : 'places'}`;
+  let subheadline = 'Outside the car: the carmaker app and your insurer. Navigation stays in the car.';
 
   if (state.sos_released) {
     headline = 'SOS has your exact location';
     subheadline =
       cloudFlow?.precision === 'none'
         ? 'The carmaker app stays cut off.'
-        : 'Emergency services received your exact location after the crash signal.';
+        : 'Emergency SOS (simulated) received your exact location after the crash signal.';
   } else if (state.pending) {
-    headline =
-      state.mode === 'unfollow'
-        ? 'Still cut off while your request waits'
-        : 'Still in Discreet while your request waits';
+    headline = state.mode === 'unfollow' ? 'Still cut off while waiting' : 'Still Discreet while waiting';
     // D8: the network screen can only ask; a control wired to the car grants it.
     subheadline =
-      "Turning tracking back on needs the in-car button, so it can't be done through the car's app or web service.";
+      "Turning tracking back on needs the in-car control, so it can't be done through the car's app or web service.";
   } else if (state.mode === 'unfollow') {
-    headline = 'Cut off. The carmaker app gets nothing.';
+    headline = 'Cut off from the carmaker app';
     subheadline = 'Navigation stays exact in the car. Your insurer gets speed only. SOS is ready.';
   } else if (state.mode === 'discreet') {
-    headline = 'Discreet: the carmaker app gets your city only';
-    subheadline = 'About 11 km precision, so updates never stop suddenly. Navigation stays exact in the car.';
+    headline = 'Carmaker app gets city only';
+    subheadline = 'Discreet: about 11 km precision, so updates never stop suddenly. Navigation stays exact in the car.';
   }
   if (state.pending) {
     // D8: whatever else is on screen, a held loosening states the rule once, under the headline.
     subheadline =
-      "Turning tracking back on needs the in-car button, so it can't be done through the car's app or web service.";
+      "Turning tracking back on needs the in-car control, so it can't be done through the car's app or web service.";
   }
 
   // Condition M1: derive tracker status strictly from ble.status / ble.known and obd.status
@@ -172,7 +236,7 @@ export function DriverView({
   const watchingBle = state.ble.filter((b) => !b.known && b.status === 'monitoring');
   const flaggedObd = state.obd.filter((d) => d.status === 'flagged');
   const blockedObd = state.obd.filter((d) => d.status === 'blocked');
-  const flaggedDeviceCount = flaggedBle.length + flaggedObd.length;
+  const flaggedDevices = flaggedDeviceCount(state);
   // G3a-10: counts come from GET /api/facts (QNX tt_detect), never computed in the browser.
   const f1 = factById(facts, 'F1');
   const f2 = factById(facts, 'F2');
@@ -190,8 +254,11 @@ export function DriverView({
 
   const showFullDiscoveryAlert =
     totalFindings > 0 && (state.mode === 'sharing' || reviewExpanded);
+  // DQ-3b 1: at laptop widths the full discovery alert fills the right rail, so the console goes
+  // under the mode control instead.
+  const consoleLeft = laptop && showFullDiscoveryAlert;
   const showCompactTrackerSummary =
-    flaggedDeviceCount > 0 && !showFullDiscoveryAlert;
+    flaggedDevices > 0 && !showFullDiscoveryAlert;
 
   // Build recent records: pinned mode entry (if in unfollow or discreet) + latest entries
   const pinnedEntry =
@@ -202,33 +269,38 @@ export function DriverView({
         ? [...ledger].reverse().find((e) => e.client === 'driver' && e.precision === 'mode')
         : undefined;
 
-  const recentOthers = [...ledger]
-    .reverse()
-    .filter((e) => e.seq !== pinnedEntry?.seq)
-    .slice(0, pinnedEntry ? 3 : 4);
+  // DQ W6: synthetic-week receipts never pose as recent records with today's clock. If any are among
+  // the newest receipts, one labelled summary row (no clock time) stands for all of them.
+  const rowSlots = pinnedEntry ? 3 : 4;
+  const newest = [...ledger].reverse();
+  const syntheticRecent = newest.slice(0, rowSlots + 2).some(isSyntheticReceipt);
+  const syntheticCount = f1?.count_synthetic ?? ledger.filter((e) => e.client === 'cloud' && isSyntheticReceipt(e)).length;
+  const recentOthers = newest
+    .filter((e) => e.seq !== pinnedEntry?.seq && !isSyntheticReceipt(e))
+    .slice(0, syntheticRecent ? rowSlots - 1 : rowSlots);
 
   // Condition M2: non-hollow middle metadata per tile (bound to real API/SSE state)
-  const navMeta =
-    navFlow && navFlow.served > 0
-      ? `Active in cabin · ${state.position.kmh} km/h`
-      : 'Active in cabin';
+  // DQ W4: meta lines wrap only between segments, never leaving a lone number on a line.
+  const navMeta = <Segs parts={['Active in cabin', navFlow && navFlow.served > 0 ? `${state.position.kmh} km/h` : null]} />;
 
   const cloudLastTs =
     lastEventTsByClient.cloud ??
     [...ledger].reverse().find((e) => e.client === 'cloud')?.ts_ms;
+  // DQ-3b 8: every count string agrees in number ("1 attempt", "2 attempts").
+  const refusedNow = state.proof?.refused ?? cloudFlow?.refused ?? 0;
   const cloudMeta =
     state.mode === 'unfollow'
-      ? `${state.proof?.refused ?? cloudFlow?.refused ?? 0} attempts refused`
+      ? <span class="ll-nw"><Count n={refusedNow} /> {plural(refusedNow, 'attempt', 'attempts')} refused</span>
       : cloudLastTs
-        ? `Last sent ${formatHm(cloudLastTs)}`
+        ? <span class="ll-nw">Last sent {formatHm(cloudLastTs)}</span>
         : 'Sending updates';
 
   const insurerLastTs =
     lastEventTsByClient.insurer ??
     [...ledger].reverse().find((e) => e.client === 'insurer')?.ts_ms;
-  const insurerMeta = insurerLastTs
-    ? `${state.position.kmh} km/h · last record ${formatHm(insurerLastTs)}`
-    : `${state.position.kmh} km/h · no coordinates`;
+  const insurerMeta = (
+    <Segs parts={[`${state.position.kmh} km/h`, insurerLastTs ? `last record ${formatHm(insurerLastTs)}` : 'no coordinates']} />
+  );
 
   const sosLastTs =
     lastEventTsByClient.sos ??
@@ -240,7 +312,8 @@ export function DriverView({
     : 'No location sent';
 
   const liveVerifyFailed = liveVerify !== null && !liveVerify.ok;
-  const quietModeActive = state.sos_released;
+  // DQ W2: "verified" only after a successful live verify; no result yet reads as not checked.
+  const liveVerifyOk = liveVerify?.ok === true;
 
   async function handleConfirmBlock() {
     setConfirmBlockOpen(false);
@@ -256,7 +329,13 @@ export function DriverView({
           <h1 class="ll-headline" data-testid="driver-headline">
             {headline}
           </h1>
-          <p class="ll-subheadline">{subheadline}</p>
+          {notice ? (
+            <p key={notice.tsMs} class="ll-subheadline ll-hero-notice" role="status" data-testid="app-notice">
+              {notice.text}
+            </p>
+          ) : (
+            <p class="ll-subheadline">{subheadline}</p>
+          )}
         </section>
 
         {/* TILE GROUPS: Inside your car | dashed divider | Outside your car */}
@@ -304,7 +383,7 @@ export function DriverView({
                         ? 'll-tile-icon--green-ring'
                         : state.mode === 'discreet'
                           ? 'll-tile-icon--amber-ring'
-                          : 'll-tile-icon--amber-fill'
+                          : 'll-tile-icon--amber-ring' /* DQ W10: exposure is outlined amber */
                     }`}
                     aria-hidden="true"
                   >
@@ -420,19 +499,18 @@ export function DriverView({
                 <h2 class="ll-pending-title" id="pend-h">
                   Resume {state.pending.mode === 'sharing' ? 'sharing' : 'Discreet'} requested
                 </h2>
+                {/* DQ X8: three lines at 1920 (title, instruction + demo note, chip + time). The
+                    "Mock data" line lives in the mock console strip, which only the mock shows. */}
                 <p class="ll-pending-desc">
-                  Press the in-car confirm button to resume. Until then {modeTitle(state.mode)} stays
-                  on.
-                </p>
-                <p class="ll-pending-demo" data-testid="pending-demo-note">
-                  Demo: the QNX console stands in for the in-car button.
-                  {state.source === 'mock' ? ' Mock data: no QNX console is connected.' : ''}
+                  Confirm on the in-car control to resume. Until then {modeTitle(state.mode)} stays on.{' '}
+                  <span class="ll-pending-demo" data-testid="pending-demo-note">
+                    Demo: the QNX console stands in for the in-car control.
+                  </span>
                 </p>
                 <div class="ll-pending-meta">
                   <span class="ll-chip ll-chip--cyan">⧗ WAITING FOR IN-CAR CONFIRMATION</span>
                   <span class="ll-pending-expiry">
                     Requested {formatHms(state.pending.since_ts_ms)} · expires by itself after 15 s
-                    if not confirmed
                   </span>
                 </div>
               </div>
@@ -441,7 +519,8 @@ export function DriverView({
               type="button"
               class="ll-btn ll-btn--outline"
               data-testid="cancel-request-btn"
-              disabled={busyAction !== null}
+              disabled={busyAction !== null || linkLost}
+              {...lockAttrs(linkLost)}
               onClick={() => void onControl('cancel_request')}
             >
               Cancel request
@@ -455,7 +534,7 @@ export function DriverView({
             </div>
             <ul class="ll-records-list" data-testid="driver-recent-records">
               {pinnedEntry && (() => {
-                const p = formatPlainRecord(pinnedEntry);
+                const p = formatPlainRecord(pinnedEntry, outcomes, heldSeqs);
                 return (
                   <li key={`pin-${pinnedEntry.seq}`} class="ll-record-row is-pinned">
                     <span class="ll-record-time">
@@ -468,7 +547,7 @@ export function DriverView({
                 );
               })()}
               {recentOthers.map((entry, idx) => {
-                const p = formatPlainRecord(entry);
+                const p = formatPlainRecord(entry, outcomes, heldSeqs);
                 return (
                   <li
                     key={entry.seq}
@@ -480,7 +559,16 @@ export function DriverView({
                   </li>
                 );
               })}
-              {!pinnedEntry && recentOthers.length === 0 && (
+              {syntheticRecent && (
+                <li class="ll-record-row is-synthetic" data-testid="record-synthetic-summary">
+                  <span class="ll-record-time">—</span>
+                  <span class="ll-record-actor">Synthetic week</span>
+                  <span class="ll-record-detail">
+                    {syntheticCount > 0 ? `${syntheticCount} simulated overnight records` : 'Simulated overnight records'}
+                  </span>
+                </li>
+              )}
+              {!pinnedEntry && recentOthers.length === 0 && !syntheticRecent && (
                 <li class="ll-record-row">
                   <span class="ll-record-time">—</span>
                   <span class="ll-record-actor">Your car</span>
@@ -523,21 +611,23 @@ export function DriverView({
           ).map((seg) => {
             const isActive = state.mode === seg.id;
             const isPendingTarget = state.pending?.mode === seg.id;
-            // D8: only loosening (towards Sharing) is held for the in-car button; tightening is instant.
+            // D8: only loosening (towards Sharing) is held for the in-car control; tightening is instant.
             const rank = { sharing: 0, discreet: 1, unfollow: 2 } as const;
             const needsInCar = rank[seg.id] < rank[state.mode];
             return (
               <button
                 key={seg.id}
                 type="button"
-                class={`ll-mode-seg ${isActive ? (quietModeActive ? 'is-active-quiet' : 'is-active') : ''} ${
+                // DQ W10 (HMI-04): one quiet selected style in every state, bordered in the mode's
+                // meaning colour (amber outline = Sharing exposure, green = Discreet / Unfollow).
+                class={`ll-mode-seg ${isActive ? `is-active is-sel-${seg.id}` : ''} ${
                   isPendingTarget ? 'is-pending' : ''
                 }`}
                 aria-pressed={isActive}
-                aria-describedby={isPendingTarget ? 'pend-h' : undefined}
-                title={needsInCar ? 'Needs the in-car button' : undefined}
+                title={needsInCar ? 'Needs the in-car control' : undefined}
                 data-testid={`driver-mode-${seg.id}`}
-                disabled={busyAction !== null}
+                disabled={busyAction !== null || linkLost}
+                {...lockAttrs(linkLost, isPendingTarget ? 'pend-h' : undefined)}
                 onClick={() => void onControl(seg.action)}
               >
                 <span class={`ll-mode-icon ${seg.id === 'unfollow' && !isActive ? 'is-green' : ''}`} aria-hidden="true">
@@ -547,26 +637,28 @@ export function DriverView({
                   <span class="ll-mode-title">
                     {seg.title}
                     {needsInCar && (
-                      <span class="ll-mode-lock" aria-label="needs the in-car button">
+                      <span class="ll-mode-lock" aria-label="needs the in-car control">
                         <LockIcon size={13} />
                       </span>
                     )}
                   </span>
                   <span class="ll-mode-sub ll-sub-full">{seg.subFull}</span>
                   <span class="ll-mode-sub ll-sub-short">{seg.subShort}</span>
-                  {isPendingTarget && (
-                    <span class="ll-mode-pending-tag">REQUESTED · WAITING</span>
-                  )}
+                  {/* DQ X4: one HELD marker per view (the pending panel's chip); the requested
+                      segment keeps its dashed outline and aria-describedby only. */}
                 </span>
                 {isActive && (
-                  <span class={`ll-mode-check ${quietModeActive ? 'is-green' : ''}`} aria-hidden="true">
-                    <CheckCircleIcon size={20} checkColor={quietModeActive ? '#0B0E11' : '#EDF1F4'} />
+                  <span class="ll-mode-check" aria-hidden="true">
+                    <CheckCircleIcon size={20} checkColor="#0B0E11" />
                   </span>
                 )}
               </button>
             );
           })}
         </section>
+
+        <EventStrip events={stripEvents} nowMs={nowMs} />
+        {consoleLeft && mockConsole}
       </div>
 
       {/* RIGHT COLUMN */}
@@ -575,11 +667,10 @@ export function DriverView({
         {liveVerifyFailed && (
           <section class="ll-card ll-card--danger" role="status" data-testid="live-verify-failure">
             <div class="ll-card-eyebrow is-red">SIGNED RECORD CHECK</div>
-            <h2 class="ll-card-title">
-              Signed record check failed at #{liveVerify?.bad_entry ?? '?'}
-            </h2>
+            <h2 class="ll-card-title">Signed record check failed</h2>
             <p class="ll-card-body">
-              A record in the car&apos;s live privacy log did not match its signature.
+              Record #{liveVerify?.bad_entry ?? '?'} in the car&apos;s live privacy log did not match its
+              signature.
             </p>
           </section>
         )}
@@ -597,7 +688,7 @@ export function DriverView({
               </div>
             </div>
             <p class="ll-card-body">
-              Released by the crash signal and sent to emergency services.
+              Released by the crash signal to Emergency SOS (simulated).
             </p>
             <div class="ll-sos-pills">
               <span class="ll-pill ll-pill--red-mono" data-testid="driver-sos-gps-pill">
@@ -620,13 +711,13 @@ export function DriverView({
             >
               <div class="ll-proof-compact-left">
                 <span class="ll-proof-compact-num" data-testid="proof-cloud-disclosures">
-                  {state.proof.cloud_disclosures}
+                  <Count n={state.proof.cloud_disclosures} />
                 </span>
                 <div>
                   <div class="ll-card-eyebrow is-green">PROOF IT IS OFF</div>
                   <div class="ll-proof-compact-sub">
                     sent to the carmaker cloud ·{' '}
-                    <span data-testid="proof-refused-count">{state.proof.refused}</span> refused
+                    <span data-testid="proof-refused-count"><Count n={state.proof.refused} /></span> refused
                   </div>
                 </div>
               </div>
@@ -634,7 +725,7 @@ export function DriverView({
                 class={`ll-proof-compact-status ${liveVerifyFailed ? 'is-red' : 'is-green'}`}
                 data-testid="proof-verify-status"
               >
-                {liveVerifyFailed ? 'Altered' : '✓ Verified'}
+                {liveVerifyFailed ? 'Altered' : liveVerifyOk ? '✓ Verified' : linkLost ? '— link lost' : 'Not checked yet'}
               </span>
             </section>
           ) : (
@@ -648,27 +739,32 @@ export function DriverView({
               </div>
               <div class="ll-proof-hero">
                 <span class="ll-proof-num" data-testid="proof-cloud-disclosures">
-                  {state.proof.cloud_disclosures}
+                  <Count n={state.proof.cloud_disclosures} />
                 </span>
-                <span class="ll-proof-hero-label">locations sent to the carmaker cloud</span>
+                <span class="ll-proof-hero-label">{plural(state.proof.cloud_disclosures, 'location', 'locations')} sent to the carmaker cloud</span>
               </div>
               <div class="ll-proof-row">
-                <span class="ll-proof-refused" data-testid="proof-refused-count">
-                  {state.proof.refused}
+                {/* DQ W11: the count settles once per change (keyed on its value). */}
+                <span key={refusedSettleKey} class="ll-proof-refused ll-tick" data-testid="proof-refused-count">
+                  <Count n={state.proof.refused} />
                 </span>
-                <span class="ll-proof-row-label">attempts refused by your car</span>
+                <span class="ll-proof-row-label">{plural(state.proof.refused, 'attempt', 'attempts')} refused by your car</span>
               </div>
               <div
                 class={`ll-proof-verify ${liveVerifyFailed ? 'is-red' : ''}`}
                 data-testid="proof-verify-status"
               >
                 <span class="ll-proof-check-box" aria-hidden="true">
-                  {liveVerifyFailed ? '!' : '✓'}
+                  {liveVerifyFailed ? '!' : liveVerifyOk ? '✓' : '…'}
                 </span>
                 <span>
                   {liveVerifyFailed
                     ? `Signed record check failed at #${liveVerify?.bad_entry ?? '?'}`
-                    : 'Signed log verified'}
+                    : liveVerifyOk
+                      ? 'Signed log verified'
+                      : linkLost
+                        ? 'Signed log: no data (link lost)'
+                        : 'Signed log not checked yet'}
                 </span>
               </div>
             </section>
@@ -680,7 +776,12 @@ export function DriverView({
           <section class="ll-card ll-card--alert" role="status" data-testid="driver-tracker-alert">
             <div class="ll-alert-top">
               <span class="ll-card-eyebrow is-amber">FOUND ON YOUR CAR</span>
-              <span class="ll-chip ll-chip--amber">◆ {totalFindings} TO CHECK</span>
+              {/* DQ W7: the badge counts devices, the same number as the Trackers lamp. */}
+              <span class="ll-chip ll-chip--amber" data-testid="tracker-alert-badge">
+                {flaggedDevices > 0
+                  ? `◆ ${flaggedDevices} ${plural(flaggedDevices, 'DEVICE', 'DEVICES')} FLAGGED`
+                  : '◆ PATTERN FLAGGED'}
+              </span>
             </div>
             <h2 class="ll-card-title">Signs your car may be tracked</h2>
 
@@ -700,10 +801,12 @@ export function DriverView({
                   </span>
                   <div>
                     <div class="ll-finding-title">
-                      {f1.count} cloud checks while parked overnight
+                      {f1.count} overnight cloud checks
                     </div>
                     <div class="ll-finding-sub" data-testid="synthetic-week-label">
-                      Over {f1.nights} nights ·{' '}
+                      {String(f1.window_start_h ?? 0).padStart(2, '0')}:00–
+                      {String(f1.window_end_h ?? 5).padStart(2, '0')}:00 · over {f1.nights}{' '}
+                      {plural(f1.nights ?? 0, 'night', 'nights')} ·{' '}
                       {f1.synthetic || historySynthetic ? 'synthetic week (simulated)' : 'past 7 days'}
                     </div>
                     <div class="ll-finding-cite">
@@ -719,10 +822,11 @@ export function DriverView({
                     <RadarIcon size={18} />
                   </span>
                   <div>
-                    <div class="ll-finding-title">A Bluetooth tag travels with your car</div>
+                    <div class="ll-finding-title">Bluetooth tag follows your car</div>
                     <div class="ll-finding-sub">
-                      {bleTrips(tag).trips} trips over {bleTrips(tag).days}{' '}
-                      {bleTrips(tag).days === 1 ? 'day' : 'days'} · not one of your devices
+                      {/* DQ X5: simulator counts carry "simulated" on their own line */}
+                      {bleTrips(tag).trips} {plural(bleTrips(tag).trips, 'trip', 'trips')} over {bleTrips(tag).days}{' '}
+                      {bleTrips(tag).days === 1 ? 'day' : 'days'} (simulated) · not one of your devices
                     </div>
                   </div>
                 </li>
@@ -734,10 +838,8 @@ export function DriverView({
                     <PortIcon size={18} />
                   </span>
                   <div>
-                    <div class="ll-finding-title">
-                      A device in the diagnostic port asks for location
-                    </div>
-                    <div class="ll-finding-sub">{obdRequests(dev)} requests so far</div>
+                    <div class="ll-finding-title">Port device asks for location</div>
+                    <div class="ll-finding-sub"><Count n={obdRequests(dev)} /> {plural(obdRequests(dev), 'request', 'requests')} so far (simulated)</div>
                   </div>
                 </li>
               ))}
@@ -749,7 +851,8 @@ export function DriverView({
                   type="button"
                   class="ll-btn ll-btn--outline"
                   data-testid="driver-block-port-btn"
-                  disabled={busyAction !== null}
+                  disabled={busyAction !== null || linkLost}
+                  {...lockAttrs(linkLost)}
                   onClick={() => setConfirmBlockOpen(true)}
                 >
                   <LockIcon size={15} />
@@ -763,7 +866,8 @@ export function DriverView({
                       type="button"
                       class="ll-btn ll-btn--outline"
                       data-testid="driver-unblock-port-btn"
-                      disabled={busyAction !== null}
+                      disabled={busyAction !== null || linkLost}
+                      {...lockAttrs(linkLost)}
                       onClick={() => void onControl('obd_unblock')}
                     >
                       Unblock…
@@ -791,12 +895,12 @@ export function DriverView({
                 <div>
                   <div class="ll-obd-pending-title">Unblock requested</div>
                   <div class="ll-obd-pending-sub">
-                    Unblocking the port device needs the in-car button, so it can't be done through
-                    the car's app or web service. Press the in-car confirm button to unblock it; until then it stays
+                    Unblocking the port device needs the in-car control, so it can't be done through
+                    the car's app or web service. Confirm on the in-car control to unblock it; until then it stays
                     blocked. Expires by itself after 15 s if not confirmed.
                   </div>
                   <div class="ll-pending-demo">
-                    Demo: the QNX console stands in for the in-car button.
+                    Demo: the QNX console stands in for the in-car control.
                     {state.source === 'mock' ? ' Mock data: no QNX console is connected.' : ''}
                   </div>
                 </div>
@@ -814,6 +918,8 @@ export function DriverView({
                     type="button"
                     class="ll-btn ll-btn--danger"
                     data-testid="confirm-block-port-btn"
+                    disabled={busyAction !== null || linkLost}
+                    {...lockAttrs(linkLost)}
                     onClick={() => void handleConfirmBlock()}
                   >
                     Block device
@@ -837,10 +943,10 @@ export function DriverView({
         ) : showCompactTrackerSummary ? (
           <section class="ll-tracker-compact" data-testid="driver-tracker-summary">
             <div class="ll-alert-top">
-              <h2 class="ll-compact-title">
-                {flaggedDeviceCount} {flaggedDeviceCount === 1 ? 'device' : 'devices'} to check
+              <h2 class="ll-compact-title" data-testid="tracker-compact-count">
+                {flaggedDevices} {plural(flaggedDevices, 'device', 'devices')} flagged
               </h2>
-              <span class="ll-chip ll-chip--amber">◆ TO CHECK</span>
+              <span class="ll-chip ll-chip--amber">◆ FLAGGED</span>
             </div>
             <ul class="ll-compact-list">
               {flaggedBle.map((tag) => (
@@ -848,7 +954,7 @@ export function DriverView({
                   <span class="ll-finding-icon ll-finding-icon--sm" aria-hidden="true">
                     <RadarIcon size={15} />
                   </span>
-                  <span>Bluetooth tag · {bleTrips(tag).trips} trips with your car</span>
+                  <span>Bluetooth tag · {bleTrips(tag).trips} {plural(bleTrips(tag).trips, 'trip', 'trips')} with your car (simulated)</span>
                 </li>
               ))}
               {flaggedObd.map((dev) => (
@@ -856,7 +962,7 @@ export function DriverView({
                   <span class="ll-finding-icon ll-finding-icon--sm" aria-hidden="true">
                     <PortIcon size={15} />
                   </span>
-                  <span>Port device · {obdRequests(dev)} location requests</span>
+                  <span>Port device · <Count n={obdRequests(dev)} /> location {plural(obdRequests(dev), 'request', 'requests')} (simulated)</span>
                 </li>
               ))}
               {blockedObd.length > 0 && (
@@ -866,7 +972,7 @@ export function DriverView({
                   </span>
                   <span>
                     Port device blocked
-                    {obdUnblockPending ? ' · unblock waiting for the car console' : ''}
+                    {obdUnblockPending ? ' · unblock waiting for the in-car control' : ''}
                   </span>
                 </li>
               )}
@@ -894,7 +1000,7 @@ export function DriverView({
                     Watching {watchingBle.length === 1 ? 'one' : watchingBle.length} unknown
                     Bluetooth {watchingBle.length === 1 ? 'tag' : 'tags'}, seen on{' '}
                     {bleTrips(watchingBle[0]).trips}{' '}
-                    {bleTrips(watchingBle[0]).trips === 1 ? 'trip' : 'trips'} so far.
+                    {bleTrips(watchingBle[0]).trips === 1 ? 'trip' : 'trips'} so far (simulated).
                   </p>
                   <span class="ll-chip ll-chip--watching" data-testid="driver-watching-chip">
                     ◌ WATCHING
@@ -919,7 +1025,7 @@ export function DriverView({
           showFullDiscoveryAlert ? (
             <div class="ll-proof-teaser" data-testid="proof-teaser">
               <ChainIcon size={15} />
-              <span>Proof it is off · starts when you tap Unfollow</span>
+              <span>Proof it is off · starts when you turn on Unfollow</span>
             </div>
           ) : (
             <section class="ll-proof-slot" data-testid="proof-slot">
@@ -927,7 +1033,7 @@ export function DriverView({
               <h2 class="ll-slot-title">
                 {state.mode === 'discreet'
                   ? 'Proof applies in Unfollow'
-                  : 'Appears when you turn on Unfollow'}
+                  : 'Starts when Unfollow is on'}
               </h2>
               <p class="ll-card-body">
                 The car signs a record of the switch and counts every attempt it refuses.
@@ -945,11 +1051,12 @@ export function DriverView({
             <div>
               <h2 class="ll-compact-title">SOS ready</h2>
               <p class="ll-card-body">
-                Emergency services get your exact location only after a crash, even in Unfollow.
+                Emergency SOS (simulated) gets your exact location only after a crash, even in Unfollow.
               </p>
             </div>
           </section>
         )}
+        {!consoleLeft && mockConsole}
       </aside>
     </main>
   );

@@ -1495,7 +1495,7 @@ body {
 
   .ll-footer {
     padding: 10px 22px;
-    font-size: 12px;
+    font-size: 14px; /* DQ X7: body floor (spec v0.4) */
   }
 }
 
@@ -2080,7 +2080,7 @@ body {
   border: 1px solid rgba(82, 217, 143, 0.55);
   background: rgba(82, 217, 143, 0.12);
   font-family: var(--ll-font-cond);
-  font-size: 12px;
+  font-size: 13px; /* DQ X7: caps-label floor */
   font-weight: 600;
   letter-spacing: 0.05em;
   color: var(--ll-green);
@@ -3367,14 +3367,11 @@ button.ll-ai-text:focus-visible {
 }
 
 .ll-mock-console {
-  position: fixed;
-  right: 36px;
-  bottom: 62px;
-  z-index: 30;
-  width: 520px;
-  max-width: calc(100vw - 48px);
+  /* DQ-3b 1: in the right rail's flow (last item), so it can never cover a control. */
+  position: static;
+  width: 100%;
   box-sizing: border-box;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border-radius: 12px;
   border: 1.5px dashed var(--ll-amber);
   background: #090B0D;
@@ -3423,14 +3420,16 @@ button.ll-ai-text:focus-visible {
 }
 
 .ll-mock-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  flex-wrap: wrap;
 }
 
 .ll-mock-btn {
   min-height: 44px;
-  padding: 0 12px;
+  padding: 4px 10px;
+  line-height: 1.25;
+  text-align: left;
   border-radius: 8px;
   border: 1.5px solid var(--ll-control);
   background: var(--ll-surface-2);
@@ -3469,13 +3468,6 @@ button.ll-ai-text:focus-visible {
 
 .ll-hmi-refused .is-red { color: var(--ll-red); }
 
-/* Mock car console sits in the free band under the mode control (never over SOS / proof). */
-.ll-mock-console {
-  left: 36px;
-  right: auto;
-  bottom: 60px;
-  width: 640px;
-}
 
 /* G2-D1: the three-column X-ray needs about 1780 px, so below 1800 px it uses the compact layout
    (status strip + schematic + right rail); see the 1799px blocks above. */
@@ -3490,5 +3482,569 @@ button.ll-ai-text:focus-visible {
 @media (max-width: 1320px) {
   .ll-boundary-tag {
     width: 136px;
+  }
+}
+
+/* DQ W1: provenance chip (LIVE · QNX · build) and the link-lost state. Static: no animation. */
+.ll-link-chip {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-family: var(--ll-font-cond);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ll-link-chip.is-live {
+  border: 1px solid var(--ll-line-3);
+  background: var(--ll-surface-2);
+  color: var(--ll-text-1);
+}
+.ll-link-chip.is-lost {
+  border: 1.5px solid var(--ll-red);
+  background: rgba(255, 111, 97, 0.14);
+  color: var(--ll-text-1);
+}
+.ll-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Frozen values are dimmed, never held at full strength (signal-validity handling). */
+.ll-shell.is-link-lost .ll-view-stage > *,
+.ll-shell.is-link-lost .ll-lamps {
+  opacity: 0.42;
+  filter: grayscale(1);
+}
+
+/* DQ W3: a transient notice takes the hero's second line (never floats over a headline). */
+.ll-hero-notice {
+  color: var(--ll-text-1);
+  border-left: 3px solid var(--ll-cyan);
+  padding-left: 10px;
+}
+
+/* DQ W4: numbers survive real QNX values. Tabular digits everywhere; segments never split. */
+.ll-shell {
+  font-variant-numeric: tabular-nums;
+}
+.ll-nw {
+  white-space: nowrap;
+}
+.ll-fact-body {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+.ll-fact-main {
+  display: block;
+}
+/* W4 wrapping adds lines on live QNX data; keep the X-ray inside 1920×1080. */
+.ll-fact-list {
+  gap: 2px;
+}
+.ll-fact-row {
+  line-height: 1.25;
+}
+.ll-ai-step {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.ll-ai-step-sub {
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* DQ W8: fit the video frame. The X-ray is exactly one viewport tall: the receipts row and the
+   fault controls stay on screen at any height, and a column whose content is taller scrolls inside
+   itself instead of pushing the frame (the fit harness counts that as a failure at 1920×1080). */
+.ll-shell[data-view='xray'] {
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+}
+.ll-shell[data-view='xray'] .ll-view-stage,
+.ll-shell[data-view='xray'] .ll-xray-main {
+  min-height: 0;
+  overflow: hidden;
+}
+.ll-shell[data-view='xray'] .ll-xray-left,
+.ll-shell[data-view='xray'] .ll-xray-center,
+.ll-shell[data-view='xray'] .ll-xray-right {
+  min-height: 0;
+  overflow-y: auto;
+}
+.ll-xheld-box {
+  padding: 8px 12px;
+  gap: 4px;
+}
+.ll-xheld-top .ll-btn {
+  margin-left: auto;
+}
+.ll-xheld-desc {
+  font-size: 13px;
+  line-height: 1.35;
+}
+.ll-ai-earlier {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* The approved AI sentence stays visible on a laptop (wraps instead of hiding). */
+@media (max-width: 1799px) {
+  .ll-ai-head {
+    flex-wrap: wrap;
+    white-space: normal;
+    row-gap: 2px;
+  }
+  .ll-ai-rule {
+    display: inline;
+  }
+}
+/* W8: small spacing trims so held / restart / retry states fit 1920×1080 at every moment. */
+.ll-shell[data-view='xray'] .ll-xray-center {
+  gap: 4px;
+}
+.ll-shell[data-view='xray'] .ll-xray-left {
+  gap: 8px;
+}
+.ll-xdev-list {
+  gap: 8px;
+}
+.ll-flow-row {
+  min-height: 50px;
+}
+
+/* DQ W10 (HMI-03/04, rulings 3-4): night-safe states.
+   Selected = quiet surface-3 tint + a 2 px border in the mode's meaning colour; no white slab. */
+.ll-mode-seg.is-active {
+  background: var(--ll-surface-3);
+  border: 2px solid var(--ll-text-2);
+  color: var(--ll-text-1);
+}
+.ll-mode-seg.is-active.is-sel-sharing {
+  border-color: var(--ll-amber);
+}
+.ll-mode-seg.is-active.is-sel-discreet,
+.ll-mode-seg.is-active.is-sel-unfollow {
+  border-color: var(--ll-green);
+}
+.ll-mode-seg.is-active .ll-mode-sub {
+  color: var(--ll-text-2);
+}
+.ll-mode-seg.is-active.is-sel-sharing .ll-mode-icon,
+.ll-mode-seg.is-active.is-sel-sharing .ll-mode-check {
+  color: var(--ll-amber);
+}
+.ll-mode-seg.is-active.is-sel-discreet .ll-mode-icon,
+.ll-mode-seg.is-active.is-sel-unfollow .ll-mode-icon,
+.ll-mode-seg.is-active.is-sel-discreet .ll-mode-check,
+.ll-mode-seg.is-active.is-sel-unfollow .ll-mode-check {
+  color: var(--ll-green);
+}
+.ll-xseg-btn.is-active {
+  background: var(--ll-surface-3);
+  border: 1.5px solid var(--ll-text-2);
+  color: var(--ll-text-1);
+}
+.ll-xseg-btn.is-active.is-sel-sharing {
+  border-color: var(--ll-amber);
+}
+.ll-xseg-btn.is-active.is-sel-discreet,
+.ll-xseg-btn.is-active.is-sel-unfollow {
+  border-color: var(--ll-green);
+}
+.ll-view-btn.is-active {
+  background: var(--ll-surface-3);
+  color: var(--ll-text-1);
+  box-shadow: inset 0 0 0 1.5px var(--ll-line-3);
+}
+/* Amber outline = exposure (Location Out in Sharing); filled amber stays for "check / act". */
+.ll-lamp--amber-outline .ll-lamp-glyph {
+  background: transparent;
+  border: 1.5px solid var(--ll-amber);
+  color: var(--ll-amber);
+}
+.ll-lamp--amber-outline .ll-lamp-title {
+  color: var(--ll-text-2);
+}
+.ll-lamp--amber-outline .ll-lamp-val {
+  color: var(--ll-amber);
+}
+.ll-topbar-right .ll-mock-badge {
+  background: transparent;
+  border: 1.5px solid var(--ll-amber);
+  color: var(--ll-amber);
+}
+/* Press feedback: immediate (no transition), released on pointer up; tint only under reduced motion. */
+.ll-shell button:active:not(:disabled) {
+  transform: scale(0.98);
+  background-color: var(--ll-surface-2);
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ll-shell button:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* DQ W11: motion within the binding rule (ruling 2). One-shot, caused by one real state change,
+   on the element that changed, <= 300 ms, the new value readable at t = 0 (no fade from 0), off
+   under prefers-reduced-motion. Transitions only run when a state class changes, never while idle.
+   Fixes the dead lamp ignite: the lamp changes background/border/colour, which the old transition
+   (transform/opacity) never covered. */
+.ll-lamp-glyph {
+  transition: background-color 220ms ease-out, border-color 220ms ease-out, color 220ms ease-out;
+}
+.ll-lamp-title,
+.ll-lamp-val {
+  transition: color 220ms ease-out;
+}
+.ll-tile,
+.ll-tile-icon,
+.ll-meter {
+  transition: background-color 240ms ease-out, border-color 240ms ease-out, color 240ms ease-out;
+}
+.ll-tile-word {
+  transition: color 240ms ease-out;
+}
+.ll-mode-seg,
+.ll-xseg-btn {
+  transition: background-color 200ms ease-out, border-color 200ms ease-out, color 200ms ease-out;
+}
+.ll-card--proof,
+.ll-proof-compact {
+  animation: ll-settle 240ms cubic-bezier(0.2, 0, 0, 1) 1 both;
+}
+.ll-tick {
+  display: inline-block;
+  animation: ll-settle 200ms cubic-bezier(0.2, 0, 0, 1) 1 both;
+}
+@keyframes ll-settle {
+  from {
+    transform: translateY(4px);
+  }
+  to {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ll-lamp-glyph,
+  .ll-lamp-title,
+  .ll-lamp-val,
+  .ll-tile,
+  .ll-tile-icon,
+  .ll-meter,
+  .ll-tile-word,
+  .ll-mode-seg,
+  .ll-xseg-btn {
+    transition: none;
+  }
+  .ll-card--proof,
+  .ll-proof-compact,
+  .ll-tick {
+    animation: none;
+  }
+}
+
+/* DQ X1: no hidden inner scroll. The one-viewport X-ray (W8) holds only where everything fits
+   (1920×1080: the fit harness finds 0 inner overflow). On laptops and short screens the X-ray takes its natural
+   height again: no column ever scrolls inside itself, the key mechanism (crashd, MsgSendPulse, the
+   approved AI sentence) sits in the first viewport, and only a tall moment scrolls the page.
+   Laptop density keeps most states inside the frame. */
+@media (max-width: 1520px), (max-height: 999px) {
+  .ll-shell[data-view='xray'] {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+  .ll-shell[data-view='xray'] .ll-view-stage,
+  .ll-shell[data-view='xray'] .ll-xray-main,
+  .ll-shell[data-view='xray'] .ll-xray-left,
+  .ll-shell[data-view='xray'] .ll-xray-center,
+  .ll-shell[data-view='xray'] .ll-xray-right {
+    overflow: visible;
+  }
+}
+@media (max-width: 1520px) {
+  .ll-xray-strip {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+  .ll-receipts-strip {
+    padding-top: 6px;
+    padding-bottom: 6px;
+    gap: 6px;
+  }
+  .ll-ticket {
+    padding: 6px 12px;
+    gap: 2px;
+  }
+  .ll-ticket-foot {
+    padding-top: 0;
+  }
+  .ll-locd-box {
+    padding: 9px 10px;
+    gap: 6px;
+  }
+  .ll-verdicts {
+    gap: 5px;
+  }
+  .ll-verdict {
+    min-height: 42px;
+    padding: 4px 10px;
+  }
+  .ll-flow-row {
+    min-height: 42px;
+  }
+  .ll-xray-right {
+    gap: 10px;
+  }
+}
+@media (max-width: 1520px) {
+  .ll-flows-col {
+    padding-top: 36px;
+    padding-bottom: 4px;
+    gap: 6px;
+  }
+  /* descriptive sub-lines ("owner app", "usage-based policy") are 1920 detail; name and counts stay */
+  .ll-recip-sub {
+    display: none;
+  }
+}
+@media (max-width: 1520px) {
+  /* the referee band follows the schematic directly: a tall right rail never pushes the approved
+     AI sentence below the fold */
+  .ll-xray-center .ll-ai-band {
+    margin-top: 0;
+  }
+  .ll-xhero > .ll-eyebrow {
+    display: none;
+  }
+  .ll-xray-right .ll-card {
+    padding: 14px 16px;
+    gap: 8px;
+  }
+  .ll-xray-right .ll-restart-steps {
+    padding: 0;
+  }
+}
+@media (max-width: 1520px) {
+  .ll-xray-center {
+    padding-top: 8px;
+    padding-bottom: 6px;
+  }
+  .ll-schem-headers {
+    padding-top: 0;
+  }
+}
+
+/* DQ X5: link lost on mock data shows LINK LOST and MOCK DATA side by side. To keep the lamps clear,
+   the view toggle collapses to its icons (aria-label and title keep the names) and the X hint hides. */
+/* DQ-3b 6: at 1920 the view toggle keeps its labels and the X keycap when LINK LOST + MOCK DATA
+   appear. The right slot keeps its grid width (the lamps never move); its row extends leftwards
+   into the free space after the last lamp. Only laptop widths fall back to icons. */
+.ll-shell.is-link-lost .ll-topbar-right > * {
+  flex-shrink: 0;
+}
+@media (max-width: 1520px) {
+  .ll-shell.is-link-lost .ll-view-btn > span {
+    display: none;
+  }
+  .ll-shell.is-link-lost .ll-kbd-hint {
+    display: none;
+  }
+}
+
+
+/* DQ X6: rate-limited counter motion. Refusal ticks are static marks (the count is the motion-free
+   signal); the count settle is short. */
+.ll-burst-tick {
+  animation: none;
+}
+.ll-tick {
+  animation-duration: 160ms;
+}
+
+/* DQ X7: the insight sentence is never cut (a clamp hid its receipt number at laptop sizes). */
+@media (max-width: 1520px) {
+  .ll-insight-card .ll-insight-text,
+  .ll-insight-inline .ll-insight-text {
+    display: block;
+    -webkit-line-clamp: unset;
+    overflow: visible;
+  }
+}
+
+/* DQ-2 SHOULD 1: 60 s event strip under the Screen mode control (1920 only). Static marks:
+   no transition or animation; shape + colour carry meaning (amber dot = sent, outlined amber = speed
+   only to the insurer, green bar = refused, red = SOS, cyan diamond = a change in the car). */
+.ll-event-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 1px solid var(--ll-line);
+  border-radius: 12px;
+  background: var(--ll-surface-1);
+}
+.ll-event-strip-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ll-event-strip-note {
+  font-size: 13px;
+  color: var(--ll-text-3);
+}
+.ll-event-empty {
+  margin: 0;
+  min-height: 92px;
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  color: var(--ll-text-3);
+}
+.ll-event-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ll-event-row {
+  display: grid;
+  grid-template-columns: 132px 168px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 21px;
+  font-size: 14px;
+}
+.ll-event-row-title {
+  color: var(--ll-text-2);
+  white-space: nowrap;
+}
+.ll-event-row-count {
+  color: var(--ll-text-3);
+  white-space: nowrap;
+}
+.ll-event-marks {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  border-bottom: 1px dashed var(--ll-line-2);
+  height: 16px;
+}
+.ll-event-more {
+  font-size: 13px;
+  color: var(--ll-text-3);
+  margin-right: auto;
+}
+.ll-event-mark {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ll-amber);
+  transition: none;
+  animation: none;
+}
+.ll-event-mark.is-sent.is-insurer {
+  background: transparent;
+  border: 1.5px solid var(--ll-amber);
+}
+.ll-event-mark.is-refused {
+  width: 3px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--ll-green);
+}
+.ll-event-mark.is-sent.is-sos,
+.ll-event-mark.is-crash {
+  background: var(--ll-red);
+}
+.ll-event-mark.is-car {
+  border-radius: 1px;
+  transform: rotate(45deg);
+  background: var(--ll-cyan);
+}
+@media (max-width: 1520px) {
+  .ll-event-strip {
+    display: none;
+  }
+}
+
+/* DQ-2 SHOULD 2: quiet-dark lamps. An unlit lamp shows only its glyph and title; its value word is
+   visually hidden (still read by screen readers and kept in the lamp's title tooltip). Lit lamps
+   (amber / green / red / cyan) show their value. While the link is lost the values stay visible ("—"). */
+.ll-shell:not(.is-link-lost) .ll-lamp--off .ll-lamp-val {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.ll-lamp {
+  position: relative;
+}
+
+/* DQ-3b 2: at laptop widths (no accepted column) the rejection card spans the band in two columns
+   (wording | reasons, three lines each), so Verify Chain, Tamper test and INJECT stay inside the
+   900 px frame at 1440. Every reason stays fully readable (wraps, never ellipsized). */
+@media (max-width: 1799px) {
+  .ll-ai-band {
+    padding-top: 2px;
+    gap: 4px;
+  }
+  .ll-xray-center {
+    padding-bottom: 2px;
+  }
+  .ll-ai-rejected {
+    grid-column: 1 / -1;
+  }
+  .ll-ai-reject-card {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    column-gap: 18px;
+    row-gap: 0;
+    align-items: start;
+    padding: 3px 12px;
+    line-height: 1.25;
+  }
+  .ll-ai-reject-card > * { grid-column: 1; margin-bottom: 0; }
+  .ll-ai-reject-card > .ll-ai-struck,
+  .ll-ai-reject-card > .ll-ai-struck-ph { font-size: 14px; }
+  .ll-ai-reject-card > .ll-ai-reasons,
+  .ll-ai-reject-card > .ll-muted-sm { grid-column: 2; grid-row: 1 / span 3; gap: 0; }
+}
+
+/* DQ-3b 7: 1280 micro-collisions. "sos" and "FIFO 35" always keep a gap, and "MsgSend →" never
+   wraps (the narrow cards trade 2 px of side padding for it). */
+.ll-client-sos-top {
+  gap: 6px;
+}
+.ll-gnss-ipc {
+  white-space: nowrap;
+}
+@media (max-width: 1320px) {
+  .ll-client-card {
+    padding-left: 7px;
+    padding-right: 7px;
+  }
+  .ll-gnss-card {
+    padding-left: 7px;
+    padding-right: 7px;
   }
 }

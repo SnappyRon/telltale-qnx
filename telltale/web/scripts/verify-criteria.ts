@@ -24,6 +24,12 @@ const FORBIDDEN_PATTERNS: ReadonlyArray<RegExp> = [
   /impossible\s+to/i,
   /root\s+access/i,
   /phone\s+or\s+the\s+internet/i,
+  // DQ-1 W5 (AUD-01, AUD-11, ARCH-07, rulings 5/7/10): unbacked claims stay out of the UI.
+  /\bparked\b/i,
+  /emergency\s+services/i,
+  /\bor\s+phone\b/i,
+  /A\/B\s+only/i,
+  /\u{1F6E1}/u,
   /first\s+ever/i,
   /blocks\s+all\s+(?:obd\s+)?trackers/i,
   /impossible\s+on\s+linux/i,
@@ -164,7 +170,14 @@ async function main() {
   if (separateBundles.length > 0) {
     throw new Error(`W22 FAIL: Expected single-file inlined index.html, found separate assets: ${separateBundles.join(', ')}`);
   }
-  console.log('[M3/W22] 5 self-hosted OFL woff2 fonts + single-file inlined dist/index.html verified.');
+  // DQ W13: the OFL licence text ships with the fonts.
+  for (const lic of ['OFL-Barlow.txt', 'OFL-JetBrainsMono.txt']) {
+    const licPath = path.join(DIST_DIR, 'fonts', lic);
+    if (!fs.existsSync(licPath) || !fs.readFileSync(licPath, 'utf8').includes('SIL OPEN FONT LICENSE Version 1.1')) {
+      throw new Error(`W13 FAIL: dist/fonts/${lic} missing or not the OFL 1.1 text`);
+    }
+  }
+  console.log('[M3/W22] 5 self-hosted OFL woff2 fonts + single-file inlined dist/index.html verified (OFL licence texts shipped).');
 
   // W7a: Verify mock/ and src/ contain no hard-coded latency/downtime described as "measured"
   for (const relDir of ['mock', 'src']) {
@@ -614,20 +627,20 @@ async function main() {
     // D8: pending wording (sub-line, body, demo note) and the Screen toggle label.
     const pendText = (await page.textContent('[data-testid="driver-view"]')) ?? '';
     for (const want of [
-      "Turning tracking back on needs the in-car button, so it can't be done through the car's app or web service.",
-      'Press the in-car confirm button to resume.',
-      'Demo: the QNX console stands in for the in-car button.',
+      "Turning tracking back on needs the in-car control, so it can't be done through the car's app or web service.",
+      'Confirm on the in-car control to resume.',
+      'Demo: the QNX console stands in for the in-car control.',
     ]) {
       if (!pendText.includes(want)) throw new Error(`D8 FAIL: pending UI lacks "${want}"`);
     }
     const toggleLabel = ((await page.textContent('[data-testid="view-toggle-driver"]')) ?? '').trim();
     if (toggleLabel !== 'Screen') throw new Error(`D8 FAIL: view toggle must read "Screen", got "${toggleLabel}"`);
     const footNote = ((await page.textContent('[data-testid="screen-footer-note"]')) ?? '').replace(/\s+/g, ' ');
-    if (!footNote.includes("the driver's display or phone (simulated in a browser)")) {
+    if (!footNote.includes("the car's centre display (simulated in a browser)")) {
       throw new Error(`D8 FAIL: footer note missing, got "${footNote}"`);
     }
-    if ((await page.getAttribute('[data-testid="driver-mode-sharing"]', 'title')) !== 'Needs the in-car button') {
-      throw new Error('D8 FAIL: loosening mode button must carry the "Needs the in-car button" tooltip');
+    if ((await page.getAttribute('[data-testid="driver-mode-sharing"]', 'title')) !== 'Needs the in-car control') {
+      throw new Error('D8 FAIL: loosening mode button must carry the "Needs the in-car control" tooltip');
     }
     console.log('[D8] Screen toggle + footer note; pending sub-line, body and demo note; in-car tooltip verified.');
     const pendDescribedBy = await page.getAttribute('[data-testid="driver-mode-sharing"]', 'aria-describedby');
@@ -944,13 +957,13 @@ async function main() {
       // D8 wording: same rule and words as the mode loosening.
       for (const want of [
         'Unblock requested',
-        "needs the in-car button, so it can't be done through the car's app or web service",
-        'Press the in-car confirm button',
-        'Demo: the QNX console stands in for the in-car button.',
+        "needs the in-car control, so it can't be done through the car's app or web service",
+        'Confirm on the in-car control to unblock it',
+        'Demo: the QNX console stands in for the in-car control.',
       ]) {
         if (!driverPend.includes(want)) throw new Error(`W26/D8 FAIL: Driver OBD pending text lacks "${want}": "${driverPend}"`);
       }
-      console.log('[W26] OBD unblock held: {ok,pending}; device stays blocked; X-ray "held in locd" + Screen "Unblock requested · … needs the in-car button" (D8).');
+      console.log('[W26] OBD unblock held: {ok,pending}; device stays blocked; X-ray "held in locd" + Screen "Unblock requested · … needs the in-car control" (D8).');
 
       if (!externalTarget) {
         resetDemoState?.(false);
@@ -993,9 +1006,10 @@ async function main() {
       if (!strip.includes('MOCK') || !strip.includes('ttctl confirm') || !strip.includes('Not QNX')) {
         throw new Error(`M-1 FAIL: the mock console must be labelled MOCK / not QNX: "${strip}"`);
       }
-      const demoLine = (await page.textContent('[data-testid="pending-demo-note"]')) ?? '';
-      if (!demoLine.includes('Mock data: no QNX console is connected.')) {
-        throw new Error(`M-1 FAIL: pending panel must say no QNX console is connected (mock): "${demoLine}"`);
+      // DQ X8: the mock-only line lives in the mock console strip, never in the pending panel.
+      const pendingPanel = (await page.textContent('[data-testid="driver-pending-panel"]')) ?? '';
+      if (!strip.includes('Mock data: no QNX console is connected.') || pendingPanel.includes('Mock data')) {
+        throw new Error(`M-1/X8 FAIL: "Mock data: no QNX console is connected." must be in the mock strip only: "${strip}"`);
       }
       await page.click('[data-testid="mock-wrong-confirm-btn"]');
       await page.waitForSelector('[data-testid="mock-console-result"]');
@@ -1041,14 +1055,14 @@ async function main() {
       await page.waitForSelector('[data-testid="xray-unblock-obd-btn"]', { timeout: 6000 });
       expectEbusy = true;
       await page.click('[data-testid="xray-unblock-obd-btn"]');
-      await page.waitForFunction(() => document.querySelector('[data-testid="app-notice"]')?.textContent?.includes('Another request is waiting for the in-car button.'), undefined, { timeout: 6000 });
+      await page.waitForFunction(() => document.querySelector('[data-testid="app-notice"]')?.textContent?.includes('Another request is waiting for the in-car control.'), undefined, { timeout: 6000 });
       expectEbusy = false;
       if (ebusy500s < 1) throw new Error('W-4 FAIL: expected the EBUSY (HTTP 500) answer from /api/control');
       const stBusy = (await (await fetch(`${baseUrl}/api/state`)).json()) as { mode: string; obd: Array<{ uid: number; status: string }> };
       if (stBusy.mode !== 'unfollow' || !stBusy.obd.some((d) => d.uid === 271 && d.status === 'blocked')) {
         throw new Error('W-4 FAIL: nothing may change on EBUSY');
       }
-      console.log('[W-4] EBUSY (one held request at a time): "Another request is waiting for the in-car button." Nothing changed.');
+      console.log('[W-4] EBUSY (one held request at a time): "Another request is waiting for the in-car control." Nothing changed.');
 
       // W-3: the held mode request expires after 15 s -> "Request expired. Nothing changed."
       await page.keyboard.press('x');
@@ -1189,9 +1203,13 @@ async function main() {
         throw new Error(`W6/W11/W21 FAIL: Forbidden claim matched ${pat} in rendered UI text.`);
       }
     }
+    // DQ-1 W5: the footer depends on the source ("illustrative" only on mock data).
+    if (externalTarget && /illustrative/i.test(bodyText)) {
+      throw new Error('W5 FAIL: "illustrative" must not appear on live QNX data.');
+    }
     const requiredPhrases = [
       'BLE, OBD and GNSS are simulated',
-      'QEMU timings are emulated',
+      externalTarget ? 'QEMU timings are emulated' : 'Mock data: values are illustrative',
       'US10531341B1',
       'US12696094',
       'IETF DULT',
