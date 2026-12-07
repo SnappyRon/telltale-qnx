@@ -41,7 +41,9 @@ proc verdict {id ok what} {
 }
 proc post {a} {
     global base
-    set out [exec curl -sS -m 10 -H "Origin: $base" -H "Content-Type: application/json" \
+    # Extract host:port from base URL for Host header
+    regexp {://([^/]+)} $base -> hostport
+    set out [exec curl -sS -m 10 -H "Origin: $base" -H "Host: $hostport" -H "Content-Type: application/json" \
         -H "X-Telltale-Driver: 1" --data "{\"action\":\"$a\"}" $base/api/control]
     note "Screen POST /api/control $a -> $out"
     return $out
