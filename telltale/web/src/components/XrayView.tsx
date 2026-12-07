@@ -1334,6 +1334,10 @@ export function XrayView({
               <button
                 type="button"
                 class="ll-btn ll-btn--outline ll-btn--sm"
+                data-testid="xray-verify-btn"
+                // DQ-3b 9: paused like every other control while the link is lost, with the same reason.
+                disabled={linkLost}
+                {...lockAttrs(linkLost)}
                 onClick={() => void onVerify()}
               >
                 Verify Chain
