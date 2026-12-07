@@ -3976,3 +3976,17 @@ button.ll-ai-text:focus-visible {
     display: none;
   }
 }
+
+/* DQ-2 SHOULD 2: quiet-dark lamps. An unlit lamp shows only its glyph and title; its value word is
+   visually hidden (still read by screen readers and kept in the lamp's title tooltip). Lit lamps
+   (amber / green / red / cyan) show their value. While the link is lost the values stay visible ("—"). */
+.ll-shell:not(.is-link-lost) .ll-lamp--off .ll-lamp-val {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.ll-lamp {
+  position: relative;
+}

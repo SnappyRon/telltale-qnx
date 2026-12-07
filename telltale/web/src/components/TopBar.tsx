@@ -169,6 +169,7 @@ export function TopBar({
             key={lamp.id}
             class={`ll-lamp ll-lamp--${lamp.tone}`}
             data-testid={lamp.testId ?? `lamp-${lamp.id}`}
+            title={`${lamp.label}: ${lamp.value}`}
           >
             <span class="ll-lamp-glyph" aria-hidden="true">
               {renderLampIcon(lamp.id)}
