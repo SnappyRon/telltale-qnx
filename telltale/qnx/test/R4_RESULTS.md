@@ -1,117 +1,140 @@
-# R4 results: referee tightening (AUDIT-R3-r2 R3r2-01/02/04/05)
+# R4 results: referee tightening (AUDIT-R3-r2 R3r2-01/02/04/05 + Codex-1 R3F-01..07)
 
 - **Author:** `tt-qnx-principal-claude`. Every PASS quotes a line from a raw log under `telltale/qnx/test/logs/r4/`. Anything that was not run is marked NOT RUN.
-- **Code under test:** branch `tt/r4` at **`b124989`** (from main `2dac49c`). Later commits add only HANDOFF.md, this file and logs, unless a later section says otherwise.
+- **Code under test:** branch `tt/r4` at **`a6b7352`**. It is main `2dac49c` plus R4, with current main merged at `74e2aa8` (dashboard + R3). Later commits add only HANDOFF.md, this file and logs.
 - **Target:** **B only** (ssh 2223, http 9091). Every ssh and deploy call went through a guard wrapper. It sourced `tools/qemu/target-b.env` by absolute main-repo path and refused unless `QNX_SSH_PORT=2223`, `QNX_TELEMETRY_PORT=9091` and the lock owner is `tt-qnx-principal-claude`.
-  - A and C were not touched. The lock was released at 2026-12-07T17:06:15Z (moved to `~/qnx-targets/lock-archive/`).
-- **Clean ledger:** before the final deploy, the runtime state was moved, not deleted, to `/data/telltale/archive-pre-r4-final-1796662546` (`logs/r4/03-archive.log`).
-- **Codex-1's adversarial review:** had not arrived when this run was made. See "Codex-1 findings" at the end.
+  - A and C were not touched. The lock was released at 2026-12-07T20:06:04Z (moved to `~/qnx-targets/lock-archive/`).
+- **Clean ledger:** before the final deploy, the runtime state was moved, not deleted, to `/data/telltale/archive-pre-r4-final2-1796673343` (`logs/r4/03-archive.log`).
 
-## Build, deploy, suites (final run, `b124989`, one deployment, in this order)
+## Build, deploy, suites (final run, `a6b7352`, one deployment, in this order)
 
 | Step | Result | Log line |
 |---|---|---|
-| Clean build (`tools/qnx-docker.sh 'make -C telltale/qnx clean && make -C telltale/qnx'`, `-Wall -Wextra -Werror`) | exit 0, **0 diagnostics**, 15 binaries | `02-build.log:1` `### build of b124989 (uncommitted changes: 0)`; `:43` `### exit=0` |
-| Deploy; deployed = built (`cksum`) | equal for 8 binaries | `04-deploy.log:22-23` `3018756907 71064 locd`, `2686697624 93584 tt_detect` (the same in the build block) |
-| `run_ai.sh` | **0**, A1–A12 PASS | `10-run_ai.log:284` `PASS A12`; `:286` `### exit=0 (28 s)` |
-| `run_r3fix.sh` | **0** | `11-run_r3fix.log:66` `### exit=0 (35 s)` |
-| `run_g1_actions.sh` | **0** | `12-run_g1_actions.log:28` `### exit=0 (8 s)` |
-| `run_c1.sh` | **0** | `13-run_c1.log:319` `### exit=0 (168 s)` |
-| `run_c5.sh` | **0** | `14-run_c5.log:67` `### exit=0 (250 s)`; medians (emulated, QEMU TCG): idle 66.5, http_flood 48.5, crash_in_flight 69.5, verify_in_flight 70.0 ms |
-| `run_m2.sh` | **0** | `15-run_m2.log:39` `### exit=0 (17 s)` |
-| `run_proof.sh` | **0** | `16-run_proof.log:18` `replayed proof after the restart: {…"cloud_disclosures":0,…}`; `:23` `PASS PROOF-REPLAY …` |
+| Clean build (`tools/qnx-docker.sh 'make -C telltale/qnx clean && make -C telltale/qnx'`, `-Wall -Wextra -Werror`) | exit 0, **0 diagnostics**, 15 binaries | `02-build.log:1` `### build of a6b7352 (uncommitted changes: 0)`; `:43` `### exit=0` |
+| Deploy; deployed = built (`cksum`) | equal for 8 binaries and the probe script | `04-deploy.log:22-24` `3018756907 71064 locd`, `2082592636 93584 tt_detect`, `1114368895 69792 tt_httpd` (the same in the build block) |
+| `run_ai.sh` | **0**, A1–A13 PASS | `10-run_ai.log:284` `PASS A12`; `:337` `PASS A13`; `:339` `### exit=0 (29 s)` |
+| `r4_probe_codex.sh` (the 31 A13 sentences, non-failing) | **0 accepted / 31 rejected** | `11-r4_probe_codex.log:33` `probe done`; `:34` `### exit=0` |
+| `run_r3fix.sh` | **0** | `12-run_r3fix.log:66` `### exit=0 (35 s)` |
+| `run_g1_actions.sh` | **0** | `13-run_g1_actions.log:28` `### exit=0 (3 s)` |
+| `run_c1.sh` | **0** | `14-run_c1.log:319` `### exit=0 (165 s)` |
+| `run_c5.sh` | **0** | `15-run_c5.log:66` `### exit=0 (249 s)`; medians (emulated, QEMU TCG): idle 70.5, http_flood 41.0, crash_in_flight 74.0, verify_in_flight 75.0 ms |
+| `run_m2.sh` | **0** | `16-run_m2.log:39` `### exit=0 (15 s)` |
+| `run_proof.sh` | **0** | `17-run_proof.log:18` `replayed proof after the restart: {…"cloud_disclosures":0,…}`; `:23` `PASS PROOF-REPLAY …` |
 | `button_pty.exp` (2223/9091) | **0**, 13/13 | `50-button_pty.log:284` `### exit=0` |
 | contract live (9091, POST allowed) | **0**, 23/23 | `60-contract-live.log:112` `Total: 23 passed, 0 failed` |
-| contract mock | **0**, 22/22 | `61-contract-mock.log:111` `Total: 22 passed, 0 failed` |
+| contract mock | **0**, 22/22 | `61-contract-mock.log:109` `Total: 22 passed, 0 failed` |
 
-**Preliminary runs (kept in `logs/r4/prelim-dev1…dev5/`).** Each failed on my own new controls, in order:
-- **dev1, dev2:** `(receipts [#a] to [#b])` after an hour value was rejected by the R3 unit carry, then by the V2 post slot. Fix: `(` ends both. The grammar governs what follows a value.
-- **dev3:** the F2 control used `over`, which has not been in the vocabulary since R3-01. Fix: the pattern no longer allows `over`; the control uses `across`.
-- **dev4:** `run_ai` passed.
-- **dev5:** passed after G6 was added. G6 came from my own probe, `The cloud received {F1.count}; these were blocked.`, which was accepted before it.
+**Earlier runs, kept:**
+- **`prelim-dev1…dev5`:** R4 development runs.
+  - dev1–dev3 failed on my own new controls: `(receipts …)` after an hour, rejected by the R3 unit carry and then by the V2 post slot; and `over`, which is not in the vocabulary.
+  - dev5 added G6.
+- **`prelim-b124989`:** the first R4 evidence run, all exit 0, before Codex-1's review.
+- **`prelim-dev6`:** the first run with A13 (passed).
+- **`codex-repro-b124989`:** the Codex probe against the pre-Codex R4 binaries (see R3F below).
+  - Its first attempt, `70a-probe-b124989-INVALID-no-F1.log`, is **invalid** and kept as such: there was no GPS fix yet, `seed-week` returned EAGAIN, and every sentence failed on "unknown fact id".
 
-## R3r2-01: the referee is now a positive grammar
+## Design: a positive grammar for insights
 
-**Design.** The full text is in the `detect.c` block above `referee()` and in HANDOFF.md, R4.
-- The insight is split into clauses at `.` `;` `:`. **Every clause that has a word must be a value clause (G6)**, and every value clause must match exactly one fixed pattern taken from the fact it cites:
-  - **F1:** `[Between {start_h} and {end_h},] the cloud … received/reads/read/collected/requested/got COUNT1 [on {F1.nights}] [between {start_h} and {end_h}] [(receipt …)|(receipts a to b)]`, or the same subject + a verb + `… location` + those modifiers;
-  - **F2:** `{F2.tag}|an unknown tag ({F2.tag}) was seen on {F2.trips} [across|on {F2.days}]`;
-  - **F3:** `{F3.device}|an unknown device [({F3.uid})] made|sent {F3.requests}`.
+The full text is in the `detect.c` block above `referee()` (`g_check`) and in HANDOFF.md, R4.
+- The insight is split into clauses at `.` `;` `:`. **Every clause that has a word must be a value clause (G6, no free prose).**
+- Each value clause must match exactly one fixed pattern taken from the fact it cites:
+  - **F1:** `[Between {start_h} and {end_h},] the cloud [service|provider|server|app] (received|reads|read) COUNT1 [on {F1.nights}] [between {start_h} and {end_h}] [(receipt [#…]) | (receipts [#{F1.seq_from}] to [#{F1.seq_to}])]`.
+    - A window on a count requires `on {F1.nights}`.
+    - Alternative: the same subject + `(received|reads|read) (the car's|this car's) location` + those modifiers.
+  - **F2:** `{F2.tag} | an/the unknown tag/tracker [({F2.tag})]` + `was seen on|was detected on|appeared on {F2.trips} [across|on {F2.days}]`.
+  - **F3:** `{F3.device} | an/the unknown device/dongle [({F3.uid})]` + `made|sent {F3.requests}`.
 - **Insight-wide rules:**
-  - **G1:** no negation or hedging word anywhere;
+  - **G1:** no negation or hedging word;
   - **G2:** one F1 quantity (count / count_live / count_synthetic);
-  - **G3:** no time or trip word anywhere once a value is present;
+  - **G3:** no time or trip word once a value is present;
   - **G4:** no F2/F3 value in a sentence that says "cloud";
-  - **G5:** windows start→end, receipt ranges low→high.
+  - **G5:** windows start→end, receipt ranges low→high;
+  - **literal receipt numbers** are not accepted from the AI (R3F-05/06).
+- **HTTP:** the body must be exactly `{"text":"…"}` (R3F-06).
+- **Stale:** the signature now covers every field of each cited fact plus the chain state (R3F-07).
 
-**Captain's five minimum items:**
-1. Negation and hedging are rejected anywhere: G1, and also G6 / the grammar.
-2. No words between a value and its unit: units are rendered by the placeholder (V1), and the grammar allows nothing between a value and the next slot.
-3. One F1 count per insight (G2); F2/F3 never in a sentence with "cloud" (G4).
-4. Windows and ranges run start→end and match the fact: G5, and the grammar requires `{F1.window_start_h}` in the first slot and `{F1.window_end_h}` in the second.
-5. Time and rate words are checked across the whole insight (G3).
+## AUDIT-R3-r2 R3r2-01: every §2 sentence rejected (A12, `logs/r4/10-run_ai.log`)
 
-**Every AUDIT-R3-r2 §2 accepted sentence is now `expect_reject` in A12.** Quoted from `logs/r4/10-run_ai.log`; each line is `HTTP 422 {"accepted":false,"reasons":[…`. The first relevant reason is shown.
-
-| Audit §2 sentence (with placeholders) | Rule | Line |
+| Audit §2 class | Rule | Line (HTTP 422, first relevant reason) |
 |---|---|---|
-| `The cloud has not received {F1.count} on {F1.nights}.` | G1 | `:246` `"negation or hedging word 'not' is not allowed (G1)"` |
-| `The cloud service did not see …` / `No cloud service received …` | G1 | `:247` `'not'`; `:248` `'no'` |
-| `The car's location wasn't sent to the cloud; the car has {F1.count} …` | G1 + G6 | `:249` `'wasn't'`, `"clause 1 has no value: free prose is not allowed in an insight (G6)"` |
-| `might / may / could have received …`, `It seems …`, `If the cloud received …, it is unusual.` | G1 | `:251-255` `'might'`, `'may'`, `'could'`, `'seems'`, `'if'` |
-| `{F1.count} or so`, `, give or take,`, `until {F1.count}` | grammar | `:257-259` `"clause 1 does not match an allowed value pattern (subject verb value window citation)"` |
-| `part of the / any of the / the last of the {F1.count}`, `location data including {F1.count}` | grammar | `:260-263` (same reason) |
-| `{F1.count}, the same count on {F1.nights}` | grammar | `:264` |
-| `between {F1.count_live} and {F1.count}`, `from {F1.count_synthetic} to {F1.count}`, `{…synthetic} or {F1.count}`, `{…synthetic} and {F1.count}` | G2 | `:266-269` `"only one of {F1.count}/{F1.count_live}/{F1.count_synthetic} per insight (G2)"` |
-| the same count in two sentences | G2 | `:270` |
-| `{F1.count}. That was the count for a night.` / `… on a given night, on {F1.nights}.` | G3 | `:273-274` `"time word 'night' in an insight with a rendered value (no rates, G3)"` |
-| `{F1.count} (a night)` | G3 | `:272` |
-| `{F1.count}, the same as {F3.requests}.` / `The cloud received {F3.requests} on {F1.nights}.` / `The cloud saw {F2.tag} on {F2.trips}.` | G4 | `:276-278` `"an F2/F3 value may not share a sentence with 'cloud' (G4)"` |
-| `Between {end_h} and {start_h}, …` / `… between {end_h} and {start_h}.` | G5 | `:280-281` `"hour window must run {F1.window_start_h} to {F1.window_end_h} (G5)"` |
-| `(receipts [#{F1.seq_to}] to [#{F1.seq_from}])` / literal `[#431] to [#330]` | G5 | `:282-283` `"receipt range must run from the lower to the higher receipt (G5)"` |
-| my probe: `The cloud received {F1.count}; these were blocked.` | G6 | `:243` `"clause 2 has no value: free prose is not allowed in an insight (G6)"` |
+| negation: `has not received`, `did not see`, `No cloud service`, `wasn't sent …; the car has …` | G1 (+G6) | `:246-249`, e.g. `:246` `"negation or hedging word 'not' is not allowed (G1)"` |
+| hedging: `might / may / could have`, `It seems`, `If …, it is unusual` | G1 | `:251-255` |
+| approximation / subset / comparison: `or so`, `give or take`, `until`, `part of the / any of the / the last of the`, `including`, `the same count` | grammar | `:257-264` `"clause 1 does not match an allowed value pattern (subject verb value window citation)"` |
+| ranges and double counts: `between {live} and {count}`, `from … to …`, `… or …`, `… and …`, the same count in two sentences | G2 | `:266-270` `"only one of {F1.count}/{F1.count_live}/{F1.count_synthetic} per insight (G2)"` |
+| rates: `(a night)`, `That was the count for a night.`, `… on a given night, …` | G3 | `:272-274` `"time word 'night' in an insight with a rendered value (no rates, G3)"` |
+| misattribution: `the same as {F3.requests}`, `The cloud received {F3.requests}`, `The cloud saw {F2.tag} …` | G4 | `:276-278` `"an F2/F3 value may not share a sentence with 'cloud' (G4)"` |
+| reversed window / range | G5 | `:280-283`, `"hour window must run …"`, `"receipt range must run from the lower to the higher receipt (G5)"` |
+| my probe: `…; these were blocked.` | G6 | `:243` `"clause 2 has no value: free prose is not allowed in an insight (G6)"` |
 
-The "accepted but harmless" sentences from the audit (`the/these 85 …`, `at midnight`, `on a route`) are now rejected too, by G6 / the grammar. That was not required.
+## Codex-1 (CODEX-R3FIX-adversarial.md): every referee class rejected (A13)
 
-**Controls (accepted, `HTTP 200 {"accepted":true…`):**
-- `10-run_ai.log:237` `"The cloud received 84 signed receipts on 7 nights (from receipt #330)."` (the standard template)
-- `:238` `"The cloud service received 84 signed receipts on 7 nights between midnight and 5 am (receipts #330 to #431)."`
-- `:239` `"The cloud read the car's location on 7 nights (receipts #330 to #431)."`
-- `:240` `"An unknown tag (unknown-1) was seen on 9 trips across 4 days."`
-- `:241` `"unknown-dongle (uid 271) made 4 location requests."`
-- `:244` three facts in three sentences
-- The R3 A11 controls are still accepted: `:175-178` (F1 template, F1 hours lead, F2, F3).
-- A3 / R2b / R3 controls and A6 still pass: `:69` `16 long insights accepted=16; GET /api/insights HTTP 200: ai=16 rules=3 (7905 bytes)`.
-- Contract-live accepts its template: `60-contract-live.log:110` `✓ SSE insight event (posted during sampling)`.
+Codex describes sentence classes without literal sentences. I wrote concrete sentences for each class; there are 31 in total in A13 and `r4_probe_codex.sh`.
 
-**Changed on purpose, so it no longer counts as "kept":**
-- **The R3 hyphen control** (`…late-night on {F1.nights}`) contains the time word `night` (G3) and prose. It is now a rejection test: `:179` `R3 hyphen control (prose) HTTP 422 … "clause 2 has no value: free prose is not allowed in an insight (G6)"`.
-- **A6** was made of prose clauses. It is now three value clauses: `:68` `A6 input: 266 chars: Between {F1.window_start_h} and {F1.window_end_h}, the cloud service received …`.
-- **What this means for T-AI-2:** a verified insight now holds only fact statements in these patterns. Any interpretation the AI adds would need a separate, unverified, labelled field. That is a product decision for the Captain.
+**Which ones R4 *before* the Codex fixes still accepted.** The same probe ran against b124989's binaries on B, with F1 seeded: `logs/r4/codex-repro-b124989/70-probe-b124989.log`. It accepted **9 of 31**:
+- `"The cloud requested 84 signed receipts on 7 nights."` (R3F-01)
+- `"The cloud collected 84 signed receipts on 7 nights."` (R3F-01)
+- `"Between midnight and 5 am, the cloud received 84 signed receipts."` and `"The cloud received 84 signed receipts between midnight and 5 am."` (R3F-03: reads as one night)
+- `"The cloud read your location on 7 nights."` and `"The cloud read your car's location (receipt #4)."` (R3F-04)
+- `"The cloud read the car's location (receipt #4)."` from literal `[#4]`, `[#+4]` and `[# 4]` (R3F-05/06: a literal only needed to be in range, and `strtoull` normalised the sign and space)
 
-## R3r2-02: overclaim corrected
+**Fixes (`0e841f8`):**
+- F1 has one action (`received|reads|read`, no `requested/collected/got`, no `polled/accessed` object form) and no personal object (`your …`).
+- A window on a count requires `on {F1.nights}`.
+- AI text may cite receipts only via `[#{F1.seq_from}]` / `[#{F1.seq_to}]`; those are the min/max of the qualifying F1 set, so they are F1 receipts.
+- The insight POST body must be exactly `{"text":"…"}`.
+- `fact_sig` covers all fields of the cited facts plus `chain_ok`, and fails closed on truncation.
 
-- The `detect.c` header for V1–V4 now says they guard only the value's own slot, and that the R4 grammar and G1–G6 handle the rest.
-- HANDOFF.md, R3-FIX: "They hold for any word…" is replaced. It now says what V1–V4 constrain, that AUDIT-R3-r2 found they were not enough, and points to the R4 section.
+**On `a6b7352`: 0 of 31 accepted** (`11-r4_probe_codex.log`, every line `REJECTED`; `:33` `probe done`).
 
-## R3r2-04: BLE days test uses the right clock
+A13 in `10-run_ai.log`:
 
-`tt_ai_probe uptime` prints CLOCK_MONOTONIC, the clock `ble_sim` uses. The "fresh boot" text is gone.
-- `11-run_r3fix.log:59` `monotonic_ms=7053324 uptime_s=7053`
-- `:63` `BLE max days=4; system uptime_s=7053 (CLOCK_MONOTONIC); bound 4 + ceil(uptime/24h) = 5`
-- `:64` `PASS Q-DQ-ble-days`
+| Codex finding | Example sentence | Line |
+|---|---|---|
+| **R3F-01** actor / action / direction | `The insurer received {F1.count} …`, `The car received {F1.count} from the cloud.`, `The cloud sent/requested/collected …`, `The driver read … (receipt …)`, `An unknown device … received {F3.requests}`, `The cloud received {F3.requests}.`, F1 count credited to the tag or the device | `:287-296` (grammar; `:294` G4) |
+| **R3F-02** quantity drift / role swap | `received {F1.nights} on {F1.count}`, `was seen on {F2.days} across {F2.trips}`, component + total, F1 and F2 in one sentence, `at most` | `:298-302` (grammar, G2, G4) |
+| **R3F-03** time by order / punctuation | window without nights (both orders), `Recently, …`, `Last night, …`, `While the car was parking, …`, `…; still now.` | `:304-309` |
+| **R3F-04** personal allegations | `your location`, `your car's location`, `Your partner read …`, `The cloud is still tracking you: …` | `:311-314` |
+| **R3F-05** receipt evidence | literal genuine receipt, the same receipt twice, a one-receipt "range", a bare `{F1.seq_from}` | `:316-319` (`:316` `"literal receipt numbers are not allowed; cite [#{F1.seq_from}] or [#{F1.seq_to}]"`) |
+| **R3F-06** lexer / HTTP shape | `[#+N]`, `[# N]` → 422; an extra key, a decoy key first, or trailing data → `HTTP 400`; the exact shape with spaces → 200 | `:320-325` |
+| **R3F-07** stale | an F3 insight is `"stale":false` (`:328`); `obd_block` changes only the status (`:329` `"status":"flagged"` → `:331` `"status":"blocked"`, `:333` `F3 requests before=4 after=4`); the insight becomes `"stale":true` (`:332`) | `:337` `PASS A13` |
 
-Trips still follow the simulator cadence; capping them was optional and is NOT DONE.
+**Controls still accepted** (`HTTP 200 {"accepted":true…`):
+- `10-run_ai.log:237` the standard template, `"The cloud received 84 signed receipts on 7 nights (from receipt #330)."`
+- `:238` window + nights + range
+- `:240` F2
+- `:241` F3
+- `:244` three facts
+- the R3 A11 controls `:175-178`
+- A6 `:69` `16 long insights accepted=16 …`
+- contract-live template `60-contract-live.log:110` `✓ SSE insight event (posted during sampling)`
 
-## R3r2-05: rules text without "under"
+**Changed on purpose:**
+- `R4 literal range` (a control in the first R4 run) is now a rejection, by R3F-05 (`:239`).
+- The R3 hyphen control is a rejection by G6 (`:179`).
+- A6 is value clauses only (`:68`).
 
-- `10-run_ai.log:58`, R1 = `"Rule-based summary (synthetic demo week): The cloud service received 84 signed receipts on 7 nights between midnight and 5 am (receipts #110 to #211…"`.
-- A4 now also fails if the rules text contains ` under <number>` (`:61` `PASS A4`).
-- The web mock `web/mock/d7.ts` still has the old wording. It is web-owned and was not changed.
+**Codex findings outside the referee, not changed in R4** (they need their own tickets):
+- **R3F-09:** refusal batch replay is not idempotent across a crash at the append/retire boundary.
+- **R3F-10:** verification and scan read the same mutable bytes separately.
+- **R3F-12:** copy/truncate rotation races appenders in other processes.
+- **R3F-13:** teardown vs the web thread.
+- **R3F-14:** a failed lock still falls through.
+- **R3F-15:** an interrupted seed replays as complete.
+- R3F-08 and R3F-11 are PASS in Codex's review.
+
+## R3r2-02, R3r2-04, R3r2-05
+
+- **R3r2-02:** the `detect.c` V1–V4 header and HANDOFF.md now say V1–V4 guard only the value's slot, and point to R4.
+- **R3r2-04:** `tt_ai_probe uptime` gives system uptime (CLOCK_MONOTONIC, the clock `ble_sim` uses).
+  - `12-run_r3fix.log:59` `monotonic_ms=17852542 uptime_s=17852`
+  - `:63` `BLE max days=4; system uptime_s=17852 (CLOCK_MONOTONIC); bound 4 + ceil(uptime/24h) = 5`
+  - `:64` `PASS Q-DQ-ble-days`
+  - Trip capping was optional: NOT DONE.
+- **R3r2-05:** `10-run_ai.log:58` R1 = `"Rule-based summary (synthetic demo week): The cloud service received …"`. A4 also fails on ` under <number>` (`:61` `PASS A4`). The web mock `web/mock/d7.ts` still has the old wording (web-owned).
 
 ## Limits and NOT RUN
 
-- **Codex-1 review:** not yet received. Its cases are NOT yet in A12.
-- An insight that starts with `{F2.tag}` or `{F3.device}` renders lowercase (`unknown-1 was seen …`, `:240-241` and `:177`). It is accepted, and cosmetic. The prompt should use "An unknown tag ({F2.tag}) …".
-- The web `npm run verify` suite: NOT RUN (no web change).
+- **Product impact (Captain's decision):** a verified insight now contains only fact statements in these patterns. Any interpretation would need a separate, unverified, labelled field.
+- An insight that starts with `{F2.tag}`/`{F3.device}` renders lowercase (cosmetic). Prompts should use "An unknown tag ({F2.tag}) …".
+- The web `npm run verify` suite: NOT RUN (no web source change in R4).
 - B's state after the last suite was not re-checked.

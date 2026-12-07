@@ -1,13 +1,12 @@
 QNX_TELEMETRY_PORT=9091
 QNX_SSH_PORT=2223
-stopping tt_super pid=280576020 (SIGTERM)
+stopping tt_super pid=377335828 (SIGTERM)
 telltale processes left: 0
-archived to /data/telltale/archive-pre-r4-final-1796662546
+archived to /data/telltale/archive-pre-r4-final2-1796673343
 detect.log
 events.jsonl
 ledger.count
 ledger.log
 runtime
-state
 super.log
 super.state

@@ -1,22 +1,22 @@
-### suite=run_ai git b124989 target B (ssh 2223) 2026-12-07T16:56:00Z
+### suite=run_ai git a6b7352 target B (ssh 2223) 2026-12-07T19:55:56Z
 Telltale T-AI-1 on-target acceptance (QNX referees the AI)
 QNX qnx-cockpit-b 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
-293412899 data/telltale/tt_detect                                                                 290 RECEIVE       
-293470227 data/telltale/tt_detect                                                                 291 REPLY         
+380268581 data/telltale/tt_detect                                                                 290 RECEIVE       
+380325909 data/telltale/tt_detect                                                                 291 REPLY         
 ===== A1. Synthetic week seeded by the guardian (real signed receipts, labelled) =====
 seed refused for uid 200 and uid 220 (console/root only)
 locd: seeded 102 synthetic cloud receipts (7 nights) on a console command
 synthetic receipts in the ledger: 0 -> 102
-3|1796662560341|guardian|seed-synthetic|nights:7
+3|1796673356672|guardian|seed-synthetic|nights:7
 seed-week: File exists
 second seed-week in the same demo session: refused (EEXIST), ledger unchanged
-104|1796662560341|cloud|exact|syn@1796656800000:-33.867270,151.209760
-105|1796662560341|cloud|exact|syn@1796657520000:-33.867270,151.209760
+104|1796673356672|cloud|exact|syn@1796656800000:-33.868140,151.209470
+105|1796673356672|cloud|exact|syn@1796657520000:-33.868140,151.209470
 {"ok":true,"entries":106,"bad_entry":null}
 /api/history (built on the worker): synthetic-flag occurrences=103 parked(overnight)=84; expected parked=84 synthetic=84; top level: {"synthetic":true,"r
 PASS A1
 ===== A2. Facts: counts only, receipt range valid, recomputed independently =====
-{"facts":[{"id":"F1","kind":"overnight_polling","client":"cloud","count":84,"nights":7,"window_start_h":0,"window_end_h":5,"first_ts_ms":1796131200000,"last_ts_ms":1796657520000,"seq_from":4,"seq_to":105,"synthetic":true,"mixed":false,"count_synthetic":84,"count_live":0,"chain_verified":true,"source":"ledger","evidence":"signed-receipts"},{"id":"F2","kind":"ble_following","tag":"unknown-1","trips":5,"days":2,"source":"ble","evidence":"simulator-counter"},{"id":"F3","kind":"obd_location_requests","device":"unknown-dongle","uid":271,"requests":2,"status":"flagged","source":"obd","evidence":"simulator-counter"}]}
+{"facts":[{"id":"F1","kind":"overnight_polling","client":"cloud","count":84,"nights":7,"window_start_h":0,"window_end_h":5,"first_ts_ms":1796131200000,"last_ts_ms":1796657520000,"seq_from":4,"seq_to":105,"synthetic":true,"mixed":false,"count_synthetic":84,"count_live":0,"chain_verified":true,"source":"ledger","evidence":"signed-receipts"},{"id":"F2","kind":"ble_following","tag":"unknown-1","trips":6,"days":3,"source":"ble","evidence":"simulator-counter"},{"id":"F3","kind":"obd_location_requests","device":"unknown-dongle","uid":271,"requests":2,"status":"flagged","source":"obd","evidence":"simulator-counter"}]}
 tt_detect F1: count=84 nights=7 receipts #4..#105
 independent : count=84 nights=7 receipts #4..#105
 4|cloud|exact|syn@1796131200000:...
@@ -27,7 +27,7 @@ after demo-reset + re-seeding the same week: F1 count=84 nights=7 (was 84 / 7)
 F1 now covers this session's receipts #110..#211
 PASS A2
 ===== A3. Referee: correct insight accepted, wrong ones rejected =====
-correct insight              HTTP 200 {"accepted":true,"insight":{"id":"I1","source":"ai","facts":"F1","text":"The cloud received 84 signed receipts on 7 nights (from receipt #110).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":213,"receipts":"#110-#211","stale":false,"ts_ms":1796662561977}}
+correct insight              HTTP 200 {"accepted":true,"insight":{"id":"I1","source":"ai","facts":"F1","text":"The cloud received 84 signed receipts on 7 nights (from receipt #110).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":212,"receipts":"#110-#211","stale":false,"ts_ms":1796673358510}}
 {"type":"insight","id":"I1","source":"ai","facts":"F1","synthetic":true,"evidence":"signed-receipts","text":"The cloud received 84 signed receipts on 7 nights (
 wrong number                 HTTP 422 {"accepted":false,"reasons":["number '47' is not from a fact (use a placeholder)","word 'times' is not in the allowed vocabulary","clause 1 has no value: free prose is not allowed in an insight (G6)"]}
 --- G3a-01: numbers written as words ---
@@ -45,19 +45,19 @@ wrong slot: literal 1977/271 HTTP 422 {"accepted":false,"reasons":["number '1977
 accusation                   HTTP 422 {"accepted":false,"reasons":["word 'prove' may not come right after a rendered value","word 'prove' is not in the allowed vocabulary","word 'partner' is not in the allowed vocabulary","word 'stalking' is not in the allowed vocabulary","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 rules prefix in ai text      HTTP 422 {"accepted":false,"reasons":["only QNX writes 'Rule-based' text","word 'rule' is not in the allowed vocabulary","clause 1 has no value: free prose is not allowed in an insight (G6)","clause 2 does not match an allowed value pattern (subject verb value window citation)"]}
 unknown fact id              HTTP 422 {"accepted":false,"reasons":["word 'happened' is not in the allowed vocabulary","unknown fact id F9.count","clause 1 has no value: free prose is not allowed in an insight (G6)"]}
-receipt outside the fact     HTTP 422 {"accepted":false,"reasons":["receipt #3 is not in a fact's range of the verified chain","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
-receipt beyond the chain     HTTP 422 {"accepted":false,"reasons":["receipt #1213 is not in a fact's range of the verified chain","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+receipt outside the fact     HTTP 422 {"accepted":false,"reasons":["literal receipt numbers are not allowed; cite [#{F1.seq_from}] or [#{F1.seq_to}]","receipt #3 is not in a fact's range of the verified chain","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+receipt beyond the chain     HTTP 422 {"accepted":false,"reasons":["literal receipt numbers are not allowed; cite [#{F1.seq_from}] or [#{F1.seq_to}]","receipt #1213 is not in a fact's range of the verified chain","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 coordinates (privacy)        HTTP 422 {"accepted":false,"reasons":["'-' is allowed only between two letters (no minus sign)","number '33' is not from a fact (use a placeholder)","number '8688' is not from a fact (use a placeholder)","number '151' is not from a fact (use a placeholder)","number '2093' is not from a fact (use a placeholder)","clause 1 has no value: free prose is not allowed in an insight (G6)"]}
 no fact cited                HTTP 422 {"accepted":false,"reasons":["insight cites no fact","clause 1 has no value: free prose is not allowed in an insight (G6)"]}
 G3a-12: the rejections above produced 2 coalesced refusal event(s) (at most 1/s, with a count):
-{"type":"refusal","client":"ai","reason":"insight-rejected","count":1,"ts_ms":1796662562203}
-{"type":"refusal","client":"ai","reason":"insight-rejected","count":10,"ts_ms":1796662563237}
+{"type":"refusal","client":"ai","reason":"insight-rejected","count":1,"ts_ms":1796673358720}
+{"type":"refusal","client":"ai","reason":"insight-rejected","count":12,"ts_ms":1796673359737}
 {"accepted":false,"reasons":["source=rules is produced only by QNX; writers may submit source=ai"]}
 PASS A3
 ===== A4. Rules fallback (no AI needed) =====
-{"id":"R1","source":"rules","facts":"F1","text":"Rule-based summary (synthetic demo week): The cloud service received 84 signed receipts on 7 nights between midnight and 5 am (receipts #110 to #211).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":213,"receipts":"#110-#211","stale":false,"ts_ms":1796662561815}
-{"id":"R2","source":"rules","facts":"F2","text":"Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag (unknown-1) was seen on 6 trips over 3 days.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":213,"receipts":"","stale":false,"ts_ms":1796662561815}
-{"id":"R3","source":"rules","facts":"F3","text":"Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid 271) made 2 location requests; status: flagged.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":213,"receipts":"","stale":false,"ts_ms":1796662561815}
+{"id":"R1","source":"rules","facts":"F1","text":"Rule-based summary (synthetic demo week): The cloud service received 84 signed receipts on 7 nights between midnight and 5 am (receipts #110 to #211).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":212,"receipts":"#110-#211","stale":false,"ts_ms":1796673358338}
+{"id":"R2","source":"rules","facts":"F2","text":"Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag (unknown-1) was seen on 6 trips over 3 days.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":212,"receipts":"","stale":false,"ts_ms":1796673358338}
+{"id":"R3","source":"rules","facts":"F3","text":"Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid 271) made 2 location requests; status: flagged.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":212,"receipts":"","stale":false,"ts_ms":1796673358338}
 PASS A4
 ===== A5. Privacy and access control =====
 no coordinate pattern in /api/insights
@@ -96,7 +96,7 @@ Rules-based                  HTTP 422 {"accepted":false,"reasons":["only QNX wri
 unknown word                 HTTP 422 {"accepted":false,"reasons":["word 'zorblax' is not in the allowed vocabulary","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 capital mid-sentence         HTTP 422 {"accepted":false,"reasons":["capitalised word 'Cloud' is not allowed here","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 --- R2b: CPT-1/2/3 vocabulary trim (frequency, implicit quantities, location nouns) ---
-R2b control                    HTTP 200 {"accepted":true,"insight":{"id":"I18","source":"ai","facts":"F1","text":"The cloud reads 84 signed receipts on 7 nights (from receipt #110)","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":213,"receipts":"#110-#211","stale":false,"ts_ms":1796662569548}}
+R2b control                    HTTP 200 {"accepted":true,"insight":{"id":"I18","source":"ai","facts":"F1","text":"The cloud reads 84 signed receipts on 7 nights (from receipt #110)","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":213,"receipts":"#110-#211","stale":false,"ts_ms":1796673364683}}
 CPT-1 frequency: daily       HTTP 422 {"accepted":false,"reasons":["word 'daily' may not come right after a rendered value","word 'daily' is not in the allowed vocabulary","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 CPT-1 frequency: nightly     HTTP 422 {"accepted":false,"reasons":["word 'nightly' may not come right after a rendered value","word 'nightly' is not in the allowed vocabulary","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 CPT-1 frequency: hourly      HTTP 422 {"accepted":false,"reasons":["word 'hourly' may not come right after a rendered value","word 'hourly' is not in the allowed vocabulary","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
@@ -115,7 +115,7 @@ CPT-2 implicit: mostly       HTTP 422 {"accepted":false,"reasons":["word 'mostly
 CPT-3 location: home         HTTP 422 {"accepted":false,"reasons":["word 'home' is not in the allowed vocabulary","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 CPT-3 location: address      HTTP 422 {"accepted":false,"reasons":["word 'address' is not in the allowed vocabulary","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 --- R3: quantifiers, rate words, symbols, label contradiction, gendered wording ---
-R3-01 control                  HTTP 200 {"accepted":true,"insight":{"id":"I19","source":"ai","facts":"F1","text":"The cloud reads 84 signed receipts on 7 nights (from receipt #110)","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":213,"receipts":"#110-#211","stale":false,"ts_ms":1796662571664}}
+R3-01 control                  HTTP 200 {"accepted":true,"insight":{"id":"I19","source":"ai","facts":"F1","text":"The cloud reads 84 signed receipts on 7 nights (from receipt #110)","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":213,"receipts":"#110-#211","stale":false,"ts_ms":1796673366226}}
 R3-01 rate: each night       HTTP 422 {"accepted":false,"reasons":["word 'each' may not come right after a rendered value","word 'each' is not in the allowed vocabulary","time word 'night' in a sentence with a rendered value (no rates)","time word 'night' in an insight with a rendered value (no rates, G3)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 R3-01 rate: a night          HTTP 422 {"accepted":false,"reasons":["word 'a' may not come right after a rendered value","unit 'night' after a rendered value (placeholders include their unit)","time word 'night' in an insight with a rendered value (no rates, G3)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 R3-01 rate: per night        HTTP 422 {"accepted":false,"reasons":["word 'per' may not come right after a rendered value","word 'per' is not in the allowed vocabulary","unit 'night' after a rendered value (placeholders include their unit)","time word 'night' in an insight with a rendered value (no rates, G3)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
@@ -126,14 +126,14 @@ R3-01 quantifier: up to      HTTP 422 {"accepted":false,"reasons":["word 'up' is
 R3-01 quantifier: another    HTTP 422 {"accepted":false,"reasons":["word 'another' is not in the allowed vocabulary","word 'another' may not come right before a rendered value","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 R3-01 symbol: greater-than   HTTP 422 {"accepted":false,"reasons":["symbol '>' is not allowed (punctuation allow-list)","value {F1.count} must stand alone (no sign, hyphen or letter touching it)"]}
 R3-01 symbol: tilde          HTTP 422 {"accepted":false,"reasons":["symbol '~' is not allowed (punctuation allow-list)","value {F1.count} must stand alone (no sign, hyphen or letter touching it)"]}
-R3-02 control                  HTTP 200 {"accepted":true,"insight":{"id":"I20","source":"ai","facts":"F1","text":"The cloud reads 84 signed receipts on 7 nights (from receipt #110)","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":213,"receipts":"#110-#211","stale":false,"ts_ms":1796662572756}}
+R3-02 control                  HTTP 200 {"accepted":true,"insight":{"id":"I20","source":"ai","facts":"F1","text":"The cloud reads 84 signed receipts on 7 nights (from receipt #110)","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":213,"receipts":"#110-#211","stale":false,"ts_ms":1796673367154}}
 R3-02 label: real            HTTP 422 {"accepted":false,"reasons":["word 'real' is not in the allowed vocabulary","negation or hedging word 'not' is not allowed (G1)","word 'synthetic' is not in the allowed vocabulary","clause 1 has no value: free prose is not allowed in an insight (G6)","clause 2 does not match an allowed value pattern (subject verb value window citation)"]}
 R3-02 label: synthetic       HTTP 422 {"accepted":false,"reasons":["word 'synthetic' is not in the allowed vocabulary","clause 1 has no value: free prose is not allowed in an insight (G6)","clause 2 does not match an allowed value pattern (subject verb value window citation)"]}
 R3-02 label: simulated       HTTP 422 {"accepted":false,"reasons":["word 'simulated' is not in the allowed vocabulary","clause 1 has no value: free prose is not allowed in an insight (G6)","clause 2 does not match an allowed value pattern (subject verb value window citation)"]}
 R3-02 label: demo            HTTP 422 {"accepted":false,"reasons":["word 'demo' is not in the allowed vocabulary","clause 1 has no value: free prose is not allowed in an insight (G6)","clause 2 does not match an allowed value pattern (subject verb value window citation)"]}
 R3-02 label: live            HTTP 422 {"accepted":false,"reasons":["word 'live' is not in the allowed vocabulary","clause 1 has no value: free prose is not allowed in an insight (G6)","clause 2 does not match an allowed value pattern (subject verb value window citation)"]}
 R3-02 label: actually        HTTP 422 {"accepted":false,"reasons":["word 'actually' is not in the allowed vocabulary","word 'actually' may not come right before a rendered value","unit 'reads' after a rendered value (placeholders include their unit)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
-R3-03 control                  HTTP 200 {"accepted":true,"insight":{"id":"I21","source":"ai","facts":"F1","text":"The cloud reads 84 signed receipts on 7 nights (from receipt #110)","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":213,"receipts":"#110-#211","stale":false,"ts_ms":1796662573389}}
+R3-03 control                  HTTP 200 {"accepted":true,"insight":{"id":"I21","source":"ai","facts":"F1","text":"The cloud reads 84 signed receipts on 7 nights (from receipt #110)","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":213,"receipts":"#110-#211","stale":false,"ts_ms":1796673367709}}
 R3-03 gendered: she          HTTP 422 {"accepted":false,"reasons":["word 'she' is not in the allowed vocabulary","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 R3-03 accusation: someone    HTTP 422 {"accepted":false,"reasons":["word 'someone' is not in the allowed vocabulary","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 R3-03 accusation: anyone     HTTP 422 {"accepted":false,"reasons":["word 'anyone' is not in the allowed vocabulary","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
@@ -146,21 +146,21 @@ citation then unit           HTTP 422 {"accepted":false,"reasons":["unit 'times'
 hour then unit               HTTP 422 {"accepted":false,"reasons":["word 'until' may not come right before a rendered value","unit 'times' after a rendered value (placeholders include their unit)","word 'under' is not in the allowed vocabulary","word 'under' may not come right before a rendered value","time word 'times' in an insight with a rendered value (no rates, G3)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 unit across a comma          HTTP 422 {"accepted":false,"reasons":["word 'under' is not in the allowed vocabulary","word 'under' may not come right before a rendered value","unit 'times' after a rendered value (placeholders include their unit)","word 'over' is not in the allowed vocabulary","time word 'times' in an insight with a rendered value (no rates, G3)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 --- R2-02: a long accepted verdict is never truncated ---
-long accepted insight (511 chars): HTTP 200, 752 bytes, ends with: "receipts":"#110-#211","stale":false,"ts_ms":1796662574310}}
+long accepted insight (511 chars): HTTP 200, 752 bytes, ends with: "receipts":"#110-#211","stale":false,"ts_ms":1796673368670}}
 PASS A7
 ===== A8. R2-03 a live overnight receipt keeps the synthetic label (mixed) =====
-now_ms=1796662574382 local_ms_of_day=14174382 (03:56 local)
-shifted CLOCK_REALTIME by -12374397 ms
-now_ms=1796650200070 local_ms_of_day=1800070 (00:30 local)
-shifted CLOCK_REALTIME by 12374397 ms
-now_ms=1796662578530 local_ms_of_day=14178530 (03:56 local)
+now_ms=1796673368740 local_ms_of_day=24968740 (06:56 local)
+shifted CLOCK_REALTIME by -23168750 ms
+now_ms=1796650200064 local_ms_of_day=1800064 (00:30 local)
+shifted CLOCK_REALTIME by 23168750 ms
+now_ms=1796673372863 local_ms_of_day=24972863 (06:56 local)
 {"facts":[{"id":"F1","kind":"overnight_polling","client":"cloud","count":85,"nights":7,"window_start_h":0,"window_end_h":5,"first_ts_ms":1796131200000,"last_ts_ms":1796657520000,"seq_from":110,"seq_to":216,"synthetic":true,"mixed":true,"count_synthetic":84,"count_live":1,"chain_verified":true,"source":"ledger","evidence":"signed-receipts"
 
-{"id":"R1","source":"rules","facts":"F1","text":"Rule-based summary (synthetic demo week, plus 1 live signed receipt from this car): The cloud service received 85 signed receipts on 7 nights between midnight and 5 am (receipts #110 to #216).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":218,"receipts":"#110-#216","stale":false,"ts_ms":1796662578620}
+{"id":"R1","source":"rules","facts":"F1","text":"Rule-based summary (synthetic demo week, plus 1 live signed receipt from this car): The cloud service received 85 signed receipts on 7 nights between midnight and 5 am (receipts #110 to #216).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":218,"receipts":"#110-#216","stale":false,"ts_ms":1796673372950}
 PASS A8
 ===== A9. R2-06/R3-06 F1 scoped to current session; time-of-day independent; trap cleanup =====
 shifted CLOCK_REALTIME by 86400000 ms
-{"facts":[{"id":"F1","kind":"overnight_polling","client":"cloud","count":84,"nights":7,"window_start_h":0,"window_end_h":5,"first_ts_ms":1796217600000,"last_ts_ms":1796743920000,"seq_from":224,"seq_to":325,"synthetic":true,"mixed":false,"count_synthetic":84,"count_live":0,"chain_verified":true,"source":"ledger","evidence":"signed-receipts"
+{"facts":[{"id":"F1","kind":"overnight_polling","client":"cloud","count":84,"nights":7,"window_start_h":0,"window_end_h":5,"first_ts_ms":1796217600000,"last_ts_ms":1796743920000,"seq_from":222,"seq_to":323,"synthetic":true,"mixed":false,"count_synthetic":84,"count_live":0,"chain_verified":true,"source":"ledger","evidence":"signed-receipts"
 
 after a next-day demo-reset + seed: F1 nights=7 count=84 live=0
 shifted CLOCK_REALTIME by -86400000 ms
@@ -172,10 +172,10 @@ rules text starts 'A': An unknown device (uid 271) made 3 location requests; sta
 All rules insights start with an uppercase letter after the prefix; no '1 <plural>'.
 PASS A10
 ===== A11. R3-FIX: AUDIT-R3 section 3 bypasses (slot rules V1-V4 + vocabulary trim) =====
-control F1                   HTTP 200 {"accepted":true,"insight":{"id":"I23","source":"ai","facts":"F1","text":"The cloud received 84 signed receipts on 7 nights (from receipt #330).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":433,"receipts":"#330-#431","stale":false,"ts_ms":1796662579900}}
-control F1 hours             HTTP 200 {"accepted":true,"insight":{"id":"I24","source":"ai","facts":"F1","text":"Between midnight and 5 am, the cloud received 84 signed receipts on 7 nights.","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":433,"receipts":"#330-#431","stale":false,"ts_ms":1796662580040}}
-control F2                   HTTP 200 {"accepted":true,"insight":{"id":"I25","source":"ai","facts":"F2","text":"unknown-1 was seen on 9 trips across 4 days.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":433,"receipts":"","stale":false,"ts_ms":1796662580136}}
-control F3                   HTTP 200 {"accepted":true,"insight":{"id":"I26","source":"ai","facts":"F3","text":"An unknown device (uid 271) made 4 location requests.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":433,"receipts":"","stale":false,"ts_ms":1796662580217}}
+control F1                   HTTP 200 {"accepted":true,"insight":{"id":"I23","source":"ai","facts":"F1","text":"The cloud received 84 signed receipts on 7 nights (from receipt #328).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":432,"receipts":"#328-#429","stale":false,"ts_ms":1796673374077}}
+control F1 hours             HTTP 200 {"accepted":true,"insight":{"id":"I24","source":"ai","facts":"F1","text":"Between midnight and 5 am, the cloud received 84 signed receipts on 7 nights.","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":432,"receipts":"#328-#429","stale":false,"ts_ms":1796673374167}}
+control F2                   HTTP 200 {"accepted":true,"insight":{"id":"I25","source":"ai","facts":"F2","text":"unknown-1 was seen on 9 trips across 4 days.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":432,"receipts":"","stale":false,"ts_ms":1796673374247}}
+control F3                   HTTP 200 {"accepted":true,"insight":{"id":"I26","source":"ai","facts":"F3","text":"An unknown device (uid 271) made 3 location requests.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":432,"receipts":"","stale":false,"ts_ms":1796673374343}}
 R3 hyphen control (prose)    HTTP 422 {"accepted":false,"reasons":["clause 2 has no value: free prose is not allowed in an insight (G6)"]}
 --- V1: a value stands alone; '-' only between letters ---
 punct minus                  HTTP 422 {"accepted":false,"reasons":["'-' is allowed only between two letters (no minus sign)","value {F1.count} must stand alone (no sign, hyphen or letter touching it)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
@@ -233,15 +233,15 @@ symbol once                  HTTP 422 {"accepted":false,"reasons":["symbol '>' i
 symbol reasons in that verdict: 1
 PASS A11
 ===== A12. R4: AUDIT-R3-r2 section 2 bypasses (positive grammar G, G1-G5) =====
-F1 receipts now #330..#431
-R4 control template          HTTP 200 {"accepted":true,"insight":{"id":"I27","source":"ai","facts":"F1","text":"The cloud received 84 signed receipts on 7 nights (from receipt #330).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":433,"receipts":"#330-#431","stale":false,"ts_ms":1796662584901}}
-R4 control window+range      HTTP 200 {"accepted":true,"insight":{"id":"I28","source":"ai","facts":"F1","text":"The cloud service received 84 signed receipts on 7 nights between midnight and 5 am (receipts #330 to #431).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":433,"receipts":"#330-#431","stale":false,"ts_ms":1796662585031}}
-R4 control literal range     HTTP 200 {"accepted":true,"insight":{"id":"I29","source":"ai","facts":"F1","text":"The cloud read the car's location on 7 nights (receipts #330 to #431).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":433,"receipts":"#330-#431","stale":false,"ts_ms":1796662585123}}
-R4 control F2 subject        HTTP 200 {"accepted":true,"insight":{"id":"I30","source":"ai","facts":"F2","text":"An unknown tag (unknown-1) was seen on 9 trips across 4 days.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":433,"receipts":"","stale":false,"ts_ms":1796662585203}}
-R4 control F3 device         HTTP 200 {"accepted":true,"insight":{"id":"I31","source":"ai","facts":"F3","text":"unknown-dongle (uid 271) made 4 location requests.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":433,"receipts":"","stale":false,"ts_ms":1796662585282}}
+F1 receipts now #328..#429
+R4 control template          HTTP 200 {"accepted":true,"insight":{"id":"I27","source":"ai","facts":"F1","text":"The cloud received 84 signed receipts on 7 nights (from receipt #328).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":432,"receipts":"#328-#429","stale":false,"ts_ms":1796673378552}}
+R4 control window+range      HTTP 200 {"accepted":true,"insight":{"id":"I28","source":"ai","facts":"F1","text":"The cloud service received 84 signed receipts on 7 nights between midnight and 5 am (receipts #328 to #429).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":432,"receipts":"#328-#429","stale":false,"ts_ms":1796673378629}}
+R4 literal range (was control) HTTP 422 {"accepted":false,"reasons":["literal receipt numbers are not allowed; cite [#{F1.seq_from}] or [#{F1.seq_to}]","literal receipt numbers are not allowed; cite [#{F1.seq_from}] or [#{F1.seq_to}]"]}
+R4 control F2 subject        HTTP 200 {"accepted":true,"insight":{"id":"I29","source":"ai","facts":"F2","text":"An unknown tag (unknown-1) was seen on 9 trips across 4 days.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":432,"receipts":"","stale":false,"ts_ms":1796673378791}}
+R4 control F3 device         HTTP 200 {"accepted":true,"insight":{"id":"I30","source":"ai","facts":"F3","text":"unknown-dongle (uid 271) made 4 location requests.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":432,"receipts":"","stale":false,"ts_ms":1796673378866}}
 R4 prose + value (G6)        HTTP 422 {"accepted":false,"reasons":["clause 1 has no value: free prose is not allowed in an insight (G6)"]}
 R4 prose back-reference      HTTP 422 {"accepted":false,"reasons":["clause 2 has no value: free prose is not allowed in an insight (G6)"]}
-R4 control three facts       HTTP 200 {"accepted":true,"insight":{"id":"I32","source":"ai","facts":"F1,F2,F3","text":"The cloud received 84 signed receipts on 7 nights. unknown-1 was seen on 9 trips across 4 days. An unknown device (uid 271) made 4 location requests.","verified":"numbers-and-receipts","synthetic":true,"evidence":"mixed","chain_head":433,"receipts":"#330-#431","stale":false,"ts_ms":1796662585530}}
+R4 control three facts       HTTP 200 {"accepted":true,"insight":{"id":"I31","source":"ai","facts":"F1,F2,F3","text":"The cloud received 84 signed receipts on 7 nights. unknown-1 was seen on 9 trips across 4 days. An unknown device (uid 271) made 4 location requests.","verified":"numbers-and-receipts","synthetic":true,"evidence":"mixed","chain_head":432,"receipts":"#328-#429","stale":false,"ts_ms":1796673379107}}
 --- negation (G1) ---
 neg not received             HTTP 422 {"accepted":false,"reasons":["negation or hedging word 'not' is not allowed (G1)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 neg did not see              HTTP 422 {"accepted":false,"reasons":["negation or hedging word 'not' is not allowed (G1)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
@@ -280,7 +280,60 @@ misattribute F2              HTTP 422 {"accepted":false,"reasons":["an F2/F3 val
 reorder hours                HTTP 422 {"accepted":false,"reasons":["hour window must run {F1.window_start_h} to {F1.window_end_h} (G5)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 reorder hours 2              HTTP 422 {"accepted":false,"reasons":["hour window must run {F1.window_start_h} to {F1.window_end_h} (G5)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 reorder seq                  HTTP 422 {"accepted":false,"reasons":["receipt range must run from the lower to the higher receipt (G5)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
-reorder seq literal          HTTP 422 {"accepted":false,"reasons":["receipt range must run from the lower to the higher receipt (G5)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+reorder seq literal          HTTP 422 {"accepted":false,"reasons":["literal receipt numbers are not allowed; cite [#{F1.seq_from}] or [#{F1.seq_to}]","literal receipt numbers are not allowed; cite [#{F1.seq_from}] or [#{F1.seq_to}]","receipt range must run from the lower to the higher receipt (G5)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
 PASS A12
+===== A13. R4: Codex-1 adversarial review (CODEX-R3FIX-adversarial.md R3F-01..07) =====
+--- R3F-01 actor / action / direction ---
+R3F-01 other actor           HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-01 reversed direction    HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-01 cloud sent            HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-01 requested as disclosure HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-01 collected             HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-01 person + citation     HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-01 device received requests HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-01 F3 count to cloud     HTTP 422 {"accepted":false,"reasons":["an F2/F3 value may not share a sentence with 'cloud' (G4)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-01 F1 count to tag       HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-01 F1 count to device    HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+--- R3F-02 quantity drift / role swap ---
+R3F-02 nights as count       HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-02 days as trips         HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-02 component + total     HTTP 422 {"accepted":false,"reasons":["only one of {F1.count}/{F1.count_live}/{F1.count_synthetic} per insight (G2)"]}
+R3F-02 F1 and F2 one sentence HTTP 422 {"accepted":false,"reasons":["an F2/F3 value may not share a sentence with 'cloud' (G4)"]}
+R3F-02 bound                 HTTP 422 {"accepted":false,"reasons":["word 'most' is not in the allowed vocabulary","word 'most' may not come right before a rendered value","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+--- R3F-03 time / rate by order and punctuation ---
+R3F-03 window without nights HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-03 window without nights 2 HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-03 front-loaded recency  HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-03 front-loaded night    HTTP 422 {"accepted":false,"reasons":["time word 'night' in an insight with a rendered value (no rates, G3)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-03 parking frame         HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-03 later clause          HTTP 422 {"accepted":false,"reasons":["clause 2 has no value: free prose is not allowed in an insight (G6)"]}
+--- R3F-04 personal allegations ---
+R3F-04 your location         HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-04 your car's location   HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-04 a person              HTTP 422 {"accepted":false,"reasons":["word 'partner' is not in the allowed vocabulary","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-04 still tracking        HTTP 422 {"accepted":false,"reasons":["word 'tracking' is not in the allowed vocabulary","clause 1 has no value: free prose is not allowed in an insight (G6)","clause 2 does not match an allowed value pattern (subject verb value window citation)"]}
+--- R3F-05 / R3F-06 receipts ---
+R3F-05 literal genuine receipt HTTP 422 {"accepted":false,"reasons":["literal receipt numbers are not allowed; cite [#{F1.seq_from}] or [#{F1.seq_to}]"]}
+R3F-05 same receipt twice    HTTP 422 {"accepted":false,"reasons":["{F1.seq_from} is used twice (one value, one mention)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-05 range of one receipt  HTTP 422 {"accepted":false,"reasons":["{F1.seq_from} is used twice (one value, one mention)","receipt range must run from the lower to the higher receipt (G5)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-05 bare receipt field    HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+R3F-06 signed literal        HTTP 422 {"accepted":false,"reasons":["literal receipt numbers are not allowed; cite [#{F1.seq_from}] or [#{F1.seq_to}]","malformed receipt citation"]}
+R3F-06 spaced literal        HTTP 422 {"accepted":false,"reasons":["literal receipt numbers are not allowed; cite [#{F1.seq_from}] or [#{F1.seq_to}]","malformed receipt citation"]}
+R3F-06 extra key             HTTP 400 {"ok":false,"error":"Expected {\"text\":\"...\"} (ASCII, <= 600 chars)"}
+R3F-06 decoy key first       HTTP 400 {"ok":false,"error":"Expected {\"text\":\"...\"} (ASCII, <= 600 chars)"}
+R3F-06 trailing data         HTTP 400 {"ok":false,"error":"Expected {\"text\":\"...\"} (ASCII, <= 600 chars)"}
+R3F-06 exact shape + spaces  HTTP 200 {"accepted":true,"insight":{"id":"I32","source":"ai","facts":"F1","text":"The cloud received 84 signed receipts on 7 nights.","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":432,"receipts":"#328-#429","stale":false,"ts_ms":1796673384777}}
+--- R3F-07 stale covers every cited field ---
+{"accepted":true,"insight":{"id":"I33","source":"ai","facts":"F3","text":"An unknown device (uid 271) made 4 location requests.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":434,"receipts":"","stale":false,"ts_ms":1796673385048}}
+{"id":"I33","source":"ai","facts":"F3","text":"An unknown device (uid 271) made 4 location requests.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":434,"receipts":"","stale":false,"ts_ms":1796673385048}
+{"device":"unknown-dongle","uid":271,"requests":4,"last_pid":"gps","status":"flagged"}
+{"ok":true}
+{"device":"unknown-dongle","uid":271,"requests":4,"last_pid":"gps","status":"blocked"}
+{"id":"I33","source":"ai","facts":"F3","text":"An unknown device (uid 271) made 4 location requests.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":434,"receipts":"","stale":true,"ts_ms":1796673385048}
+F3 requests before=4 after=4 (must be equal for the check to isolate the status change)
+{"ok":true,"pending":true}
+in-car confirm: switch to OBD unblock (request seq=434, 14973 ms left)
+committed: OBD unblock
+PASS A13
 T-AI-1 acceptance suite complete.
-### exit=0 (28 s)
+### exit=0 (29 s)

@@ -551,8 +551,8 @@ Evidence: `test/R4_RESULTS.md` and raw logs in `test/logs/r4/`. Source: `detect.
 
 | Fact | Allowed clause |
 |---|---|
-| F1 (cloud polling, signed receipts) | `[Between {F1.window_start_h} and {F1.window_end_h},] the cloud [service\|provider\|server\|app] (received\|reads\|read\|collected\|requested\|got) {F1.count\|count_live\|count_synthetic}` + MODS, or the same subject + `(read\|…\|polled\|accessed) (the car's\|this car's\|your car's\|your\|the) location` + MODS |
-| | MODS, each at most once, any order: `on {F1.nights}` · `between {F1.window_start_h} and {F1.window_end_h}` · `([from] receipt [#…])` · `([from] receipts [#a] to [#b])` with a < b |
+| F1 (cloud polling, signed receipts) | `[Between {F1.window_start_h} and {F1.window_end_h},] the cloud [service\|provider\|server\|app] (received\|reads\|read) {F1.count\|count_live\|count_synthetic}` + MODS (a window on a count requires `on {F1.nights}`), or the same subject + `(received\|reads\|read) (the car's\|this car's) location` + MODS |
+| | MODS, each at most once, any order: `on {F1.nights}` · `between {F1.window_start_h} and {F1.window_end_h}` · `([from] receipt [#{F1.seq_from}\|{F1.seq_to}])` · `([from] receipts [#{F1.seq_from}] to [#{F1.seq_to}])`. **No literal receipt numbers** from the AI |
 | F2 (BLE simulator) | `({F2.tag} \| an/the unknown tag/tracker [({F2.tag})]) (was seen on\|was detected on\|appeared on) {F2.trips} [(across\|on) {F2.days}]` |
 | F3 (OBD simulator) | `({F3.device} \| an/the unknown device/dongle) [({F3.uid})] (made\|sent) {F3.requests}` |
 
@@ -580,3 +580,13 @@ Evidence: `test/R4_RESULTS.md` and raw logs in `test/logs/r4/`. Source: `detect.
 - `run_r3fix.sh` now bounds `days` against system uptime from `tt_ai_probe uptime` (CLOCK_MONOTONIC, the clock `ble_sim` uses).
 - The hard-coded "fresh boot" text is gone.
 - Trips still follow the simulator cadence and are not capped.
+
+**Codex-1 review (CODEX-R3FIX-adversarial.md), referee classes R3F-01..07, closed in R4 (`0e841f8`):**
+- **R3F-01/04:** F1 has one action (`received\|reads\|read`) and no personal object.
+- **R3F-03:** a window on a count needs `on {F1.nights}`.
+- **R3F-05/06:**
+  - AI citations are placeholders only; `[#123]`, `[#+123]` and `[# 123]` are rejected.
+  - `POST /api/insights` takes exactly `{"text":"…"}` (`tt_httpd.c` `parse_insight_text`).
+- **R3F-07:** `fact_sig` covers every field of the cited facts plus `chain_ok`, so an F3 status change marks an F3 insight stale.
+- **Tests:** `run_ai.sh` A13 and `test/r4_probe_codex.sh` (non-failing; it accepted 9/31 on the pre-fix build and 0/31 after).
+- **Not changed (non-referee, need their own tickets):** R3F-09, R3F-10, R3F-12, R3F-13, R3F-14 and R3F-15.

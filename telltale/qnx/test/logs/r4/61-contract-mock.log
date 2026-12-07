@@ -1,4 +1,4 @@
-### contract mock PORT=9196 git b124989 2026-12-07T17:05:44Z
+### contract mock PORT=9196 git a6b7352 2026-12-07T20:05:32Z
 Loading schemas...
   ✓ state.schema.json
   ✓ disclosure.schema.json
@@ -36,7 +36,6 @@ Testing GET /api/ledger/verify...
 
 Testing GET /api/history...
   ✓ Valid
-[telltale-mock] explainer insight rejected {"accepted":false,"reasons":["word 'parked' is not in the allowed vocabulary"]}
 
 Testing GET /api/facts...
   ✓ Valid
@@ -80,7 +79,6 @@ Testing AI refusal event contract compliance...
   ✓ Valid refusal
 
 Testing SSE /api/events for 20s...
-[telltale-mock] explainer insight rejected {"accepted":false,"reasons":["word 'parked' is not in the allowed vocabulary"]}
   Received 62 events
   SSE events: 62 passed, 0 failed
 

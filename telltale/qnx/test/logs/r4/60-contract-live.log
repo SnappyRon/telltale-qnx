@@ -1,4 +1,4 @@
-### contract live CONTRACT_URL=http://localhost:9091 CONTRACT_ALLOW_POST=1 git b124989 target B 2026-12-07T17:05:34Z
+### contract live CONTRACT_URL=http://localhost:9091 CONTRACT_ALLOW_POST=1 git a6b7352 target B 2026-12-07T20:05:21Z
 Loading schemas...
   ✓ state.schema.json
   ✓ disclosure.schema.json
@@ -79,10 +79,10 @@ Testing POST /api/control...
     ✓ Valid response
 
 Testing SSE /api/events for 10s...
-  Posted insight I34 during SSE sampling
-  Received 28 events
-  SSE events: 28 passed, 0 failed
-  SSE insight I34: valid {"type":"insight","id":"I34","source":"ai","facts":"F1","synthetic":true,"evidence":"signed-receipts","text":"The cloud reads 84 signed receipts on 7 nights (from receipt #1174)","ts_ms":1796663134545,"chain_head":1329,"receipts":"#1174-#1275","stale":false}
+  Posted insight I35 during SSE sampling
+  Received 26 events
+  SSE events: 26 passed, 0 failed
+  SSE insight I35: valid {"type":"insight","id":"I35","source":"ai","facts":"F1","synthetic":true,"evidence":"signed-receipts","text":"The cloud reads 84 signed receipts on 7 nights (from receipt #1238)","ts_ms":1796673922297,"chain_head":1393,"receipts":"#1238-#1339","stale":false}
 
 === CONTRACT VALIDATION SUMMARY ===
   ✓ GET /api/state
