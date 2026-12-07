@@ -62,23 +62,35 @@ static int mode_command(const char *mode)
     return tt_close(fd, tt_write_all(fd, command, strlen(command)));
 }
 
-/* C1: the in-car confirm. On the QNX console this stands in for the steering-
- * wheel button: run as root it drops to uid 205 first, so the kernel-verified
- * identity locd sees is the in-car one. Any other uid is refused by locd. */
+/* C1: the in-car confirm. On the QNX console this stands in for the in-car
+ * control: run as root it drops to uid 205 first; the kernel supplies that uid
+ * to locd, and locd refuses any other uid (at open, read and write). */
+#define CONFIRM_REPORTED (-2) /* refusal already printed; exit 3 */
+static int confirm_refused(void)
+{
+    /* R3A-07: printed for a refusal at open(), read() or write(). */
+    fputs("Refused: only the in-car control identity (uid 205) may confirm. Nothing changed.\n", stderr);
+    errno = EACCES;
+    return CONFIRM_REPORTED;
+}
+
 static int confirm(const char *expected)
 {
     if (geteuid() == 0 && tt_set_identity(TT_HMI) == -1)
         return -1;
     int fd = open(TT_CONFIRM, O_RDWR | O_CLOEXEC);
     if (fd == -1)
-        return -1;
+        return errno == EACCES ? confirm_refused() : -1;
     char text[160];
     ssize_t n;
     do {
         n = read(fd, text, sizeof text - 1);
     } while (n == -1 && errno == EINTR);
-    if (n <= 0)
-        return tt_close(fd, -1);
+    if (n <= 0) {
+        bool denied = n == -1 && errno == EACCES;
+        int status = tt_close(fd, -1);
+        return denied ? confirm_refused() : status;
+    }
     text[n] = '\0';
     char target[24];
     long long left = 0;
@@ -111,10 +123,8 @@ static int confirm(const char *expected)
         return tt_close(fd, -1);
     }
     if (tt_close(fd, tt_write_all(fd, command, (size_t)len)) == -1) {
-        int error = errno;
-        if (error == EACCES) {
-            fputs("Refused: only the in-car button (uid 205) can confirm\n", stderr);
-        }
+        if (errno == EACCES)
+            return confirm_refused();
         return -1;
     }
     printf("in-car confirm: switch to %s (request seq=%llu, %lld ms left)\n", target, seq, left);
@@ -213,6 +223,8 @@ int main(int argc, char **argv)
                         " | confirm [SEQ] | cancel | reset\n");
         return 2;
     }
+    if (result == CONFIRM_REPORTED)
+        return 3;
     if (result < 0) {
         int error = errno;
         perror(argv[1]);

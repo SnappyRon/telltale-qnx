@@ -53,6 +53,27 @@ static volatile sig_atomic_t stop_requested;
  * inheritance) guards children[] and the restart counters; it is held only for
  * short state updates, never across a blocking web operation. */
 static pthread_mutex_t sup_lock;
+
+/* C5-03 (R3A-05): every sup_lock take/give is checked. A failure (EINVAL,
+ * EDEADLK) is a programming error; it is logged, never silently ignored. */
+static void sup_lock_take(const char *where)
+{
+    int status = pthread_mutex_lock(&sup_lock);
+    if (status != EOK)
+        fprintf(stderr, "tt_super: %s: lock supervisor state: %s\n", where, strerror(status));
+}
+
+static void sup_lock_give(const char *where)
+{
+    int status = pthread_mutex_unlock(&sup_lock);
+    if (status != EOK)
+        fprintf(stderr, "tt_super: %s: unlock supervisor state: %s\n", where, strerror(status));
+}
+
+/* C5-02 (R3A-04): an event written from the web thread takes sup_lock, so it
+ * can never land between the supervisor's rotation copy and its ftruncate. */
+#define SUP_EVENT(...) do { sup_lock_take(__func__); tt_event(events_fd, __VA_ARGS__); \
+                            sup_lock_give(__func__); } while (0)
 enum { TT_PULSE_DEATH = _PULSE_CODE_MINAVAIL + 1 };
 static bool cloud_noncompliant;
 static bool planned_guardian_reset;
@@ -178,13 +199,23 @@ static int init_storage(void)
     return 0;
 }
 
+/* C5-01 (R3A-05): between fork() and execv() the child calls only
+ * async-signal-safe functions, so its error paths use write() with fixed
+ * text (no perror/fprintf/dprintf/strerror). */
+static void child_write(int fd, const char *text, size_t len)
+{
+    ssize_t n = write(fd, text, len);
+    (void)n; /* nothing more can be done on the way to _exit() */
+}
+#define CHILD_SAY(fd, lit) child_write((fd), "tt_super child: " lit "\n", sizeof "tt_super child: " lit "\n" - 1)
+
 static void exec_child(const struct child *child, int notify_fd,
                        const char *path, const char *descriptor, const char *option)
 {
     sigset_t empty;
     if (sigemptyset(&empty) == -1 || sigprocmask(SIG_SETMASK, &empty, NULL) == -1 ||
         set_priority(child->priority) == -1) {
-        perror("configure child signal mask and priority");
+        CHILD_SAY(STDERR_FILENO, "configure signal mask and priority failed");
         _exit(EXIT_FAILURE);
     }
 
@@ -193,7 +224,7 @@ static void exec_child(const struct child *child, int notify_fd,
         int status = procmgr_ability(0, grant | PROCMGR_AID_PATHSPACE,
                                      grant | PROCMGR_AID_CONNECTION, PROCMGR_AID_EOL);
         if (status != EOK) {
-            fprintf(stderr, "tt_super: grant crashd abilities: %s\n", strerror(status));
+            CHILD_SAY(STDERR_FILENO, "grant crashd abilities failed");
             _exit(EXIT_FAILURE);
         }
     }
@@ -201,7 +232,7 @@ static void exec_child(const struct child *child, int notify_fd,
         const unsigned grant = PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AOP_INHERIT_YES;
         int status = procmgr_ability(0, grant | PROCMGR_AID_PATHSPACE, PROCMGR_AID_EOL);
         if (status != EOK) {
-            fprintf(stderr, "tt_super: grant ble_sim abilities: %s\n", strerror(status));
+            CHILD_SAY(STDERR_FILENO, "grant ble_sim abilities failed");
             _exit(EXIT_FAILURE);
         }
     }
@@ -214,17 +245,17 @@ static void exec_child(const struct child *child, int notify_fd,
         null_fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
         err_log_fd = fcntl(STDERR_FILENO, F_DUPFD_CLOEXEC, 3);
         if (null_fd == -1 || err_log_fd == -1) {
-            perror("prepare child stdio isolation");
+            CHILD_SAY(STDERR_FILENO, "prepare stdio isolation failed");
             _exit(EXIT_FAILURE);
         }
     }
     if (tt_set_identity(child->uid) == -1) {
-        perror("set child identity");
+        CHILD_SAY(STDERR_FILENO, "set identity failed");
         _exit(EXIT_FAILURE);
     }
     if (null_fd != -1) {
         if (dup2(null_fd, STDOUT_FILENO) == -1 || dup2(null_fd, STDERR_FILENO) == -1) {
-            dprintf(err_log_fd, "tt_super: redirect child stdio: %s\n", strerror(errno));
+            CHILD_SAY(err_log_fd, "redirect stdio failed");
             _exit(EXIT_FAILURE);
         }
         if (null_fd > STDERR_FILENO && close(null_fd) == -1)
@@ -235,10 +266,10 @@ static void exec_child(const struct child *child, int notify_fd,
         (char *)path, (char *)(notify_fd >= 0 ? descriptor : child->role), (char *)option, NULL
     };
     execv(path, args);
-    if (err_log_fd != -1)
-        dprintf(err_log_fd, "tt_super: execv %s: %s\n", path, strerror(errno));
-    else
-        perror(path);
+    int fd = err_log_fd != -1 ? err_log_fd : STDERR_FILENO;
+    child_write(fd, "tt_super child: execv failed: ", sizeof "tt_super child: execv failed: " - 1);
+    child_write(fd, path, strlen(path)); /* strlen is async-signal-safe (POSIX.1-2016) */
+    child_write(fd, "\n", 1);
     _exit(EXIT_FAILURE);
 }
 
@@ -291,7 +322,7 @@ static pid_t spawn_child(struct child *child)
     pid_t pid = fork();
     if (pid == 0) {
         if (guardian && close(pipe_fds[0]) == -1) {
-            perror("close child readiness reader");
+            CHILD_SAY(STDERR_FILENO, "close readiness reader failed");
             _exit(EXIT_FAILURE);
         }
         exec_child(child, child_notify_fd, path, descriptor, option);
@@ -485,10 +516,10 @@ static int run_ledger_verify(struct tt_sup_rep *rep)
     rep->entries = chain.entries;
     rep->bad_entry = status == 0 ? -1 : (int64_t)chain.entries;
     if (status == 0)
-        tt_event(events_fd, "{\"type\":\"ledger_verify\",\"ok\":true,\"entries\":%" PRIu64
+        SUP_EVENT("{\"type\":\"ledger_verify\",\"ok\":true,\"entries\":%" PRIu64
                  ",\"bad_entry\":null}", chain.entries);
     else
-        tt_event(events_fd, "{\"type\":\"ledger_verify\",\"ok\":false,\"entries\":%" PRIu64
+        SUP_EVENT("{\"type\":\"ledger_verify\",\"ok\":false,\"entries\":%" PRIu64
                  ",\"bad_entry\":%" PRIu64 "}", chain.entries, chain.entries);
     return EOK;
 }
@@ -512,8 +543,7 @@ static void log_super_refusal(uid_t uid, uint16_t op)
             (unsigned)op, (unsigned)uid);
     int64_t ts = tt_ms(CLOCK_REALTIME);
     if (ts >= 0)
-        tt_event(events_fd,
-                 "{\"type\":\"refusal\",\"client\":\"uid-%u\",\"reason\":\"unknown-app\",\"ts_ms\":%" PRId64 "}",
+        SUP_EVENT("{\"type\":\"refusal\",\"client\":\"uid-%u\",\"reason\":\"unknown-app\",\"ts_ms\":%" PRId64 "}",
                  (unsigned)uid, ts);
 }
 
@@ -542,7 +572,7 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
         return;
     }
 
-    (void)pthread_mutex_lock(&sup_lock);
+    sup_lock_take(__func__);
     struct tt_sup_rep rep = {
         .status = EOK,
         .guardian_pid = (int32_t)children[0].pid,
@@ -551,7 +581,7 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
         .uptime_s = (now - boot_ms) / 1000 < 1 ? 1 : (now - boot_ms) / 1000,
         .bad_entry = -1
     };
-    (void)pthread_mutex_unlock(&sup_lock);
+    sup_lock_give(__func__);
 
     switch (op) {
     case TT_SUP_STATUS:
@@ -568,28 +598,27 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
         break;
     }
     case TT_SUP_KILL_GUARDIAN:
-        (void)pthread_mutex_lock(&sup_lock);
+        sup_lock_take(__func__);
         planned_guardian_reset = false;
         children[0].failures = 0;
         if (children[0].pid > 0 && kill(children[0].pid, SIGKILL) == -1 && errno != ESRCH)
             status = errno;
-        (void)pthread_mutex_unlock(&sup_lock);
+        sup_lock_give(__func__);
         break; /* the supervisor sees the death (pulse) and restarts locd */
     case TT_SUP_CLOUD_NONCOMPLIANT:
-        (void)pthread_mutex_lock(&sup_lock);
+        sup_lock_take(__func__);
         if (!cloud_noncompliant) {
             cloud_noncompliant = true;
             restart_cloud_child(now);
         }
-        (void)pthread_mutex_unlock(&sup_lock);
+        sup_lock_give(__func__);
         break;
     case TT_SUP_HTTP_REFUSAL: {
         const char *why = safe_detail(req->detail, sizeof req->detail) ? req->detail : "g0-04";
         fprintf(stderr, "tt_super: tt_httpd rejected an HTTP request (%s)\n", why); /* G1-01: GETs too */
         int64_t ts = tt_ms(CLOCK_REALTIME);
         if (ts >= 0)
-            tt_event(events_fd,
-                     "{\"type\":\"refusal\",\"client\":\"http-control\",\"reason\":\"unknown-app\",\"ts_ms\":%" PRId64 "}",
+            SUP_EVENT("{\"type\":\"refusal\",\"client\":\"http-control\",\"reason\":\"unknown-app\",\"ts_ms\":%" PRId64 "}",
                      ts);
         break;
     }
@@ -604,19 +633,18 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
             rep.verify_ok = 0;
             rep.entries = entries;
             rep.bad_entry = (int64_t)bad;
-            tt_event(events_fd,
-                     "{\"type\":\"ledger_verify\",\"ok\":false,\"entries\":%" PRIu64
-                     ",\"bad_entry\":%" PRIu64 "}", entries, bad);
+            SUP_EVENT("{\"type\":\"ledger_verify\",\"ok\":false,\"entries\":%" PRIu64
+                      ",\"bad_entry\":%" PRIu64 "}", entries, bad);
         }
         break;
     }
     case TT_SUP_RESET_DEMO:
-        (void)pthread_mutex_lock(&sup_lock);
+        sup_lock_take(__func__);
         if (cloud_noncompliant) {
             cloud_noncompliant = false;
             restart_cloud_child(now);
         }
-        (void)pthread_mutex_unlock(&sup_lock);
+        sup_lock_give(__func__);
         /* C2 (Captain, Dec 5): a reset must never loosen privacy, so it neither
          * unblocks a flagged OBD dongle (obd_gw keeps its block state) nor writes
          * the mode. locd is the single writer of the mode and its runtime files:
@@ -629,11 +657,11 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
                 break;
             }
         }
-        (void)pthread_mutex_lock(&sup_lock);
+        sup_lock_take(__func__);
         guardian_restarts = 0;
         last_restart_ms = -1;
         publish_super_state();
-        (void)pthread_mutex_unlock(&sup_lock);
+        sup_lock_give(__func__);
         status = run_ledger_verify(&rep);
         rep.guardian_restarts = 0;
         rep.last_restart_ms = -1;
@@ -655,8 +683,9 @@ static void handle_super_msg(rcvid_t rcvid, const struct tt_sup_req *req,
 /* G1-02 / C5-lite: the web channel. name_attach() creates an ordinary channel (no
  * _NTO_CHF_FIXED_PRIORITY), so QNX message-driven priority inheritance runs
  * this thread at the priority of the client it is serving - tt_httpd's 10 -
- * below locd (25), instead of the supervisor's FIFO 30. C5-02: sup_lock guards
- * web thread's event-log writes (tt_event). */
+ * below locd (25), instead of the supervisor's FIFO 30. C5-02: every event the
+ * web thread writes goes through SUP_EVENT (under sup_lock); only the
+ * supervisor thread rotates the log, also under sup_lock. */
 static void *web_loop(void *arg)
 {
     name_attach_t *web = arg;
@@ -679,15 +708,6 @@ static void *web_loop(void *arg)
         }
         int64_t now = tt_ms(CLOCK_MONOTONIC);
         handle_super_msg(rcvid, &input.req, &info, now < 0 ? boot_ms : now);
-
-        /* C5-03: check pthread_mutex_lock return; log on failure. */
-        int status = pthread_mutex_lock(&sup_lock);
-        if (status != EOK)
-            fprintf(stderr, "tt_super: web thread lock failed: %s\n", strerror(status));
-        maybe_rotate_events();
-        status = pthread_mutex_unlock(&sup_lock);
-        if (status != EOK)
-            fprintf(stderr, "tt_super: web thread unlock failed: %s\n", strerror(status));
     }
     return NULL;
 }
@@ -696,6 +716,8 @@ static int start_web_thread(name_attach_t *web)
 {
     pthread_attr_t attr;
     int status = pthread_attr_init(&attr);
+    if (status != EOK)
+        return status;
     struct sched_param low = {.sched_priority = TT_OTHER_PRIO};
     if (status == EOK)
         status = pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
@@ -705,13 +727,13 @@ static int start_web_thread(name_attach_t *web)
         status = pthread_attr_setschedparam(&attr, &low);
     /* Signals (SIGCHLD, SIGTERM) belong to the supervisor thread. */
     sigset_t block, old;
-    (void)sigemptyset(&block);
-    (void)sigaddset(&block, SIGCHLD);
-    (void)sigaddset(&block, SIGTERM);
-    (void)sigaddset(&block, SIGINT);
+    if (status == EOK && (sigemptyset(&block) == -1 || sigaddset(&block, SIGCHLD) == -1 ||
+                          sigaddset(&block, SIGTERM) == -1 || sigaddset(&block, SIGINT) == -1))
+        status = errno;
     pthread_t tid;
-    status = pthread_sigmask(SIG_BLOCK, &block, &old);
     if (status != EOK) {
+        fprintf(stderr, "tt_super: web thread attributes: %s\n", strerror(status));
+    } else if ((status = pthread_sigmask(SIG_BLOCK, &block, &old)) != EOK) {
         fprintf(stderr, "tt_super: pthread_sigmask failed: %s\n", strerror(status));
     } else {
         status = pthread_create(&tid, &attr, web_loop, web);
@@ -719,7 +741,9 @@ static int start_web_thread(name_attach_t *web)
         if (unmask_status != EOK)
             fprintf(stderr, "tt_super: pthread_sigmask unmask failed: %s\n", strerror(unmask_status));
     }
-    (void)pthread_attr_destroy(&attr);
+    int destroy_status = pthread_attr_destroy(&attr);
+    if (destroy_status != EOK)
+        fprintf(stderr, "tt_super: pthread_attr_destroy: %s\n", strerror(destroy_status));
     return status;
 }
 
@@ -776,7 +800,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "tt_super: init supervisor lock\n");
         return EXIT_FAILURE;
     }
-    (void)pthread_mutexattr_destroy(&mattr);
+    if (pthread_mutexattr_destroy(&mattr) != EOK)
+        fprintf(stderr, "tt_super: pthread_mutexattr_destroy failed\n");
 
     /* G1-02: the supervisor's own channel is private (unnamed): only process
      * deaths and its own timeouts wake it. Web actions use the named channel. */

@@ -547,7 +547,60 @@ static const char *const acronyms[] = {"AI", "GPS", "ID", "OBD", "QNX", "SOS"};
 static const char *const unit_words[] = {
     "time", "times", "night", "nights", "trip", "trips", "day", "days", "request", "requests",
     "receipt", "receipts", "read", "reads", "poll", "polls", "visit", "visits", "uid", "am", "pm",
+    /* R3-FIX (R3A-03): rate nouns */
+    "week", "weeks", "hour", "hours", "minute", "minutes", "evening", "evenings", "morning",
+    "mornings", "afternoon", "afternoons", "journey", "journeys", "drive", "drives", "period",
+    "periods",
 };
+
+/* R3-FIX (R3A-03): "a value's meaning is QNX's". The AI may place a rendered
+ * value in a sentence, but may not change what it means. Four rules, none of
+ * them a word-by-word patch:
+ *   V1 stand-alone: a value is its own token. Only start, space, tab or '('
+ *      may come before it; only end, space, tab , ; : ) or a sentence-ending
+ *      '.' may come after it. Closes -84, --84, 84-night, 84.84, un84.
+ *      '-' is allowed only between two letters (no minus sign anywhere).
+ *   V2 slots: the word right before a count or an hour must be a verb or a
+ *      preposition from pre_ok; the word right after any value must be a
+ *      connector from post_ok. Closes about/close to/some/only/just/a further/
+ *      an exact/even 84 and 84 a/an/the/per/again. Unknown words fail closed.
+ *   V3 no rates: from a value to the end of its sentence, no time or trip
+ *      noun (time_words). Closes "84 ... in a night / the night / a given
+ *      night / during the week".
+ *   V4 one mention: each placeholder at most once per insight. Closes
+ *      "84 ... and then 84", "added 84 to 84". */
+static const char *const pre_ok[] = {
+    "across", "after", "and", "are", "as", "at", "be", "been", "before", "between", "but", "by",
+    "collected", "counted", "during", "for", "from", "gave", "got", "had", "has", "have", "in",
+    "including", "is", "logged", "made", "of", "on", "or", "polled", "read", "reads", "received",
+    "receives", "recorded", "records", "requested", "saw", "see", "seen", "sent", "sends", "show",
+    "showed", "shows", "since", "the", "these", "those", "to", "took", "until", "via", "was",
+    "were", "while", "with",
+};
+static const char *const post_ok[] = {
+    "across", "after", "and", "are", "as", "at", "before", "between", "but", "by", "during", "for",
+    "from", "had", "has", "have", "in", "is", "on", "or", "since", "so", "that", "then", "to",
+    "until", "via", "was", "were", "when", "which", "while", "with",
+};
+static const char *const time_words[] = {
+    "time", "times", "night", "nights", "day", "days", "daytime", "overnight", "week", "weeks",
+    "hour", "hours", "minute", "minutes", "evening", "evenings", "morning", "mornings",
+    "afternoon", "afternoons", "trip", "trips", "journey", "journeys", "drive", "drives",
+    "period", "periods",
+};
+#define NWORDS(a) (sizeof (a) / sizeof (a)[0])
+
+static bool value_open_ok(const char *tpl, const char *p)
+{
+    return p == tpl || p[-1] == ' ' || p[-1] == '\t' || p[-1] == '(';
+}
+
+static bool value_close_ok(const char *q)
+{
+    if (*q == '.')
+        return q[1] == '\0' || q[1] == ' ' || q[1] == '\t' || q[1] == ')';
+    return *q == '\0' || *q == ' ' || *q == '\t' || *q == ',' || *q == ';' || *q == ':' || *q == ')';
+}
 
 static int cmp_word(const void *k, const void *e)
 {
@@ -612,6 +665,12 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
     bool after_value = false;    /* the previous token was a rendered number */
     bool sentence_start = true;  /* capitals are allowed only here */
     bool non_ascii_reported = false;
+    bool symbol_reported = false;
+    bool post_slot = false;      /* V2: the next word directly follows a value */
+    bool value_in_sentence = false; /* V3 */
+    char last_word[48] = "";     /* V2: the word before a value ("" = none) */
+    const struct placeholder *used[16]; /* V4 */
+    size_t nused = 0;
     for (const char *p = tpl; *p != '\0';) {
         if (o + 48 >= cap) {
             REASON("insight too long");
@@ -629,15 +688,33 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
             id[idl] = '\0';
             const struct placeholder *ph = find_placeholder(id);
             char val[64];
+            if (!value_open_ok(tpl, p) || !value_close_ok(e + 1))
+                REASON("value {%.20s} must stand alone (no sign, hyphen or letter touching it)", id);
             if (ph == NULL || !fact_render(f, ph, val, sizeof val)) {
                 REASON("unknown fact id %.40s", id);
             } else {
+                bool numeric = ph->kind != PH_STR;
+                bool twice = false;
+                for (size_t i = 0; i < nused; ++i)
+                    twice = twice || used[i] == ph;
+                if (twice)
+                    REASON("{%.30s} is used twice (one value, one mention)", id);
+                else if (nused < sizeof used / sizeof used[0])
+                    used[nused++] = ph;
+                if (!internal && (ph->kind == PH_COUNT || ph->kind == PH_HOUR) && last_word[0] != '\0' &&
+                    !word_in(last_word, pre_ok, NWORDS(pre_ok)))
+                    REASON("word '%.30s' may not come right before a rendered value", last_word[0] == 1 ? "(a value)" : last_word);
                 o += (size_t)snprintf(out + o, cap - o, "%s", val);
                 char fid[3] = {id[0], id[1], '\0'};
                 cite(cited, cited_cap, fid);
                 /* G3a-02: no unit may follow ANY rendered number (count, receipt, uid). */
-                after_value = ph->kind == PH_COUNT || ph->kind == PH_SEQ || ph->kind == PH_UID ||
-                              ph->kind == PH_HOUR; /* R2-05: hours too */
+                after_value = numeric; /* R2-05: hours too */
+                post_slot = numeric;
+                value_in_sentence = value_in_sentence || numeric;
+                if (numeric) {
+                    last_word[0] = 1; /* "a value": a second value right after fails V2 */
+                    last_word[1] = '\0';
+                }
                 sentence_start = false;
             }
             p = e + 1;
@@ -661,6 +738,13 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
                 const struct placeholder *ph = find_placeholder(id);
                 uint64_t u;
                 const char *str;
+                for (size_t i = 0; ph != NULL && i < nused; ++i)
+                    if (used[i] == ph) {
+                        REASON("{%.30s} is used twice (one value, one mention)", id);
+                        break;
+                    }
+                if (ph != NULL && nused < sizeof used / sizeof used[0])
+                    used[nused++] = ph;
                 if (ph == NULL || ph->kind != PH_SEQ || !fact_raw(f, id, &u, &str)) {
                     REASON("%.40s is not a receipt field", id);
                     p = e + 2;
@@ -676,6 +760,8 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
                 }
                 close = end;
             }
+            if (!value_open_ok(tpl, p) || !value_close_ok(close + 1))
+                REASON("receipt citation must stand alone (no sign, hyphen, decimal or letter touching it)");
             bool in_range = f->f1 && seq >= f->f1_seq_from && seq <= f->f1_seq_to;
             if (!f->chain_ok || seq >= f->chain_entries || !in_range) {
                 REASON("receipt #%llu is not in a fact's range of the verified chain", seq);
@@ -684,6 +770,10 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
                 cite(cited, cited_cap, "F1");
             }
             after_value = true; /* R2-05: "#105 times" is a wrong slot too */
+            post_slot = true;
+            value_in_sentence = true;
+            last_word[0] = 1;
+            last_word[1] = '\0';
             sentence_start = false;
             p = close + 1;
             continue;
@@ -721,7 +811,15 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
         if (!isalpha(ch) && !isdigit(ch) && ch != ' ' && ch != '\t' &&
             ch != '.' && ch != ',' && ch != ';' && ch != ':' &&
             ch != '\'' && ch != '(' && ch != ')' && ch != '-') {
-            REASON("symbol '%.30s' is not allowed (punctuation allow-list)", p);
+            if (!symbol_reported) /* R3A-08: the symbol itself, once per insight */
+                REASON("symbol '%c' is not allowed (punctuation allow-list)", ch);
+            symbol_reported = true;
+            ++p;
+            continue;
+        }
+        /* V1 (R3A-03): '-' only joins two letters (late-night); never a sign. */
+        if (ch == '-' && !(p > tpl && isalpha((unsigned char)p[-1]) && isalpha((unsigned char)p[1]))) {
+            REASON("'-' is allowed only between two letters (no minus sign)");
             ++p;
             continue;
         }
@@ -736,8 +834,13 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
             lw[wl] = '\0';
             if (!internal) {
                 bool capitalised = upper == 1 && isupper((unsigned char)w[0]);
-                if (after_value && word_in(lw, unit_words, sizeof unit_words / sizeof unit_words[0]))
+                bool unit = after_value && word_in(lw, unit_words, NWORDS(unit_words));
+                if (post_slot && !unit && !word_in(lw, post_ok, NWORDS(post_ok)))
+                    REASON("word '%.30s' may not come right after a rendered value", lw);
+                if (unit)
                     REASON("unit '%.30s' after a rendered value (placeholders include their unit)", lw);
+                else if (value_in_sentence && word_in(lw, time_words, NWORDS(time_words)))
+                    REASON("time word '%.30s' in a sentence with a rendered value (no rates)", lw);
                 else if (wl == 1 && !(lw[0] == 'a' && (upper == 0 || sentence_start || after_value)))
                     REASON("single letter '%.30s' is not allowed", w);
                 else if (upper >= 2 && upper == wl) {
@@ -754,13 +857,22 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
             p += wl;
             /* R3-01: keep after_value true across "a", "an", "per" so
              * "72 signed receipts a night" / "72 signed receipts per night" are rejected. */
-            if (!(wl <= 3 && (strcmp(lw, "a") == 0 || strcmp(lw, "an") == 0 || strcmp(lw, "per") == 0)))
+            if (!(wl <= 3 && (strcmp(lw, "a") == 0 || strcmp(lw, "an") == 0 || strcmp(lw, "per") == 0 ||
+                              strcmp(lw, "the") == 0)))
                 after_value = false;
+            post_slot = false;
+            snprintf(last_word, sizeof last_word, "%s", lw);
             sentence_start = false;
             continue;
         }
-        if (*p == '.' || *p == '!' || *p == '?')
+        if (*p == '.' || *p == '!' || *p == '?') {
             sentence_start = true;
+            value_in_sentence = false;
+        }
+        if (*p == '.' || *p == ';' || *p == ':') {
+            post_slot = false;    /* V2 slots end with the clause */
+            last_word[0] = '\0';
+        }
         /* R2-05 / R3-01: punctuation between a value and a unit does not hide it.
          * Only allowed punctuation (space, tab, . , ; : ' ( ) -) preserves after_value. */
         if (*p != ' ' && *p != '\t' && *p != '.' && *p != ',' && *p != ';' && *p != ':' &&
@@ -862,18 +974,18 @@ static void refresh_facts(void)
 
     /* Rules fallback: the same facts, rule-worded, through the same referee. */
     /* G3a-02/03: units come from the placeholders; synthetic data says so. */
+    /* Q-DQ: capital sentence start after the prefix; counts pluralise in
+     * fact_render ("1 night"); a single receipt reads "receipt #N". */
+    char r1[400];
+    snprintf(r1, sizeof r1,
+             "Rule-based summary%s: This car's location went to the cloud service under {F1.count} on "
+             "{F1.nights} between {F1.window_start_h} and {F1.window_end_h} (%s).",
+             cur.f1_mixed ? " (synthetic demo week, plus {F1.count_live} from this car)"
+             : cur.f1_synthetic ? " (synthetic demo week)" : "",
+             cur.f1_seq_from == cur.f1_seq_to ? "receipt [#{F1.seq_from}]"
+                                              : "receipts [#{F1.seq_from}] to [#{F1.seq_to}]");
     const char *const tpl[3] = {
-        cur.f1_mixed
-            ? "Rule-based summary (synthetic demo week, plus {F1.count_live} from this car): This "
-              "car's location went to the cloud service under {F1.count} on {F1.nights} between "
-              "{F1.window_start_h} and {F1.window_end_h} (receipts [#{F1.seq_from}] to [#{F1.seq_to}])."
-        : cur.f1_synthetic
-            ? "Rule-based summary (synthetic demo week): This car's location went to the cloud "
-              "service under {F1.count} on {F1.nights} between {F1.window_start_h} and "
-              "{F1.window_end_h} (receipts [#{F1.seq_from}] to [#{F1.seq_to}])."
-            : "Rule-based summary: This car's location went to the cloud service under {F1.count} "
-              "on {F1.nights} between {F1.window_start_h} and {F1.window_end_h} "
-              "(receipts [#{F1.seq_from}] to [#{F1.seq_to}]).",
+        r1,
         "Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): "
         "An unknown tag ({F2.tag}) was seen on {F2.trips} over {F2.days}.",
         "Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An "

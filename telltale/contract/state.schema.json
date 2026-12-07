@@ -15,6 +15,22 @@
       "type": "string",
       "enum": ["sharing", "discreet", "unfollow"]
     },
+    "last_crash": {
+      "description": "Q-DQ: the last crash's QNX latencies; null before any crash. Optional (the mock may omit it).",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["latency_us", "e2e_latency_us", "ts_ms"],
+          "properties": {
+            "latency_us": { "type": "integer", "minimum": 0 },
+            "e2e_latency_us": { "type": ["integer", "null"], "minimum": 0 },
+            "ts_ms": { "type": "integer", "minimum": 0 }
+          }
+        }
+      ]
+    },
     "sos_released": { "type": "boolean" },
     "uptime_s": { "type": "integer", "minimum": 0 },
     "position": {
