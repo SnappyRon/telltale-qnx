@@ -98,10 +98,16 @@ export function flaggedDeviceCount(state: {
 
 /** DQ X2: while the link is lost every POST control is disabled, with this reason in title and aria. */
 export const LINK_LOST_REASON = 'Paused: no link to QNX. Nothing can be sent until the link is back.';
+export const LINK_LOST_REASON_ID = 'link-lost-reason';
 
-/** Spread after `disabled` (and after any own title) on a POST control. */
-export function lockAttrs(linkLost: boolean): Record<string, string> {
-  return linkLost ? { title: LINK_LOST_REASON, 'aria-description': LINK_LOST_REASON } : {};
+/** Spread after any title on a POST control, preserving its existing description ID. */
+export function lockAttrs(linkLost: boolean, descriptionId?: string) {
+  if (!linkLost) return { 'aria-describedby': descriptionId };
+
+  return {
+    title: LINK_LOST_REASON,
+    'aria-describedby': descriptionId ? LINK_LOST_REASON_ID + ' ' + descriptionId : LINK_LOST_REASON_ID,
+  };
 }
 
 /**

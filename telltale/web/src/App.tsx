@@ -19,6 +19,7 @@ import {
   type XrayRestartInfo,
   XrayView,
 } from './components/XrayView';
+import { LINK_LOST_REASON, LINK_LOST_REASON_ID } from './format';
 import { type ConnectionStatus, TelltaleSSEClient } from './sse';
 import type {
   ClientFlow,
@@ -265,7 +266,7 @@ export function App() {
   // DQ X3: one debounced live verify (at most one per 2 s). Its result records the newest receipt
   // on screen when it was requested, so the verify box can say "as of #n".
   const scheduleVerify = useCallback(() => {
-    if (verifyTimerRef.current !== null) return;
+    if (sseRef.current === null || verifyTimerRef.current !== null) return;
     const wait = Math.max(1_500, 2_000 - (Date.now() - lastVerifyAttemptMsRef.current));
     verifyTimerRef.current = window.setTimeout(() => {
       verifyTimerRef.current = null;
@@ -675,9 +676,15 @@ export function App() {
       window.clearInterval(uiTick);
       if (ledgerFetchTimerRef.current !== null) {
         window.clearTimeout(ledgerFetchTimerRef.current);
+        ledgerFetchTimerRef.current = null;
       }
       if (d7FetchTimerRef.current !== null) {
         window.clearTimeout(d7FetchTimerRef.current);
+        d7FetchTimerRef.current = null;
+      }
+      if (verifyTimerRef.current !== null) {
+        window.clearTimeout(verifyTimerRef.current);
+        verifyTimerRef.current = null;
       }
     };
   }, [scheduleLedgerSync, scheduleD7Sync, syncD7, syncLedger, syncStateAndHistory, refreshVerify, scheduleVerify]);
@@ -857,6 +864,9 @@ export function App() {
       data-sse={sseStatus}
       data-last-state-ms={lastStateOkMs ?? ''}
     >
+      {linkLost && (
+        <span id={LINK_LOST_REASON_ID} class="ll-visually-hidden">{LINK_LOST_REASON}</span>
+      )}
       <TopBar
         state={state}
         view={view}
@@ -896,6 +906,7 @@ export function App() {
                 }
                 result={mockConsoleResult}
                 busy={busyAction !== null || linkLost}
+                linkLost={linkLost}
                 onConfirm={(uid) => void handleMockConfirm(uid)}
               />
             )}

@@ -3517,6 +3517,14 @@ button.ll-ai-text:focus-visible {
   background: rgba(255, 111, 97, 0.14);
   color: var(--ll-text-1);
 }
+.ll-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Frozen values are dimmed, never held at full strength (signal-validity handling). */
 .ll-shell.is-link-lost .ll-view-stage > *,
 .ll-shell.is-link-lost .ll-lamps {

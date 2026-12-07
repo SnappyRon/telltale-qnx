@@ -600,11 +600,10 @@ export function DriverView({
                   isPendingTarget ? 'is-pending' : ''
                 }`}
                 aria-pressed={isActive}
-                aria-describedby={isPendingTarget ? 'pend-h' : undefined}
                 title={needsInCar ? 'Needs the in-car control' : undefined}
                 data-testid={`driver-mode-${seg.id}`}
                 disabled={busyAction !== null || linkLost}
-                {...lockAttrs(linkLost)}
+                {...lockAttrs(linkLost, isPendingTarget ? 'pend-h' : undefined)}
                 onClick={() => void onControl(seg.action)}
               >
                 <span class={`ll-mode-icon ${seg.id === 'unfollow' && !isActive ? 'is-green' : ''}`} aria-hidden="true">

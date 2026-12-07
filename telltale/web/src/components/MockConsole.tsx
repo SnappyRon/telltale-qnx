@@ -2,6 +2,7 @@
 // without QNX can see request -> confirm -> switch. Rendered only when /api/state says source "mock",
 // outside the Screen's own controls, and it posts to the mock-only route /mock/in-car-confirm (never
 // /api/*). On real QNX the in-car control is `ttctl confirm` on the QNX console (kernel uid 205).
+import { lockAttrs } from '../format';
 import { ConsoleIcon } from './Icons';
 
 export interface MockConsoleResult {
@@ -13,11 +14,13 @@ export function MockConsoleStrip({
   heldLabel,
   result,
   busy,
+  linkLost,
   onConfirm,
 }: {
   heldLabel: string;
   result: MockConsoleResult | null;
   busy: boolean;
+  linkLost: boolean;
   onConfirm: (uid: 205 | 200) => void;
 }) {
   return (
@@ -38,6 +41,7 @@ export function MockConsoleStrip({
           class="ll-mock-btn"
           data-testid="mock-confirm-btn"
           disabled={busy}
+          {...lockAttrs(linkLost)}
           onClick={() => onConfirm(205)}
         >
           Confirm on the in-car control (uid 205)
@@ -47,6 +51,7 @@ export function MockConsoleStrip({
           class="ll-mock-btn is-muted"
           data-testid="mock-wrong-confirm-btn"
           disabled={busy}
+          {...lockAttrs(linkLost)}
           onClick={() => onConfirm(200)}
         >
           Confirm as uid 200 (screen service)
