@@ -1,4 +1,17 @@
-# Telltale dashboard: design spec, "Lampline" v0.3 (Design Round 3)
+# Telltale dashboard: design spec, "Lampline" v0.4
+
+- **v0.4 (Dec 7, 2026):** brings the spec in line with the Captain's DQ-1 rulings (`docs/reviews/dashboard-quality/DQ-1-RULINGS.md`):
+  - amber outline vs fill (§1, §2a);
+  - the quiet selected segment and press states (§3a);
+  - the binding motion rule (§2b);
+  - the glance-tier copy heuristic (§2c);
+  - source and link states (§3b);
+  - wording changes (§5a).
+  Where v0.3 text below conflicts with a v0.4 section, **v0.4 wins**. Build reference: `tt/web` @ 13b47c4 (DQ-2).
+
+---
+
+*v0.3 (Design Round 3) follows, with the v0.4 sections inserted.*
 
 - **Author:** `tt-uiux-design-claude`
 - **Date:** Dec 5, 2026
@@ -20,14 +33,18 @@
 ## 1. Concept, identity and the two-view model
 
 **Lampline** is a telltale lamp cluster above the moment, at night.
-- **Palette:** night graphite `#0B0E11`. Lamp colors carry meaning only: amber (location leaving the car, or something to check), green (protection on, verified), red (emergency, a real failure), cyan (the QNX system, a held request).
+- **Palette:** night graphite `#0B0E11`. Lamp colors carry meaning only:
+  - amber: location leaving the car (**outline**) or something to check (**fill**); see §2a, v0.4;
+  - green: protection on, verified;
+  - red: emergency or a real failure;
+  - cyan: the QNX system, a held request.
 - **Type:** Barlow / Barlow Condensed / JetBrains Mono, all OFL.
 - **Rejected directions (v0.1):** "glass cockpit" and "forensic receipt".
 
 **Two views of one moment:**
 - **Driver** is the in-car product, legible at 1 m. It shows no uids, pids, FIFO numbers, hashes, `/dev` paths or demo controls (grep-verified on all Driver boards).
 - **QNX X-ray** is the mechanism, for judges.
-- **The switch:** a "Screen | QNX X-ray" segmented control plus the `X` key. ("Screen" since D8: the driver's display or phone, simulated in a browser. The footer says so.) The top bar is **pixel-identical** in both views at each size (F-04): at 1920 it is 88 px tall, with 36 px padding, a 164 px brand slot and a 432 px right slot; laptop sizes have their own fixed values. Only the body crossfades, over 240 ms with a 12 px rise.
+- **The switch:** a "Screen | QNX X-ray" segmented control plus the `X` key. ("Screen" since D8: the car's centre display, simulated in a browser; the footer says so. **v0.4:** the "or phone" claim was removed by ruling 5. A 390 px layout is SHOULD, and the claim may return only if that layout passes its acceptance test.) The top bar is **pixel-identical** in both views at each size (F-04): at 1920 it is 88 px tall, with 36 px padding, a 164 px brand slot and a 432 px right slot; laptop sizes have their own fixed values. Only the body crossfades, over 240 ms with a 12 px rise.
 - **Video beat:** Driver-Unfollow → `X` → Xray-Unfollow. Same lamps, same 18 refusals, same receipt #183.
 
 ---
@@ -66,13 +83,67 @@
 | refusal burst tick | 220 ms, staggered 60 ms |
 | reduced motion | all 0 ms |
 
+### 2a. Amber: outline vs fill (v0.4, ruling 3 / HMI-03)
+
+| Meaning | Treatment | Where |
+|---|---|---|
+| **Exposure:** location leaves the car; the normal Sharing state; the MOCK DATA badge | **Outlined** amber: 1.5–2 px amber border, amber glyph and text on `surface-1`, **no amber background** | Location Out lamp, carmaker tile icon, the Sharing selected segment, the MOCK DATA badge |
+| **Check or act:** a flagged tracker or port device, a finding | **Filled** amber: amber background, `bg` ink | Trackers lamp when lit, the finding icons and the badge in the alert card |
+| **Precision line** (solid = exact) | 4 px solid amber meter, kept as is | tile meter; it encodes precision, not severity |
+
+- **Test:** in clean Sharing (no flagged device), the Screen has 0 elements with an amber `background-color` other than the precision meter.
+- **Test:** in the discovery state, filled amber appears only on the Trackers lamp and inside the alert card.
+- The word, glyph and pattern still carry meaning everywhere (never colour alone).
+
+### 2b. Motion rule (v0.4, binding, ruling 2)
+
+**Allowed:**
+- one-shot motion triggered by exactly one real state change or SSE event;
+- **≤ 300 ms**, with press feedback ≤ 100 ms (the disclosure packet stays at 1000 ms × 1);
+- only on the element that changed;
+- the new value is readable at t = 0 (colour and opacity transitions run *from* the old state; no text is hidden while it animates);
+- all of it is off under `prefers-reduced-motion`.
+
+**Forbidden:**
+- loops or `infinite`;
+- marching dashes;
+- particles or "flow" on lanes;
+- idle glow or pulse;
+- timer-driven motion;
+- number count-ups;
+- anything more frequent than real events.
+
+| Element | Trigger | Motion |
+|---|---|---|
+| Lamp ignite | lamp state change | `background-color`, `border-color`, `color` over 220 ms (v0.3's transform-only rule was dead and is replaced) |
+| Tile, tile icon, meter, tile word | precision change | colour over 200–240 ms |
+| Mode segment | `S.mode` change | border, background and colour over 200 ms |
+| Proof card | appears on Unfollow | settles once over 240 ms, translate only, readable at t = 0 |
+| Refused count | value change | settles once over 200 ms, keyed on the value |
+| Press (`:active`) | pointer down | `scale(0.98)` + `surface-2`, no transition; under reduced motion a tint only |
+| View switch | toggle or `X` | 240 ms crossfade + 12 px rise (unchanged) |
+| Notices | expiry, restart, commit | 220 ms enter, 4 s life |
+
+**Test:**
+- every `getAnimations()` entry has `iterations == 1`;
+- each starts within 50 ms of a DOM change caused by an event;
+- nothing is running 1 s after the last event;
+- under reduced motion, nothing runs at all.
+
+### 2c. Glance-tier copy (v0.4, ruling 1)
+
+- **What it is:** a design heuristic, never a compliance claim.
+- **Where it applies:** lamp values, the Screen headline, alert titles, and mode and held-request titles. Each is at most about **30 characters**.
+- **Exempt:** detail text, records, the X-ray and any phone layout.
+- **Never drop** "simulated", "(emulated)", "synthetic" or the approved AI sentence to meet the limit.
+
 ---
 
 ## 3. Components (new or changed in **bold**)
 
 - **Driver:**
   - **tile groups**: "Inside your car" (1 tile) │ dashed divider │ "Outside your car" (3 tiles in a shared container). Tiles are 300 / 290 / 236 px tall at 1920 / 1440 / 1280;
-  - **mode control** with short sub-labels at laptop sizes, and a **quiet active style while SOS is released** (F-14);
+  - **mode control** with short sub-labels at laptop sizes. **v0.4:** the quiet selected style is now used in *every* state (§3a); the v0.3 white active segment is withdrawn;
   - **pending panel** (D6) with the expiry note (F-15);
   - **recent records**: a 4-row list with the mode receipt pinned;
   - **tracker alert** with receipt-range citation and a "Rule-based wording" provenance chip, plus a **Proof teaser**;
@@ -94,7 +165,43 @@
 
 ---
 
+### 3a. Selected segment and press states (v0.4, ruling 4 / HMI-04)
+
+- **Selected:**
+  - background `surface-3`;
+  - a **2 px border in the mode's meaning colour** (Sharing = amber outline, Discreet and Unfollow = green; while SOS is released the same style applies);
+  - a meaning-coloured icon and check, with text in `text-1`.
+  - The same grammar applies to the X-ray mode control and the view toggle (whose border is `control`/cyan).
+- **No large near-white fills.** Test: no element whose background has relative luminance > 0.5 covers more than 4,000 px².
+- **Selected-segment numbers:** background luminance ≤ 0.05, contrast against the page ≤ 1.6:1, text ≥ 7:1.
+- **Requested (held) segment:** a 1.5 px dashed cyan border, unchanged.
+- **Press:** every `<button>` has `:active` feedback (§2b) within 100 ms, independent of the SSE round trip. `aria-pressed` semantics are unchanged.
+
+### 3b. Source, link and verify states (v0.4, rulings W1, W2 and W5)
+
+- **Source chip** (top bar, right slot):
+  - `MOCK DATA` (outlined amber) when `S.source=="mock"`;
+  - `LIVE · QNX · <build hash>` (quiet) when the source is `qnx`. The hash is the web bundle's git short hash; `-dirty` marks an uncommitted build. Record only a clean `build:release`.
+- **Link lost** (no OK `/api/state` for more than 3 s, or SSE reconnecting):
+  - show the chip "LINK LOST · last data hh:mm:ss";
+  - dim live values to 42 % greyscale;
+  - Guardian and Receipts lamps read "—";
+  - proof and verify texts read "no data (link lost)";
+  - no animation.
+- **Receipts lamp:** `Checking…` (no result) / `Unknown` (verify failed, amber) / `Verified` / `Altered #n` (red). It is never "Verified" without a successful live verify.
+- **Footer by source:**
+  - mock: "Mock data: values are illustrative · …";
+  - QNX: "Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS".
+- **Held tickets close** as EXPIRED (15 s), EXPIRED · SIGNED ON RESTART, CONFIRMED or CANCELLED, from the later receipt. At most one HELD at a time.
+- **Alert decay:** only the moment that owns the X-ray headline keeps alert styling. Older moments become one neutral "Earlier: …" line. A held request outranks any moment older than 5 s.
+
 ## 4. Layouts (U4)
+
+> **v0.4 (ruling 6):**
+> - **1920×1080:** no page scroll and no inner overflow in every storyboard state, both views. MUST.
+> - **1440×900:** the Verify, Tamper and INJECT controls and the approved AI sentence must be reachable without horizontal scroll (MUST). A full fit with no inner scroll is SHOULD; any inner scroller must show a visible edge affordance.
+> - **1920×720 Screen:** SHOULD.
+> - **Tile and mode-control heights:** the M2-tightened values are now the reference (1920: tiles 214, mode control 84).
 
 | | Driver | X-ray |
 |---|---|---|
@@ -133,7 +240,12 @@ All 19 boards: document width equals the viewport (no horizontal scroll). The ov
 ## 5a. D8: in-car confirm framing (Operator approved Option A, Dec 6)
 
 - **Rule:** the screen reaches QNX over the network, so it can only *ask* to re-enable tracking; only an in-car control (uid 205, the QNX console in the demo) can grant it. Only the two loosenings are held (back towards Sharing, and `obd_unblock`), with the same words for both.
-- **Toggle:** "Screen | QNX X-ray". Footer: "Screen: the driver's display or phone (simulated in a browser)".
+- **Toggle:** "Screen | QNX X-ray". Footer: "Screen: the car's centre display (simulated in a browser)" (**v0.4**; "or phone" removed).
+- **v0.4 vocabulary (Captain ruling):**
+  - every user-facing "in-car button" / "in-car confirm button" in this section now reads **"in-car control"** (the built strings are the reference);
+  - the commit acknowledgement is **"Confirmed by the in-car control. Sharing resumed."** (or "… Port device unblocked."), shown for 4 s in the hero's second line;
+  - SOS reads **"Ready"** everywhere (not "Armed"), and the recipient is **"Emergency SOS (simulated)"**, never "sent to emergency services";
+  - "parked" is never shown.
 - **Pending sub-line:** "Turning tracking back on needs the in-car button, so it can't be done through the car's app or web service." It shows whenever a request is held.
 - **Pending body:** "Press the in-car confirm button to resume. Until then Unfollow stays on." Small line: "Demo: the QNX console stands in for the in-car button."
 - **OBD unblock:** "Unblock requested", then "Unblocking the port device needs the in-car button, so it can't be done through the car's app or web service. Press the in-car confirm button to unblock it; until then it stays blocked.", plus the same demo line.
@@ -144,7 +256,7 @@ All 19 boards: document width equals the viewport (no horizontal scroll). The ov
   - **W-4:** `locd` keeps one held request at a time (EBUSY; `tt_httpd` reports it as a 500). The Screen says "Another request is waiting for the in-car button."
   - **W-5:** a `guardian_restart` clears the pending panel. A held mode request is expired by the restarted `locd`; a held OBD unblock is dropped (fail-closed).
   - **M-1 (mock only):** a console-styled "In-car button (mock car console)" strip, labelled MOCK and "Not QNX: on real QNX this is `ttctl confirm`". It shows only when `source === "mock"` and a request is held, and posts to `/mock/in-car-confirm`, never `/api/*`. "Confirm as uid 200 (screen service)" is refused like `locd` refuses it (EACCES, one signed `uid-200|confirm-refused` per request, `refusal{reason:"not-in-car"}`); the X-ray shows the refusal. The real `tt_httpd` answers 404 for `/mock/*` (contract + verify check on live targets).
-- **Never write:** "physical button", "only the driver", "protects against coercion". No countdown or nag; the static 15 s expiry text stays. Verify fails on any of those phrases.
+- **Never write:** "physical button", "only the driver", "protects against coercion", **"parked", "emergency services", "or phone", "(A/B only)"** (v0.4). No countdown or nag; the static 15 s expiry text stays. Verify fails on any of those phrases.
 
 ## 6. U1 data-binding table (v0.3)
 
@@ -273,6 +385,16 @@ All 19 boards: document width equals the viewport (no horizontal scroll). The ov
 ---
 
 ## 10. Open issues
+
+**v0.4 open items** (from DQ-2, `uiux-r2.md`):
+- hidden inner scroll at 1440/1280 X-ray (G1);
+- the dead band under the Screen mode control (G2);
+- the pending panel is 5 lines (G3);
+- 12 px retry chip and laptop footer (G4);
+- the hmi_button → locd connector is not built (G5);
+- 390 px and 1920×720 layouts (SHOULD).
+
+**v0.3 open issues:**
 
 1. **The release-marker position uses an attribute hole inside `style`.** If the canvas engine doesn't support attribute holes, it shows the default; the frontend computes it (§6).
 2. **Finding-1 receipt range** (#12–#151) is illustrative until `tt_detect` facts (F07/C7) exist. The current `/api/history` count is hard-coded on QNX (D0-F09).

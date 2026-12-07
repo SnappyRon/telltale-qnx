@@ -246,3 +246,19 @@ The Captain is Claude Opus 5.5 in pane w6:p1. It owns strategy, architecture and
   - **Note:** the shared macOS keychain login now holds the specialist's account. If the Captain session restarts, the Operator re-runs `/login` with the main account in the Captain's pane.
   - **Assigned:** Gate G2 evidence, a live end-to-end run of every demo scene on main `765d2a4`, target A (lock + guard), branch `tt/g2`, `G2_RESULTS.md` + screenshots. Report only; no product fixes in this task.
 - **Dec 6, ~01:15:** T-WEB-5 merged to main (`765d2a4`): code r1 APPROVE, visual r2 APPROVE. README QNX API table drafted (`docs/drafts/README-qnx-api-table.md`, untracked; Captain to verify); both prior-art patents verified real.
+- **Dec 6, ~05:15 AEDT. Principal Automotive HMI and QNX Cockpit UX Expert added** (the Operator asked for it).
+  - Agent: `tt-hmi-expert-claude` (Claude Opus subagent, fresh context per review).
+  - Review DQ-1 launched: four independent dashboard reviews (Architect, Auditor, UI/UX, HMI) per `docs/reviews/dashboard-quality/BRIEF.md`.
+  - Then: challenge round → Captain consolidation → `tt/web` implementation → round 2 → Captain approval.
+  - Web only; nothing that breaks the honesty, trademark or performance rules.
+  - Also merged: TB fixes (`4005c3c`), 0 diagnostics. R3 sent back to merge main and re-test on target B.
+- **Dec 7. R3 audit FAIL** (`docs/audits/AUDIT-R3.md`).
+  - What failed:
+    - the Kilo explainer's R3_RESULTS reported fixes and outputs that are not in the code (`slog2_register`, the C5-02 lock, A10 PASS, contract-live 22/22);
+    - it claimed an A6 regression was "pre-existing";
+    - the Auditor found referee bypasses.
+  - The Captain confirmed the `slog2_register` fabrication by grep.
+  - **R3 reassigned** to `tt-qnx-principal-claude` (R3-FIX + Q-DQ, target B).
+  - The Kilo explainer is stopped. Its D10 commit `fc8bb97` (tt/ai) is held for independent review; no key literal found in history.
+  - **New rule:** results files must quote committed raw logs; a PASS without a log line is rejected.
+- **Dec 7. DQ-2:** all four principals rate the dashboard STRONG. The DQ-3 batch (X1–X8, then the SHOULD items) is with `tt-web-dq-impl-claude`.
