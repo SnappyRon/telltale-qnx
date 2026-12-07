@@ -114,6 +114,9 @@ export function App() {
   const [liveVerify, setLiveVerify] = useState<LedgerVerifyResult | null>(null);
   // DQ W2: the last GET /api/ledger/verify failed (no result), so the Receipts lamp says "Unknown".
   const [verifyError, setVerifyError] = useState(false);
+  const [verifiedHeadSeq, setVerifiedHeadSeq] = useState<number | null>(null);
+  const ledgerHeadRef = useRef<number | null>(null);
+  const verifyTimerRef = useRef<number | null>(null);
   const lastVerifyAttemptMsRef = useRef(0);
   const [tamperVerify, setTamperVerify] = useState<LedgerVerifyResult | null>(null);
   // G2-D2: local times of the X-ray's "moments" (tamper test, crash) so the newest one wins the headline.
@@ -166,6 +169,7 @@ export function App() {
   if (state?.pending) lastPendingRef.current = state.pending;
   const liveVerifyRef = useRef<LedgerVerifyResult | null>(null);
   liveVerifyRef.current = liveVerify;
+  ledgerHeadRef.current = ledger.length > 0 ? ledger[ledger.length - 1].seq : null;
   const obdUnblockPendingRef = useRef<ObdUnblockPending | null>(null);
   obdUnblockPendingRef.current = obdUnblockPending;
   const ledgerFetchTimerRef = useRef<number | null>(null);
@@ -187,9 +191,12 @@ export function App() {
   // DQ W2: the only path that may turn the Receipts lamp to "Verified" is a successful live verify.
   const refreshVerify = useCallback(async () => {
     lastVerifyAttemptMsRef.current = Date.now();
+    // DQ X3: the newest receipt this screen had when the check started ("as of #n").
+    const headAtRequest = ledgerHeadRef.current;
     try {
       const v = await verifyLedger();
       setLiveVerify(v);
+      setVerifiedHeadSeq(headAtRequest);
       setVerifyError(false);
     } catch {
       setLiveVerify(null);
@@ -236,11 +243,19 @@ export function App() {
         clearTransientMoments();
       }
       lastResetSeqRef.current = resetSeq;
+      // DQ X3: a new receipt re-checks the live chain (debounced; at most one verify per 2 s).
+      if (seen && headSeq > (lastHeadSeqRef.current as number) && verifyTimerRef.current === null) {
+        const wait = Math.max(1_500, 2_000 - (Date.now() - lastVerifyAttemptMsRef.current));
+        verifyTimerRef.current = window.setTimeout(() => {
+          verifyTimerRef.current = null;
+          void refreshVerify();
+        }, wait);
+      }
       lastHeadSeqRef.current = headSeq;
     } catch {
       // Keep last known entries on transient poll hiccup.
     }
-  }, [clearTransientMoments]);
+  }, [clearTransientMoments, refreshVerify]);
 
   const scheduleLedgerSync = useCallback(() => {
     if (ledgerFetchTimerRef.current !== null) return;
@@ -851,6 +866,7 @@ export function App() {
             state={state}
             ledger={ledger}
             liveVerify={linkLost ? null : liveVerify}
+            verifiedHeadSeq={verifiedHeadSeq}
             tamperVerify={tamperVerify}
             facts={facts}
             insights={insights}

@@ -47,6 +47,8 @@ interface XrayViewProps {
   state: TelltaleState;
   ledger: ReadonlyArray<LedgerEntry>;
   liveVerify: LedgerVerifyResult | null;
+  /** DQ X3: the newest receipt seq the last live verify covered (null: unknown). */
+  verifiedHeadSeq: number | null;
   tamperVerify: LedgerVerifyResult | null;
   facts: ReadonlyArray<Fact>;
   insights: ReadonlyArray<Insight>;
@@ -88,6 +90,7 @@ export function XrayView({
   state,
   ledger,
   liveVerify,
+  verifiedHeadSeq,
   tamperVerify,
   facts,
   insights,
@@ -156,6 +159,9 @@ export function XrayView({
     .find((e) => e.client === 'driver' && e.precision === 'mode');
   const headEntry = ledger.length > 0 ? ledger[ledger.length - 1] : null;
   const outcomes = requestOutcomes(ledger);
+  // DQ X3: never report a verified count older than the newest receipt on screen without saying so.
+  const verifyAsOf =
+    headEntry && verifiedHeadSeq !== null && headEntry.seq > verifiedHeadSeq ? ` · as of #${verifiedHeadSeq}` : '';
 
   // Dynamic schematic headline & subtitle
   let headline = 'Location flows through /dev/location with kernel-verified uids.';
@@ -1256,7 +1262,7 @@ export function XrayView({
                   </div>
                   <div class="ll-muted-sm">
                     {liveVerifyOk
-                      ? `✓ Live chain: ${liveVerify?.entries ?? ledger.length} entries intact`
+                      ? `✓ Live chain: ${liveVerify?.entries ?? ledger.length} entries intact${verifyAsOf}`
                       : linkLost
                         ? 'Live chain: no data (link lost)'
                         : 'Live chain: not checked yet'}
@@ -1280,7 +1286,7 @@ export function XrayView({
                     <span>Chain verified</span>
                   </div>
                   <div class="ll-mono-muted">
-                    {liveVerify?.entries ?? ledger.length} entries · intact
+                    {liveVerify?.entries ?? ledger.length} entries · intact{verifyAsOf}
                   </div>
                 </>
               )}
