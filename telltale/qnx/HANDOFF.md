@@ -503,3 +503,40 @@ Results: `test/AI_R2_RESULTS.md`.
 - TB-02: in raw mode Ctrl-\\ and Ctrl-Z are disabled; SIGQUIT/SIGTSTP/SIGTERM take the clean exit, which restores the terminal and confirms nothing.
 - Discovery: a 2 Hz poll while idle. Console input is raw mode with `readcond()`, and typed-ahead keys are discarded.
 - No locd change. Details, the console defect found and fixed, and the doc citations: `test/BUTTON_RESULTS.md` ("HANDOFF" section).
+
+## R3-FIX: AUDIT-R3 actions and Q-DQ (Dec 8, `tt-qnx-principal-claude`, branch `tt/r3`)
+
+Evidence: `test/R3_RESULTS.md` (rewritten from raw logs only) and the raw logs in `test/logs/r3/`.
+
+**The referee rule (R3A-03): "a rendered value's meaning belongs to QNX".** `detect.c` `referee()` adds four positional rules on top of the allow-list. They hold for any word, so new synonyms fail closed without a vocab patch:
+- **V1, stand-alone:** a `{placeholder}` or `[#...]` citation is its own token. Only start, space, tab or `(` may come before it; only end, space, tab, `,` `;` `:` `)` or a sentence-ending `.` may come after it. `-` is allowed only between two letters (`late-night`), never as a sign.
+- **V2, slots:** the word right before a count or an hour must be in `pre_ok` (verbs and prepositions). The word right after any value, up to the next `,` `)` `.` `;` `:`, must be in `post_ok` (connectors).
+- **V3, no rates:** from a value to the end of its sentence, no time or trip noun (`time_words`).
+- **V4, one mention:** each placeholder at most once per insight, including inside a citation.
+- `vocab.h` also drops the quantifier and hedge synonyms, `verified`, `they`/`they're`, `added` and `parked`, as defence in depth; its header lists every removal.
+- The symbol reason now names the symbol, once per insight (R3A-08).
+- **For T-AI-2 prompt authors:** write "The cloud received {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])." Don't write "about {F1.count}", "{F1.count} a night", "-{F1.count}", or the same placeholder twice.
+
+**tt_super (C5):**
+- Every `tt_event` on the web thread goes through `SUP_EVENT` (under `sup_lock`); only the supervisor thread rotates the log.
+- Every `sup_lock` take/give is checked (`sup_lock_take`/`sup_lock_give`), and so are `sigemptyset`/`sigaddset`, `pthread_attr_destroy` and `pthread_mutexattr_destroy`.
+- Between `fork()` and `execv()` the child uses only `write()` with fixed text (`CHILD_SAY`).
+- **C5-03 exception, stated:** the remaining `(void)` casts in `tt_super.c` are `close()`/`tt_unlink()` on cleanup paths after an error has already been reported (`maybe_rotate_events`, `publish_super_state`). A failure there changes nothing the caller can act on.
+
+**locd:**
+- **slog outcome lines (CONFIRM-WORKFLOW C-1)** via `slogf` into the default buffer. There is no `slog2_register`; an earlier R3 claim of one was false. Read them with `slog2info`:
+  - `[Telltale] Request #N (switch to sharing) confirmed by the in-car control (uid 205)`, `… expired, nothing changed`, `… cancelled, nothing changed`;
+  - the same for `(unblock port device uid U)`.
+  - Prompts now read `Confirm from the in-car control: ttctl confirm (expires in 15 s)`.
+- **Q-DQ:** an expired `mode_request` event carries `"cause":"timeout"` or `"cause":"restart"` (the latter when a restarted guardian voids the request). Schema: `contract/mode_request.schema.json`.
+
+**ttctl confirm (R3A-07):** a wrong uid is refused at `open()`, `read()` or `write()`. In each case it prints `Refused: only the in-car control identity (uid 205) may confirm. Nothing changed.` and exits 3.
+
+**tt_httpd:**
+- `/api/state` has `last_crash`: `null`, or `{latency_us, e2e_latency_us|null, ts_ms}`, taken from the crash events.
+- The 409 text is "…waiting for the in-car control."
+- A non-GET request outside `/api/` gets 404 (R3A-10).
+
+**ble_sim (Q-DQ):** `days` is at most 4 seed days plus one per 24 h of uptime (CLOCK_MONOTONIC). Trips keep the simulator cadence.
+
+**Rule text (Q-DQ):** the text after the prefix starts with a capital, counts pluralise in `fact_render`, and a single receipt reads "receipt #N".
