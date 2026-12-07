@@ -13,6 +13,9 @@ import type { Fact, Insight } from '../types';
 import { Count, Segs, plural, previewBeforeDigits } from '../format';
 import { ChainIcon, CheckCircleIcon, LayersIcon } from './Icons';
 
+/** The X-ray headline window of a rejection (XrayView moments); after it the card decays. */
+export const REJECTION_WINDOW_MS = 20_000;
+
 /** Approved wording (G3a decisions). Never "QNX verifies the AI's claims". */
 export const REFEREE_LINE =
   "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.";
@@ -189,12 +192,15 @@ export function XrayRefereeBand({
   insights,
   lastRejection,
   rejectedTotal,
+  nowMs,
   compact,
 }: {
   facts: ReadonlyArray<Fact>;
   insights: ReadonlyArray<Insight>;
   lastRejection: RefereeRejection | null;
   rejectedTotal: number;
+  /** DQ W8/W9: a rejection older than its 20 s headline window collapses to one neutral line. */
+  nowMs: number;
   compact: boolean;
 }) {
   const ordered = xrayInsightOrder(insights);
@@ -202,13 +208,14 @@ export function XrayRefereeBand({
   // F-2 (visual r1): any row expands to its full referee text. While a rejection card is shown the
   // accepted column has its height to spare, so the newest AI row opens by itself.
   const [openId, setOpenId] = useState<string | null>(null);
-  const autoOpen = lastRejection ? shown.find((i) => i.source === 'ai')?.id ?? null : null;
+  const rejectionFresh = lastRejection !== null && nowMs - lastRejection.localMs < REJECTION_WINDOW_MS;
+  const autoOpen = rejectionFresh ? shown.find((i) => i.source === 'ai')?.id ?? null : null;
   // '' = the reader collapsed everything (overrides the auto-open); null = no choice made yet.
   const expandedId = openId ?? autoOpen;
   const aiCount = insights.filter((i) => i.source === 'ai').length;
   return (
     <section
-      class={`ll-ai-band ${compact ? 'is-compact' : ''} ${openId && !lastRejection ? 'has-open' : ''}`}
+      class={`ll-ai-band ${compact ? 'is-compact' : ''} ${openId && !rejectionFresh ? 'has-open' : ''}`}
       data-testid="xray-ai-referee"
       aria-labelledby="ai-band-h"
     >
@@ -286,7 +293,13 @@ export function XrayRefereeBand({
         </div>
 
         <div class="ll-ai-rejected" data-testid="xray-rejected-insight" role="status" aria-live="polite">
-          {lastRejection ? (
+          {lastRejection && !rejectionFresh ? (
+            <p class="ll-muted-sm ll-ai-earlier" data-testid="rejected-earlier">
+              <span class="ll-ai-col-title">Rejected · never shown</span>
+              Earlier: {lastRejection.count} AI {lastRejection.count === 1 ? 'answer' : 'answers'} rejected at{' '}
+              {hms(lastRejection.tsMs)}.
+            </p>
+          ) : lastRejection ? (
             <div key={lastRejection.tsMs} class="ll-ai-reject-card">
               <span class="ll-ai-col-title is-red">Rejected · never shown</span>
               {lastRejection.text ? (

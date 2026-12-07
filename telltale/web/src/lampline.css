@@ -3561,3 +3561,64 @@ button.ll-ai-text:focus-visible {
   overflow: visible;
   text-overflow: clip;
 }
+
+/* DQ W8: fit the video frame. The X-ray is exactly one viewport tall: the receipts row and the
+   fault controls stay on screen at any height, and a column whose content is taller scrolls inside
+   itself instead of pushing the frame (the fit harness counts that as a failure at 1920×1080). */
+.ll-shell[data-view='xray'] {
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+}
+.ll-shell[data-view='xray'] .ll-view-stage,
+.ll-shell[data-view='xray'] .ll-xray-main {
+  min-height: 0;
+  overflow: hidden;
+}
+.ll-shell[data-view='xray'] .ll-xray-left,
+.ll-shell[data-view='xray'] .ll-xray-center,
+.ll-shell[data-view='xray'] .ll-xray-right {
+  min-height: 0;
+  overflow-y: auto;
+}
+.ll-xheld-box {
+  padding: 8px 12px;
+  gap: 4px;
+}
+.ll-xheld-top .ll-btn {
+  margin-left: auto;
+}
+.ll-xheld-desc {
+  font-size: 13px;
+  line-height: 1.35;
+}
+.ll-ai-earlier {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* The approved AI sentence stays visible on a laptop (wraps instead of hiding). */
+@media (max-width: 1799px) {
+  .ll-ai-head {
+    flex-wrap: wrap;
+    white-space: normal;
+    row-gap: 2px;
+  }
+  .ll-ai-rule {
+    display: inline;
+  }
+}
+/* W8: small spacing trims so held / restart / retry states fit 1920×1080 at every moment. */
+.ll-shell[data-view='xray'] .ll-xray-center {
+  gap: 4px;
+}
+.ll-shell[data-view='xray'] .ll-xray-left {
+  gap: 8px;
+}
+.ll-xdev-list {
+  gap: 8px;
+}
+.ll-flow-row {
+  min-height: 50px;
+}

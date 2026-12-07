@@ -22,7 +22,7 @@ import {
   LayersIcon,
   ShieldIcon,
 } from './Icons';
-import { XrayFactsPanel, XrayRefereeBand } from './AiInsights';
+import { REJECTION_WINDOW_MS, XrayFactsPanel, XrayRefereeBand } from './AiInsights';
 import { Count, Segs, fmtUptime, plural, syntheticLabel } from '../format';
 
 export interface XrayCrashInfo {
@@ -166,7 +166,7 @@ export function XrayView({
   type Moment = 'tamper' | 'rejection' | 'restart' | 'crash';
   const moments: Array<{ kind: Moment; at: number }> = [];
   if (copyTamperCaught && tamperAtMs !== null && nowMs - tamperAtMs < 60_000) moments.push({ kind: 'tamper', at: tamperAtMs });
-  if (lastRejection !== null && nowMs - lastRejection.localMs < 20_000) moments.push({ kind: 'rejection', at: lastRejection.localMs });
+  if (lastRejection !== null && nowMs - lastRejection.localMs < REJECTION_WINDOW_MS) moments.push({ kind: 'rejection', at: lastRejection.localMs });
   if (guardianRestartRecent && restartInfo.atMs !== null) moments.push({ kind: 'restart', at: restartInfo.atMs });
   if (state.sos_released) moments.push({ kind: 'crash', at: crashAtMs ?? 0 });
   const moment = moments.sort((a, b) => b.at - a.at)[0]?.kind ?? null;
@@ -373,22 +373,22 @@ export function XrayView({
             </div>
             {state.pending ? (
               <div class="ll-xheld-box" role="status" data-testid="xray-pending-box">
+                {/* DQ W8: one row plus one line, so a held request fits the 1920×1080 frame. */}
                 <div class="ll-xheld-top">
                   <span class="ll-chip ll-chip--cyan">⧗ HELD IN LOCD</span>
-                  <span class="ll-mono-muted">receipt #{state.pending.seq}</span>
+                  <span class="ll-mono-muted">#{state.pending.seq}</span>
+                  <button
+                    type="button"
+                    class="ll-btn ll-btn--outline ll-btn--sm"
+                    disabled={busyAction !== null}
+                    onClick={() => void onControl('cancel_request')}
+                  >
+                    Cancel
+                  </button>
                 </div>
                 <p class="ll-xheld-desc">
-                  mode → {state.pending.mode}, from uid 200 (tt_httpd). Commits only on a write to
-                  /dev/location-confirm by uid 205; any other uid gets EACCES; expires after 15 s.
+                  → {state.pending.mode}. Only a uid 205 confirm commits; others get EACCES; 15 s.
                 </p>
-                <button
-                  type="button"
-                  class="ll-btn ll-btn--outline ll-btn--sm"
-                  disabled={busyAction !== null}
-                  onClick={() => void onControl('cancel_request')}
-                >
-                  Cancel request
-                </button>
               </div>
             ) : (
               <p class="ll-xpanel-note">
@@ -912,7 +912,8 @@ export function XrayView({
             insights={insights}
             lastRejection={lastRejection}
             rejectedTotal={rejectedTotal}
-            compact={false}
+            nowMs={nowMs}
+            compact={Boolean(state.pending) || guardianRestartRecent}
           />
         </section>
 
