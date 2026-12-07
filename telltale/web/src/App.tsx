@@ -896,20 +896,22 @@ export function App() {
               linkLost={linkLost}
               busyAction={busyAction as ControlAction | null}
               onControl={handleControl}
+              mockConsole={
+                state.source === 'mock' && (state.pending || obdUnblockPending) && (
+                <MockConsoleStrip
+                  heldLabel={
+                    state.pending
+                      ? `turn ${state.pending.mode === 'sharing' ? 'sharing' : 'Discreet'} back on (request #${state.pending.seq})`
+                      : `unblock the port device${obdUnblockPending?.seq != null ? ` (request #${obdUnblockPending.seq})` : ''}`
+                  }
+                  result={mockConsoleResult}
+                  busy={busyAction !== null || linkLost}
+                  linkLost={linkLost}
+                  onConfirm={(uid) => void handleMockConfirm(uid)}
+                />
+                )
+              }
             />
-            {state.source === 'mock' && (state.pending || obdUnblockPending) && (
-              <MockConsoleStrip
-                heldLabel={
-                  state.pending
-                    ? `turn ${state.pending.mode === 'sharing' ? 'sharing' : 'Discreet'} back on (request #${state.pending.seq})`
-                    : `unblock the port device${obdUnblockPending?.seq != null ? ` (request #${obdUnblockPending.seq})` : ''}`
-                }
-                result={mockConsoleResult}
-                busy={busyAction !== null || linkLost}
-                linkLost={linkLost}
-                onConfirm={(uid) => void handleMockConfirm(uid)}
-              />
-            )}
             <footer class="ll-footer">
               {/* DQ W5: the footer depends on the source; "illustrative" only for mock data. */}
               <span class="ll-footer-primary" data-testid="screen-footer-source">

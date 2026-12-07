@@ -1,4 +1,5 @@
-import { useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
 import type { AppNotice, ObdUnblockPending } from '../App';
 import { requestOutcomes, type RequestOutcome } from '../requests';
 import { factById, pickDriverInsight } from '../insights';
@@ -58,6 +59,8 @@ interface DriverViewProps {
   linkLost: boolean;
   busyAction: ControlAction | null;
   onControl: (action: ControlAction) => Promise<void>;
+  /** DQ-3b 1: the mock car console sits in the right rail's flow (never over a control). */
+  mockConsole?: ComponentChildren;
 }
 
 function formatHm(tsMs: number): string {
@@ -153,6 +156,19 @@ function formatPlainRecord(
   return { actor: 'Your car', detail: 'Signed privacy record', isMode: false };
 }
 
+/** DQ-3b 1: laptop widths (the 1520 px CSS breakpoint) put the mock console under the mode control. */
+const LAPTOP_QUERY = '(max-width: 1520px)';
+function useLaptopWidth(): boolean {
+  const [laptop, setLaptop] = useState(() => window.matchMedia(LAPTOP_QUERY).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(LAPTOP_QUERY);
+    const on = () => setLaptop(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return laptop;
+}
+
 export function DriverView({
   state,
   ledger,
@@ -168,12 +184,15 @@ export function DriverView({
   linkLost,
   busyAction,
   onControl,
+  mockConsole,
 }: DriverViewProps) {
   const outcomes = requestOutcomes(ledger);
   // DQ X6: the refused count updates at once; its settle replays at most once per 5 s.
   const refusedSettleKey = useThrottledKey(state.proof?.refused, COUNT_SETTLE_MIN_MS);
   const heldSeqs = [state.pending?.seq, obdUnblockPending?.seq];
   const [reviewExpanded, setReviewExpanded] = useState(false);
+  // DQ-3b 1: the mock console is in flow, in whichever column has room (never over a control).
+  const laptop = useLaptopWidth();
   const [confirmBlockOpen, setConfirmBlockOpen] = useState(false);
 
   const navFlow = state.flows.find((f) => f.client === 'navigation');
@@ -235,6 +254,9 @@ export function DriverView({
 
   const showFullDiscoveryAlert =
     totalFindings > 0 && (state.mode === 'sharing' || reviewExpanded);
+  // DQ-3b 1: at laptop widths the full discovery alert fills the right rail, so the console goes
+  // under the mode control instead.
+  const consoleLeft = laptop && showFullDiscoveryAlert;
   const showCompactTrackerSummary =
     flaggedDevices > 0 && !showFullDiscoveryAlert;
 
@@ -634,6 +656,7 @@ export function DriverView({
         </section>
 
         <EventStrip events={stripEvents} nowMs={nowMs} />
+        {consoleLeft && mockConsole}
       </div>
 
       {/* RIGHT COLUMN */}
@@ -1031,6 +1054,7 @@ export function DriverView({
             </div>
           </section>
         )}
+        {!consoleLeft && mockConsole}
       </aside>
     </main>
   );

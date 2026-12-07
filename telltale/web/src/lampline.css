@@ -3367,14 +3367,11 @@ button.ll-ai-text:focus-visible {
 }
 
 .ll-mock-console {
-  position: fixed;
-  right: 36px;
-  bottom: 62px;
-  z-index: 30;
-  width: 520px;
-  max-width: calc(100vw - 48px);
+  /* DQ-3b 1: in the right rail's flow (last item), so it can never cover a control. */
+  position: static;
+  width: 100%;
   box-sizing: border-box;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border-radius: 12px;
   border: 1.5px dashed var(--ll-amber);
   background: #090B0D;
@@ -3423,14 +3420,16 @@ button.ll-ai-text:focus-visible {
 }
 
 .ll-mock-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  flex-wrap: wrap;
 }
 
 .ll-mock-btn {
   min-height: 44px;
-  padding: 0 12px;
+  padding: 4px 10px;
+  line-height: 1.25;
+  text-align: left;
   border-radius: 8px;
   border: 1.5px solid var(--ll-control);
   background: var(--ll-surface-2);
@@ -3469,13 +3468,6 @@ button.ll-ai-text:focus-visible {
 
 .ll-hmi-refused .is-red { color: var(--ll-red); }
 
-/* Mock car console sits in the free band under the mode control (never over SOS / proof). */
-.ll-mock-console {
-  left: 36px;
-  right: auto;
-  bottom: 60px;
-  width: 640px;
-}
 
 /* G2-D1: the three-column X-ray needs about 1780 px, so below 1800 px it uses the compact layout
    (status strip + schematic + right rail); see the 1799px blocks above. */
