@@ -10,6 +10,7 @@ import {
   RestartIcon,
   SteeringIcon,
 } from './Icons';
+import { flaggedDeviceCount } from '../format';
 
 export type DashboardView = 'driver' | 'xray';
 
@@ -72,9 +73,7 @@ export function TopBar({
     state.mode === 'unfollow' ? 'On' : state.mode === 'discreet' ? 'Discreet' : 'Off';
 
   // Lamp 3: Trackers (M1: derived strictly from obd[].status === 'flagged' + ble[].status === 'flagged')
-  const flaggedObd = state.obd.filter((d) => d.status === 'flagged').length;
-  const flaggedBle = state.ble.filter((b) => b.status === 'flagged').length;
-  const flaggedTotal = flaggedObd + flaggedBle;
+  const flaggedTotal = flaggedDeviceCount(state);
 
   // Lamp 4: SOS
   const sosLit = state.sos_released;
@@ -118,7 +117,8 @@ export function TopBar({
     {
       id: 'sos',
       label: 'SOS',
-      value: sosLit ? 'Released' : 'Armed',
+      // DQ W7: one word for the armed state everywhere: "Ready".
+      value: sosLit ? 'Released' : 'Ready',
       tone: sosLit ? 'red' : 'off',
     },
     {

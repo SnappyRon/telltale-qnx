@@ -23,7 +23,7 @@ import {
   ShieldIcon,
 } from './Icons';
 import { XrayFactsPanel, XrayRefereeBand } from './AiInsights';
-import { Count, Segs, fmtUptime, syntheticLabel } from '../format';
+import { Count, Segs, fmtUptime, plural, syntheticLabel } from '../format';
 
 export interface XrayCrashInfo {
   latencyUs: number | null;
@@ -316,7 +316,12 @@ export function XrayView({
             <div class="ll-mono-sm">/dev/ble · {unknownBle?.tag ?? 'known'}</div>
             <div class="ll-muted-sm">
               {unknownBle ? (
-                <Segs parts={[<><Count n={unknownBle.trips_seen} /> trips</>, <><Count n={unknownBle.days} /> days</>]} />
+                <Segs
+                  parts={[
+                    <><Count n={unknownBle.trips_seen} /> {plural(unknownBle.trips_seen, 'trip', 'trips')}</>,
+                    <><Count n={unknownBle.days} /> {plural(unknownBle.days, 'day', 'days')}</>,
+                  ]}
+                />
               ) : (
                 'all tags known'
               )}
@@ -1029,7 +1034,7 @@ export function XrayView({
                   class={`ll-proof-compact-status ${liveVerifyFailed ? 'is-red' : 'is-green'}`}
                   data-testid="proof-verify-status"
                 >
-                  {liveVerifyFailed ? 'log altered' : liveVerifyOk ? 'signed log verified ✓' : 'log not checked yet'}
+                  {liveVerifyFailed ? 'Log altered' : liveVerifyOk ? 'Signed log verified ✓' : 'Log not checked yet'}
                 </span>
               </section>
             ) : (
@@ -1054,7 +1059,7 @@ export function XrayView({
                   <span class="ll-proof-refused" data-testid="proof-refused-count">
                     {state.proof.refused}
                   </span>
-                  <span class="ll-proof-row-label">attempts refused by the guardian</span>
+                  <span class="ll-proof-row-label">attempts refused by your car</span>
                 </div>
                 <div class="ll-xproof-verify-row">
                   <div
@@ -1066,10 +1071,10 @@ export function XrayView({
                     </span>
                     <span>
                       {liveVerifyFailed
-                        ? `log altered at entry #${liveVerify?.bad_entry ?? '?'}`
+                        ? `Log altered at entry #${liveVerify?.bad_entry ?? '?'}`
                         : liveVerifyOk
-                          ? 'signed log verified'
-                          : 'log not checked yet'}
+                          ? 'Signed log verified'
+                          : 'Log not checked yet'}
                     </span>
                   </div>
                   {headEntry && (
@@ -1099,7 +1104,7 @@ export function XrayView({
               <div>
                 <div class="ll-eyebrow">SOS · UID 240 · FIFO 35</div>
                 <div class="ll-xstatus-title">
-                  <strong>Armed</strong>
+                  <strong>Ready</strong>
                   <span class="ll-chip ll-chip--cyan">⧗ REPLY-BLOCKED</span>
                 </div>
                 <p class="ll-muted-sm">

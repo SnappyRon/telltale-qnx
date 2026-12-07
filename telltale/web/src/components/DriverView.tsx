@@ -29,7 +29,7 @@ import {
   SpeedometerIcon,
 } from './Icons';
 import { DriverInsightCard } from './AiInsights';
-import { Count, Segs, isSyntheticReceipt } from '../format';
+import { Count, Segs, flaggedDeviceCount, isSyntheticReceipt, plural } from '../format';
 
 interface DriverViewProps {
   state: TelltaleState;
@@ -94,7 +94,11 @@ function formatPlainRecord(
     return { actor: 'You', detail: `Requested ${label}${outcomeSuffix(outcome, held)}`, isMode: false };
   }
   if (entry.client === 'in-car') {
-    return { actor: 'Car console', detail: 'Confirmed mode change', isMode: true };
+    return {
+      actor: 'In-car control',
+      detail: entry.precision === 'obd-unblock-confirm' ? 'Confirmed the port device unblock' : 'Confirmed the mode change',
+      isMode: entry.precision !== 'obd-unblock-confirm',
+    };
   }
   if (entry.client === 'guardian' && entry.precision === 'seed-synthetic') {
     return { actor: 'Your car', detail: 'Synthetic demo week added (labelled)', isMode: false };
@@ -195,7 +199,7 @@ export function DriverView({
   const watchingBle = state.ble.filter((b) => !b.known && b.status === 'monitoring');
   const flaggedObd = state.obd.filter((d) => d.status === 'flagged');
   const blockedObd = state.obd.filter((d) => d.status === 'blocked');
-  const flaggedDeviceCount = flaggedBle.length + flaggedObd.length;
+  const flaggedDevices = flaggedDeviceCount(state);
   // G3a-10: counts come from GET /api/facts (QNX tt_detect), never computed in the browser.
   const f1 = factById(facts, 'F1');
   const f2 = factById(facts, 'F2');
@@ -214,7 +218,7 @@ export function DriverView({
   const showFullDiscoveryAlert =
     totalFindings > 0 && (state.mode === 'sharing' || reviewExpanded);
   const showCompactTrackerSummary =
-    flaggedDeviceCount > 0 && !showFullDiscoveryAlert;
+    flaggedDevices > 0 && !showFullDiscoveryAlert;
 
   // Build recent records: pinned mode entry (if in unfollow or discreet) + latest entries
   const pinnedEntry =
@@ -725,7 +729,12 @@ export function DriverView({
           <section class="ll-card ll-card--alert" role="status" data-testid="driver-tracker-alert">
             <div class="ll-alert-top">
               <span class="ll-card-eyebrow is-amber">FOUND ON YOUR CAR</span>
-              <span class="ll-chip ll-chip--amber">◆ {totalFindings} TO CHECK</span>
+              {/* DQ W7: the badge counts devices, the same number as the Trackers lamp. */}
+              <span class="ll-chip ll-chip--amber" data-testid="tracker-alert-badge">
+                {flaggedDevices > 0
+                  ? `◆ ${flaggedDevices} ${plural(flaggedDevices, 'DEVICE', 'DEVICES')} FLAGGED`
+                  : '◆ PATTERN FLAGGED'}
+              </span>
             </div>
             <h2 class="ll-card-title">Signs your car may be tracked</h2>
 
@@ -749,7 +758,7 @@ export function DriverView({
                       {String(f1.window_end_h ?? 5).padStart(2, '0')}:00)
                     </div>
                     <div class="ll-finding-sub" data-testid="synthetic-week-label">
-                      Over {f1.nights} nights ·{' '}
+                      Over {f1.nights} {plural(f1.nights ?? 0, 'night', 'nights')} ·{' '}
                       {f1.synthetic || historySynthetic ? 'synthetic week (simulated)' : 'past 7 days'}
                     </div>
                     <div class="ll-finding-cite">
@@ -883,10 +892,10 @@ export function DriverView({
         ) : showCompactTrackerSummary ? (
           <section class="ll-tracker-compact" data-testid="driver-tracker-summary">
             <div class="ll-alert-top">
-              <h2 class="ll-compact-title">
-                {flaggedDeviceCount} {flaggedDeviceCount === 1 ? 'device' : 'devices'} to check
+              <h2 class="ll-compact-title" data-testid="tracker-compact-count">
+                {flaggedDevices} {plural(flaggedDevices, 'device', 'devices')} flagged
               </h2>
-              <span class="ll-chip ll-chip--amber">◆ TO CHECK</span>
+              <span class="ll-chip ll-chip--amber">◆ FLAGGED</span>
             </div>
             <ul class="ll-compact-list">
               {flaggedBle.map((tag) => (
@@ -912,7 +921,7 @@ export function DriverView({
                   </span>
                   <span>
                     Port device blocked
-                    {obdUnblockPending ? ' · unblock waiting for the car console' : ''}
+                    {obdUnblockPending ? ' · unblock waiting for the in-car button' : ''}
                   </span>
                 </li>
               )}
@@ -965,7 +974,7 @@ export function DriverView({
           showFullDiscoveryAlert ? (
             <div class="ll-proof-teaser" data-testid="proof-teaser">
               <ChainIcon size={15} />
-              <span>Proof it is off · starts when you tap Unfollow</span>
+              <span>Proof it is off · starts when you turn on Unfollow</span>
             </div>
           ) : (
             <section class="ll-proof-slot" data-testid="proof-slot">

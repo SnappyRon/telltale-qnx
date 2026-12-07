@@ -83,3 +83,14 @@ export function syntheticLabel(data: string, nowMs: number): string | null {
   const when = nightsAgo === 0 ? 'last night' : `${nightsAgo} ${plural(nightsAgo, 'night', 'nights')} ago`;
   return `synthetic · ${when} · ${hm}`;
 }
+
+/**
+ * DQ W7: the one tracker count. Lamp, alert badge, compact card and X-ray chips all count flagged
+ * devices (unknown BLE tags + OBD port devices); the overnight pattern (F1) stays in the card body.
+ */
+export function flaggedDeviceCount(state: {
+  ble: ReadonlyArray<{ known: boolean; status: string }>;
+  obd: ReadonlyArray<{ status: string }>;
+}): number {
+  return state.ble.filter((b) => !b.known && b.status === 'flagged').length + state.obd.filter((d) => d.status === 'flagged').length;
+}
