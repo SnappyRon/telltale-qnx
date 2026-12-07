@@ -1,149 +1,35 @@
-# Telltale AI Explainer Service
+# Telltale AI explainer
 
-TypeScript/Node service that polls QNX facts, calls an LLM (Gemini by default, Claude optional) for natural-language explanations, and posts insights back to QNX where the referee verifies every number against signed receipts.
-
-## Architecture
-
-```
-┌─────────────────┐     GET /api/facts      ┌─────────────────┐
-│  AI Service     │ ◄────────────────────── │  QNX (tt_httpd) │
-│  (this service) │                         │  + tt_detect    │
-└────────┬────────┘                         └─────────────────┘
-         │
-         │ Build prompt (facts only, no coordinates)
-         ▼
-┌─────────────────┐     REST API           ┌─────────────────┐
-│  LLM Provider   │ ──────────────────────► │  Google Gemini  │
-│  (Gemini/Claude)│    (Node built-in fetch)│  2.5 Flash      │
-└────────┬────────┘                         └─────────────────┘
-         │
-         │ Template with {F1.count}, [#{F1.seq_from}] placeholders
-         ▼
-┌─────────────────┐     POST /api/insights   ┌─────────────────┐
-│  AI Service     │ ──────────────────────► │  QNX Referee    │
-│  (this service) │                         │  (tt_detect)    │
-└─────────────────┘                         └────────┬────────┘
-                                                      │
-                                        ┌─────────────┴─────────────┐
-                                        ▼                           ▼
-                              Accepted (200)                 Rejected (422)
-                              Insight stored                  Reasons logged
-                              SSE `insight` event             SSE `refusal` event
-```
-
-## Key Features
-
-- **Counts-only facts**: Polls `/api/facts` (F1 overnight cloud polling, F2 BLE following, F3 OBD requests) — never receives coordinates
-- **Template language**: LLM responds with placeholders `{F1.count}`, `{F1.nights}`, receipt citations `[#{F1.seq_from}]` — QNX substitutes actual values
-- **QNX referees AI**: Referee in `tt_detect` verifies every number against facts and signed ledger; rejects hallucinations
-- **Rule fallback**: When no API key or network, QNX serves rule-based insights (R1–R3) automatically
-- **Mock mode**: `AI_MOCK=1` runs 4 canned tests locally (valid, number word, wrong-slot placeholder, coordinates) — **local validation only** (Captain HOLD: no live POST until referee fixes land)
-- **Provider switch**: `EXPLAINER_PROVIDER=gemini|claude` (default: `gemini`)
+This optional Mac-side service polls QNX for facts and sends typed counts to an LLM. It submits a placeholder template back to QNX, where the referee substitutes numbers and checks vocabulary. The dashboard reads accepted insights from QNX. QNX supplies rule-based explanations when the provider is unavailable.
 
 ## Setup
 
-### Prerequisites
+Use Node.js 22+ and run `npm ci` and `npm run build` in `telltale/ai`. The default provider is the Google Gemini API. The optional Claude provider uses Anthropic's Messages API.
 
-- Node.js 22+
-- QNX target running with `tt_detect` and `tt_httpd` (T-AI-1 deployed) — for production only
-- API key for chosen provider (Gemini or Claude)
+| Setting | Default | Purpose |
+|---|---|---|
+| `FACTS_URL` | `http://localhost:9091` | QNX origin for `GET /api/facts`. |
+| `INSIGHTS_URL` | Same as `FACTS_URL` | QNX origin for `POST /api/insights`. |
+| `POLL_INTERVAL_MS` | `10000` | Times between polls in milliseconds. |
+| `EXPLAINER_PROVIDER` | `gemini` | Select `gemini` or `claude`. |
+| `GEMINI_API_KEY` | Read from the key file if unset | Gemini credential, supplied by the Operator. |
+| `GEMINI_ENV_FILE` | `~/.config/telltale/gemini.env` | Optional override for the dotenv file containing the `GEMINI_API_KEY` assignment. Keep the file outside Git and readable only by its owner. |
+| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model identifier. |
+| `ANTHROPIC_API_KEY` | Unset | Credential for the optional provider. |
+| `AI_MOCK` | `0` | Set to `1` for the offline fixture run. |
 
-### Installation
+For the Captain's authorized real run, provision the key outside the repo and run `npm start -- --once` against the approved target. This polls once, makes at most one provider request, and exits. Use `npm start` for continuous polling. Both QNX settings accept only HTTP(S) origins, with an optional trailing slash. The client uses the two fixed routes and refuses every redirect. The POST carries `Origin` matching the destination, `Content-Type: application/json` and `X-Telltale-Driver: 1`. These satisfy the HTTP gate. QNX's referee still decides whether to accept the template.
 
-```bash
-cd telltale/ai
-npm install
-```
+Missing keys, rate limits and transport failures leave the rules fallback available. The service records attempted snapshots in a cache of the 256 most recently observed distinct snapshots. Only a QNX HTTP 422 with recognized feedback can trigger a second generation. The service translates known reasons to fixed instructions before logging or sending feedback.
 
-### Configuration (environment variables)
+## Verification
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `FACTS_URL` | `http://localhost:9091` | QNX `/api/facts` endpoint |
-| `INSIGHTS_URL` | `http://localhost:9091` | QNX `/api/insights` endpoint |
-| `POLL_INTERVAL_MS` | `10000` | Polling interval for new facts |
-| `EXPLAINER_PROVIDER` | `gemini` | LLM provider: `gemini` or `claude` |
-| `ANTHROPIC_API_KEY` | *(required for Claude)* | Anthropic API key from https://console.anthropic.com |
-| `GEMINI_API_KEY` | *(required for Gemini)* | Google AI Studio API key (never in URL, only in `x-goog-api-key` header) |
-| `GEMINI_ENV_FILE` | `~/.config/telltale/gemini.env` | Path to file containing `GEMINI_API_KEY=...` (chmod 600, outside repo) |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model to use |
-| `AI_MOCK` | `0` | Set to `1` for mock test mode (local validation only) |
+Run `npm test`, `npm run typecheck` and `AI_MOCK=1 npm start`. Mock mode skips credential loading and all HTTP requests. It checks four canned templates locally and expects one accepted and three rejected (wrong number, unknown fact ID and coordinates). See [D10_RESULTS.md](D10_RESULTS.md).
 
-### Running
+After R3 merges and the Captain clears the target-B gate, seed a signed F1 fact and run `npm start -- --referee-fixtures` with the approved QNX origins and the target guard and lock in place. This mode calls only QNX, submits the same four fixtures directly to the referee, and exits successfully only when the expected case is accepted and the three invalid cases are rejected. Capture its output and QNX's corresponding verdicts in [RESULTS.md](RESULTS.md) for I1. The live gate and the Captain's single real provider run remain pending.
 
-**Production (requires API key, requires live QNX):**
+## Third-party API disclosure
 
-```bash
-# Gemini (default)
-export EXPLAINER_PROVIDER=gemini
-export GEMINI_API_KEY=...
-export FACTS_URL=http://localhost:9090
-export INSIGHTS_URL=http://localhost:9090
-npm start
+Telltale's optional AI explainer uses the Google Gemini API. Only counts with fixed fact and placeholder labels are sent. Free-tier prompts may be used by the provider. QNX supplies every number, and the AI's wording must pass a fixed vocabulary check on QNX before it is shown. The dashboard labels the feature “Explained by AI.”
 
-# Or Claude
-export EXPLAINER_PROVIDER=claude
-export ANTHROPIC_API_KEY=sk-ant-...
-export FACTS_URL=http://localhost:9090
-export INSIGHTS_URL=http://localhost:9090
-npm start
-```
-
-**Mock test (no API key needed, no live QNX required — LOCAL ONLY per Captain HOLD):**
-
-```bash
-# Optionally set FACTS_URL to fetch real facts for context, or let it use defaults
-AI_MOCK=1 npm start
-```
-
-## Mock Test (T-AI-2 Acceptance — LOCAL VALIDATION ONLY)
-
-With `AI_MOCK=1`, the service runs 4 canned templates through **local validation** (no network calls, per Captain HOLD on live posting until referee fixes land):
-
-| Variant | Template | Local Validation | Expected QNX Referee |
-|---------|----------|------------------|---------------------|
-| valid | `the cloud received your car's location under {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])` | ✅ PASS | Accepted |
-| number_word | `the cloud received your car's location one hundred times` | ❌ FAIL (number word) | Rejected |
-| wrong_slot | `the cloud received your car's location under {F1.nights} on {F1.count} (from receipt [#{F1.seq_from}])` | ❌ FAIL (wrong slot) | Rejected |
-| coordinates | `your car was at -33.8688,151.2093` | ❌ FAIL (raw digits) | Rejected |
-
-**Local result:** 1 accepted, 3 rejected — **PASS**
-
-See `RESULTS.md` for the latest run output.
-
-## Security
-
-- **API keys**: Only read from environment variables (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`) or the Gemini env file (`~/.config/telltale/gemini.env`); never logged, printed, or committed
-- **No key = idle**: Service logs "AI explainer idle (no key)" and exits cleanly; QNX rule-based insights cover this case
-- **Coordinate filter**: Local validation rejects any template containing coordinate-like patterns before sending
-- **Number word filter**: Local validation rejects number words ("one", "two", "fifty", etc.) — referee bypass prevention
-- **Deny-list filter**: Local validation rejects accusation/absolute words ("stalk", "prove", "guarantee", "always", "never", etc.)
-
-### Origin Header & POST Gate
-
-The service sets the `Origin: http://localhost:9090` header (matching the QNX host) on every `POST /api/insights` request. This passes `tt_httpd`'s G0-04 gate (which requires a trusted Origin on POST). This is **acceptable because the QNX referee (`tt_detect`) is the real authority** — it verifies every number, receipt, and vocabulary word against the signed ledger and allow-list. The HTTP gate only ensures the request comes from the expected driver UI origin; the referee enforces all semantic correctness.
-
-## Testing
-
-```bash
-# Unit tests (prompt validation, mock responses, number word detection)
-npm test
-
-# TypeScript typecheck
-npm run typecheck
-```
-
-## Dependencies
-
-| Package | License | Purpose |
-|---------|---------|---------|
-| `@anthropic-ai/sdk` | MIT | Official Anthropic SDK for Messages API (Claude path) |
-| `typescript` | MIT | TypeScript compiler |
-| `tsx` | MIT | TypeScript executor for dev/test |
-| `@types/node` | MIT | Node.js type definitions |
-
-All dependencies are MIT-compatible. See `THIRD_PARTY_NOTICES.md` for full license texts.
-
-## Third-Party API Disclosure
-
-This service uses the **Google Gemini API** (default provider) via Node's built-in `fetch`. The API key is sent only in the `x-goog-api-key` header, never in the URL, never logged, and never committed. Only counts from `/api/facts` are sent; no coordinates or personal data. Free-tier prompts may be used by Google per their terms. The UI displays "Explained by AI" with no logos or AI Studio branding.
+The Gemini key goes in the `x-goog-api-key` header. Both provider clients discard remote error content and use fixed errors and logs. The provider payload excludes coordinates, timestamps, tag names, device names, UIDs and actual receipt IDs. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for tool dependency licenses.

@@ -12,6 +12,10 @@ Status: work in progress for the QNX Global Hackathon 2026 (Automotive & Mobilit
 
 See `SETUP.md` for environment setup.
 
+## Telltale AI disclosure
+
+Telltale's optional [AI explainer](telltale/ai/README.md) uses the Google Gemini API. Only counts with fixed fact and placeholder labels are sent. Free-tier prompts may be used by the provider. QNX supplies every number, and the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+
 ## Acknowledgements
 
 - The QEMU launch flags and the `sshd-auth` image fix in `tools/qemu/` are based on

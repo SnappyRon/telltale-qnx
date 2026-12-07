@@ -24,7 +24,7 @@ Legend: ✅ satisfied (with evidence) · 🟡 in progress · ⏳ due later · �
 | B2 | Category: **Automotive & Mobility** (software-defined vehicle) | ✅ | Decided Dec 4 |
 | B3 | Installs and runs consistently, and **functions as depicted** in the video and text | ⏳ | Final QA rehearsal from a clean clone on Dec 12; video recorded only from the real build |
 | B4 | New work created Nov 2 – Dec 15, 2026 | ✅ | Repo created Dec 2, 2026; all commits dated in the window |
-| B5 | Third-party SDKs/APIs/data used only as their terms allow | 🟡 | Claude API (Operator's own account, commercial terms); npm deps must be MIT/BSD/Apache (list in `THIRD_PARTY_NOTICES.md`); **all location, BLE and OBD data is synthetic**; no scraped data |
+| B5 | Third-party SDKs/APIs/data used only as their terms allow | 🟡 | **Google Gemini API** (default, Operator's own AI Studio project, free tier, no billing) and **Anthropic Claude API** (optional); only counts with fixed fact and placeholder labels are sent; free-tier prompts may be used by the provider; npm deps must be MIT/BSD/Apache (list in `telltale/ai/THIRD_PARTY_NOTICES.md`); **all location, BLE and OBD data is synthetic**; no scraped data |
 | B6 | Original work, solely owned, no IP violation (§4 IP, §7) | ✅ (AI use confirmed OK by QNX, Dec 5; keep the disclosure) | No copied code beyond licensed deps; original SVG art; no brand logos. **AI-assisted development: see ❓E1** |
 | B7 | Open-source use builds upon and enhances, and complies with licenses | 🟡 | Track in `THIRD_PARTY_NOTICES.md` |
 | B8 | No malicious code (§7) | ✅ | The "non-compliant app", "tracker dongle" and "tamper demo" are benign simulations inside our own processes, labelled as such |
@@ -55,7 +55,7 @@ Legend: ✅ satisfied (with evidence) · 🟡 in progress · ⏳ due later · �
 | Technological implementation | Resource managers, kernel-verified identity, pulses at FIFO priority, supervision, signed ledger | Test results in the repo; real output |
 | Design | A complete product experience: X-ray, phone view, controls, receipts, discreet alerts | Polished dashboard; coherent story |
 | Potential impact | Real problem (NYT 2023, state laws CA/LA/NY); **why a real-time foundation**: SOS release that preempts everything, fail-closed restart, kernel-enforced isolation | Measured (emulated) crash-release latency, restart test |
-| Innovation & AI creativity | The car proves what left it (ledger); AI detective over the ledger, BLE and OBD logs; non-obvious use of resource managers | Working AI explanations (Claude API) with the rules fallback |
+| Innovation & AI creativity | The car proves what left it (ledger); AI detective over the ledger, BLE and OBD logs; non-obvious use of resource managers | QNX-refereed explanations (Google Gemini API once the live gate passes) with the rules fallback |
 | Bonus: QNX-specific tech | Native message passing, resource managers, microkernel restart, real-time priorities, ability controls | README QNX-API table |
 
 ## E. Open questions, escalated to the Operator
@@ -65,3 +65,7 @@ Legend: ✅ satisfied (with evidence) · 🟡 in progress · ⏳ due later · �
 | ✅E1 | **RESOLVED Dec 5:** Devpost/QNX replied that AI use is OK, and recommend disclosing it (`clarification-reply.md`). Action: a clear AI-disclosure section in the README and the Devpost text. *History:* **AI-assisted development.** **Clarification email SENT by the Operator to support@devpost.com on Dec 4, 2026 (awaiting a reply; save it as `clarification-reply.md`).** The rules don't mention AI coding tools. They allow "technical assistance" if the submission is "the Entrant's ideas and creativity" and the Entrant "owns all rights" (§4 IP). Prize verification checks "the role of the potential winner in the creation" (§8) | Ambiguity, and §11 says entrants "must submit a written request for clarification" | (1) The Operator sends a short written clarification request to Devpost support (draft provided). (2) Disclose AI assistance honestly in the README. (3) The Operator keeps directing the product decisions and must be able to explain the design. |
 | ✅E2 | Eligibility A1–A3, A5 | Resolved Dec 4 | Confirmed by the Operator |
 | ❓E3 | Naming real companies/products in the **text** description (e.g. citing the NYT story, OEM privacy modes, patents as prior art) | Trademark rule applies to the video explicitly; nominative citation in text is normally fine | Cite in the README/Devpost text as references only, with no logos; keep the video brand-free |
+
+## Devpost disclosure draft
+
+Telltale's optional AI explainer uses the Google Gemini API. Only counts with fixed fact and placeholder labels are sent. Free-tier prompts may be used by the provider. QNX supplies every number, and the AI's wording must pass a fixed vocabulary check on QNX before it is shown. Use the provider disclosure with the external AI flow after the Captain verifies the recorded run.

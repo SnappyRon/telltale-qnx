@@ -1,26 +1,22 @@
-# T-AI-2: the explainer service (an LLM explains QNX facts; QNX referees). Provider: Gemini by default (D10), Claude optional
+# T-AI-2 · QNX-refereed AI explainer
 
-**Owner:** `tt-contract-impl-kilo` (Kilo, Nemotron Ultra). **Branch:** new `tt/ai` from `tt/httpd` (it contains T-AI-1). **Code:** `telltale/ai/` (TypeScript, Node; no new dependencies unless MIT/BSD/Apache).
-**Reviewer:** a different model (Agy/Gemini or Kilo VL), then gate G3.
-**Depends on:** T-AI-1 (APPROVED, `tt/review` `bfea564`) and D7 (`docs/architecture/CAPTAIN-DECISIONS-D0.md`).
+**Owner** tt-backup-codex-2. **Branch** `tt/ai`. **Code** TypeScript in `telltale/ai/`.
 
-## What it does
-1. Polls `GET /api/facts` from the QNX server (default `http://localhost:9091`; configurable).
-2. For new facts, builds a prompt containing **only the facts** (counts, ids, evidence, receipt ranges; never coordinates; the QNX side guarantees this, but the service must also refuse to send any string that looks like a coordinate).
-3. Calls the **Claude API** (model: use the latest Claude model ID from the official docs; key from env `ANTHROPIC_API_KEY`, **never logged, printed or committed**). The model must answer in the **template language** that T-AI-1's referee accepts: refer to numbers by fact placeholders, with no free digits. Read the exact template grammar in `tt/httpd:telltale/qnx/HANDOFF.md` (D7) and the referee code.
-4. Posts the template to `POST /api/insights` (with Origin, `Content-Type: application/json`, `X-Telltale-Driver: 1`). It shows accepted insights; on `422` it logs the referee's reasons and **never retries by forcing a different label**.
-5. **No key, or no network:** do nothing. QNX's rule-based insights already cover this case; log "AI explainer idle (no key)".
-6. **Mock LLM mode** (`AI_MOCK=1`) for tests, which returns:
-   - a valid template;
-   - a template with a wrong number;
-   - one with an unknown fact id;
-   - one with coordinates.
+Depends on T-AI-1, D7 and the D10 decision in [CAPTAIN-DECISIONS-D0.md](../../docs/architecture/CAPTAIN-DECISIONS-D0.md). Live testing waits for R3 and the Captain's approval.
 
-   The test proves QNX accepts the first and rejects the other three.
+1. Poll only `GET /api/facts` (default QNX origin `http://localhost:9091`). Validate the fact IDs and typed fields before projecting counts and fixed placeholder labels. Free text, coordinates, device identifiers and actual receipt IDs stay out of the provider prompt.
+2. Call the Google Gemini API by default using built-in fetch. Keep the optional `EXPLAINER_PROVIDER=claude` path. Send the Gemini key only in the `x-goog-api-key` header. All requests refuse redirects. Load the Gemini key from `GEMINI_API_KEY` or fall back to `~/.config/telltale/gemini.env` (override with `GEMINI_ENV_FILE`).
+3. Ask for low-temperature JSON containing a template. Include the grammar and one accepted example. Normalize supported punctuation and spaces to ASCII before validating and posting.
+4. Send `POST /api/insights` with the matching Origin, JSON content type and driver header. Log only classified referee reasons and allow one retry with those reasons after a valid 422. End an attempt on provider failure. Leave the rules fallback in place on rate limits or network failure.
+5. Cache validated fact snapshots. Require a changed snapshot before another generation.
+6. `AI_MOCK=1` is offline and credential-free. It checks a valid template, a wrong number, an unknown fact ID and coordinates. Use the separate `--referee-fixtures` mode for the same cases against live QNX when authorized.
 
-## Acceptance criteria
-- [ ] I1: with `AI_MOCK=1` against live QNX (target B, safe lock + guard), 1 accepted and 3 rejected, with the referee reasons logged; the output is in `telltale/ai/RESULTS.md`
-- [ ] I2: the key is never written anywhere (grep proof); the service refuses to start a real call without `ANTHROPIC_API_KEY`; the README section explains setup
-- [ ] I3: the prompt contains facts only; there is a unit test that fails if any coordinate-like string would be sent
-- [ ] I4: a real Claude run is **deferred until the Operator provides the key**. Then it gets one recorded run with real output (the Captain runs it)
-- [ ] I5: TypeScript strict and the build passes; no new heavy dependencies; MIT-compatible licences listed in `THIRD_PARTY_NOTICES.md`
+## Acceptance
+
+- [ ] **I1** On target B, after R3 and with the target guard and lock, run the four fixtures and record one QNX acceptance and three QNX rejections with reasons in `telltale/ai/RESULTS.md`. Offline evidence belongs in `D10_RESULTS.md`.
+- [x] **I2** Credentials stay out of URLs, logs, exceptions and Git. Unit tests use an injected fake key. Startup is idle without the selected provider's key. Setup is in the explainer README.
+- [x] **I3** Outbound prompt tests exercise untrusted fact strings and coordinate-like input.
+- [ ] **I4** The Captain performs one recorded real provider call using `npm start -- --once` after clearing the gate.
+- [x] **I5** Strict TypeScript and unit tests pass. The explainer uses built-in fetch and the documented development dependencies.
+
+Use the plain-text Google Gemini API disclosure from [COMPLIANCE.md](../../docs/compliance/COMPLIANCE.md) in Devpost. The dashboard uses “Explained by AI.”

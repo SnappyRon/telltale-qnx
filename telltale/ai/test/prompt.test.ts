@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { validateTemplate } from '../src/prompt.js';
+import { normalizeTemplate, validateTemplate } from '../src/prompt.js';
 
 test('valid template with typed placeholders (no units after) passes', () => {
   const template = 'the cloud received your car\'s location under {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])';
@@ -77,8 +77,7 @@ test('template with coordinate-like pattern fails', () => {
   const template = 'Your car was at -33.8688,151.2093 on {F1.nights} nights.';
   const result = validateTemplate(template);
   assert.strictEqual(result.valid, false);
-  // Coordinates are caught as raw digits first
-  assert.ok(result.reason?.includes('raw digits') || result.reason?.includes('coordinate'));
+  assert.equal(result.reason, 'Template contains coordinates');
 });
 
 test('template with no fact reference fails', () => {
@@ -97,7 +96,7 @@ test('template exceeding 600 chars fails', () => {
 });
 
 test('valid template with F2 and F3 placeholders passes', () => {
-  const template = 'unknown tag {F2.tag} seen {F2.trips} over {F2.days}. device {F3.device} uid {F3.uid} made {F3.requests} status {F3.status}';
+  const template = 'unknown tag seen {F2.trips} over {F2.days}. device made {F3.requests}';
   const result = validateTemplate(template);
   assert.strictEqual(result.valid, true);
 });
@@ -142,4 +141,10 @@ test('template with "all trackers" (deny-list exact phrase) fails', () => {
   const result = validateTemplate(template);
   assert.strictEqual(result.valid, false);
   assert.ok(result.reason?.includes('deny-list'));
+});
+test('normalization replaces common punctuation and spaces, then rejects remaining Unicode', () => {
+  const text = normalizeTemplate("  the car’s location\u00a0{F1.count}  ");
+  assert.equal(text, "the car's location {F1.count}");
+  assert.equal(validateTemplate(text).valid, true);
+  assert.equal(validateTemplate(normalizeTemplate('the car ★ {F1.count}')).valid, false);
 });

@@ -1,205 +1,109 @@
-/** Main AI explainer service */
-
-import { AIConfig, ExplainerProvider, Fact, InsightResponse } from './types.js';
-import { buildPrompt, validateTemplate } from './prompt.js';
 import { AnthropicClient } from './anthropic.js';
 import { GeminiClient } from './gemini.js';
+import { ExplainerError } from './http.js';
+import { buildPrompt, normalizeTemplate, validateTemplate } from './prompt.js';
+import type { Provider } from './provider.js';
 import { QnxApiClient } from './qnx-api.js';
-import { getMockResponse, MockVariant, getAllMockResponses } from './mock.js';
+import type { AIConfig } from './types.js';
+
+const MAX_SNAPSHOTS = 256;
 
 export class AiExplainerService {
-  private config: AIConfig;
-  private qnxClient: QnxApiClient;
-  private anthropicClient: AnthropicClient;
-  private geminiClient: GeminiClient;
-  private running: boolean = false;
-  private pollTimer: ReturnType<typeof setTimeout> | null = null;
-  private mockVariantIndex: number = 0;
-  private mockVariants: MockVariant[] = ['valid', 'number_word', 'wrong_slot', 'coordinates'];
-  private lastFactsSnapshot: string = '';
+  private readonly qnxClient: QnxApiClient;
+  private readonly provider: Provider;
+  private readonly credential: string | undefined;
+  private readonly snapshots = new Set<string>();
+  private running = false;
+  private polling = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(config: AIConfig) {
-    this.config = config;
-    this.qnxClient = new QnxApiClient(config.factsUrl);
-    this.anthropicClient = new AnthropicClient(config);
-    this.geminiClient = new GeminiClient(config);
+  constructor(private readonly config: AIConfig, fetchImpl: typeof fetch = fetch) {
+    this.credential = config.provider === 'gemini' ? config.geminiApiKey : config.anthropicApiKey;
+    this.qnxClient = new QnxApiClient(config.factsUrl, config.insightsUrl, fetchImpl, this.credential);
+    this.provider = config.provider === 'gemini'
+      ? new GeminiClient(this.credential, config.geminiModel, fetchImpl)
+      : new AnthropicClient(this.credential, fetchImpl);
   }
 
-  async start(): Promise<void> {
+  async start(once = false): Promise<void> {
     if (this.running) return;
-
-    const hasKey = this.config.provider === 'gemini' 
-      ? this.config.geminiApiKey 
-      : this.config.anthropicApiKey;
-
-    if (!this.config.mockMode && !hasKey) {
+    if (!this.credential) {
       console.log('AI explainer idle (no key)');
       return;
     }
-
     this.running = true;
-    console.log(`AI explainer started (mock=${this.config.mockMode}, provider=${this.config.provider})`);
-    await this.pollOnce();
-    this.schedulePoll();
+    await this.pollOnce(!once);
+    if (once) this.stop();
+    else this.schedulePoll();
   }
 
-  async stop(): Promise<void> {
+  stop(): void {
     this.running = false;
-    if (this.pollTimer) {
-      clearTimeout(this.pollTimer);
-      this.pollTimer = null;
-    }
-    console.log('AI explainer stopped');
+    clearTimeout(this.timer);
+    this.timer = undefined;
   }
 
   private schedulePoll(): void {
     if (!this.running) return;
-    this.pollTimer = setTimeout(() => {
-      this.pollOnce().catch(err => console.error('Poll error:', err)).finally(() => this.schedulePoll());
+    this.timer = setTimeout(async () => {
+      await this.pollOnce();
+      this.schedulePoll();
     }, this.config.pollIntervalMs);
   }
 
-  private async pollOnce(): Promise<void> {
+  async pollOnce(allowRetry = true): Promise<void> {
+    if (!this.running || this.polling) return;
+    this.polling = true;
     try {
       const facts = await this.qnxClient.fetchFacts();
-      
-      if (!this.qnxClient.hasFactsChanged(facts)) {
-        return; // No new facts
+      if (!this.running || facts.length === 0 || facts.some(fact => fact.id === 'F1' && !fact.chain_verified)) return;
+
+      const snapshot = JSON.stringify(facts);
+      if (this.snapshots.delete(snapshot)) {
+        this.snapshots.add(snapshot);
+        return;
+      }
+      // Record the attempt before contacting the provider, including snapshots that end idle.
+      this.snapshots.add(snapshot);
+      if (this.snapshots.size > MAX_SNAPSHOTS) {
+        const oldest = this.snapshots.values().next();
+        if (!oldest.done) this.snapshots.delete(oldest.value);
       }
 
-      console.log(`New facts detected: ${facts.map(f => f.id).join(', ')}`);
-      await this.processFacts(facts);
-    } catch (error) {
-      if (error instanceof TypeError && error.message.includes('fetch')) {
-        console.log('AI explainer idle (no network)');
-      } else {
-        console.error('Failed to fetch facts:', error);
+      const prompt = buildPrompt(facts);
+      const verdict = await this.submit(prompt);
+      if (allowRetry && verdict?.accepted === false && verdict.feedback.length > 0 && this.running) {
+        await this.submit(prompt + '\n\nQNX referee feedback. Revise the template once using these instructions:\n' +
+          verdict.feedback.join('\n'));
       }
+    } catch (error) {
+      if (error instanceof ExplainerError && (error.code === 'network' || error.code === 'rate-limit')) {
+        console.log('AI explainer idle (' + error.message + ')');
+      } else {
+        console.error(error instanceof ExplainerError
+          ? 'AI explainer skipped snapshot (' + error.message + ')'
+          : 'AI explainer skipped snapshot (unexpected failure)');
+      }
+    } finally {
+      this.polling = false;
     }
   }
 
-  private async processFacts(facts: Fact[]): Promise<void> {
-    const prompt = buildPrompt(facts);
-    let template: string;
+  private async submit(prompt: string) {
+    const template = normalizeTemplate(await this.provider.generateInsight(prompt));
+    if (!this.running) return;
+    if ((this.credential && template.includes(this.credential)) || !validateTemplate(template).valid) {
+      throw new ExplainerError('invalid-template');
+    }
 
-    if (this.config.mockMode) {
-      const variant = this.mockVariants[this.mockVariantIndex % this.mockVariants.length];
-      this.mockVariantIndex++;
-      template = getMockResponse(variant, facts);
-      console.log(`Mock mode: using ${variant} template`);
+    const verdict = await this.qnxClient.postInsight(template);
+    if (verdict.accepted) {
+      console.log('Insight accepted by QNX');
     } else {
-      template = await this.callProviderWithRetry(prompt);
+      console.log(verdict.feedback.length
+        ? 'Insight rejected by QNX: ' + verdict.feedback.join(' ')
+        : 'Insight rejected by QNX (no recognized feedback)');
     }
-
-    const validation = validateTemplate(template);
-    if (!validation.valid) {
-      console.error(`Template validation failed: ${validation.reason}`);
-      console.error(`Template: ${template}`);
-      return;
-    }
-
-    // In mock mode, don't POST to live target (Captain HOLD)
-    if (this.config.mockMode) {
-      console.log(`[MOCK] Would POST: ${template}`);
-      return;
-    }
-
-    try {
-      const response: InsightResponse = await this.qnxClient.postInsight(template);
-      
-      if (response.accepted) {
-        console.log(`Insight accepted: ${response.insight.id} (facts: ${response.insight.facts})`);
-        console.log(`  Text: ${response.insight.text}`);
-      } else {
-        console.log(`Insight rejected: ${response.reasons.join('; ')}`);
-      }
-    } catch (error) {
-      console.error('Failed to post insight:', error);
-    }
+    return verdict;
   }
-
-  private async callProviderWithRetry(prompt: string): Promise<string> {
-    let lastError: Error | null = null;
-    
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        if (this.config.provider === 'gemini') {
-          return await this.geminiClient.generateInsight(prompt);
-        } else {
-          return await this.anthropicClient.generateInsight(prompt);
-        }
-      } catch (error) {
-        lastError = error as Error;
-        
-        // On 429 or network error, go idle (don't retry)
-        if (error instanceof Error && (
-          error.message.includes('429') || 
-          error.message.includes('network') ||
-          error.message.includes('fetch')
-        )) {
-          console.log(`AI explainer idle (${error.message})`);
-          throw error; // Don't retry
-        }
-        
-        // If rejected by referee, retry once with referee reasons
-        if (attempt === 0 && error instanceof Error && error.message.includes('rejected')) {
-          // Add referee reasons to prompt for retry
-          const retryPrompt = `${prompt}\n\nPrevious attempt was rejected by QNX referee. Reasons: ${error.message}. Please fix and try again.`;
-          try {
-            if (this.config.provider === 'gemini') {
-              return await this.geminiClient.generateInsight(retryPrompt);
-            } else {
-              return await this.anthropicClient.generateInsight(retryPrompt);
-            }
-          } catch (retryError) {
-            lastError = retryError as Error;
-          }
-        }
-      }
-    }
-    
-    throw lastError;
-  }
-
-  // For testing: run one cycle with all mock variants (LOCAL ONLY - no network)
-  async runMockTestCycle(): Promise<{ accepted: number; rejected: number; reasons: string[] }> {
-    const facts = await this.qnxClient.fetchFacts();
-    const responses = getAllMockResponses(facts);
-    let accepted = 0;
-    let rejected = 0;
-    const reasons: string[] = [];
-
-    for (const [variant, template] of Object.entries(responses)) {
-      console.log(`\n--- Testing ${variant} ---`);
-      console.log(`Template: ${template}`);
-      
-      // Local validation only (no live POST per Captain HOLD)
-      const validation = validateTemplate(template);
-      if (validation.valid) {
-        console.log(`  LOCAL VALIDATION: PASS (would be accepted by QNX referee)`);
-        accepted++;
-      } else {
-        console.log(`  LOCAL VALIDATION: FAIL - ${validation.reason}`);
-        rejected++;
-        reasons.push(`${variant}: ${validation.reason}`);
-      }
-    }
-
-    return { accepted, rejected, reasons };
-  }
-}
-
-export function createConfigFromEnv(): AIConfig {
-  const provider = (process.env.EXPLAINER_PROVIDER as 'gemini' | 'claude') || 'gemini';
-  
-  return {
-    factsUrl: process.env.FACTS_URL || 'http://localhost:9091',
-    insightsUrl: process.env.INSIGHTS_URL || 'http://localhost:9091',
-    pollIntervalMs: parseInt(process.env.POLL_INTERVAL_MS || '10000', 10),
-    provider,
-    anthropicApiKey: process.env.ANTHROPIC_API_KEY,
-    geminiApiKey: process.env.GEMINI_API_KEY,
-    geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
-    mockMode: process.env.AI_MOCK === '1',
-  };
 }

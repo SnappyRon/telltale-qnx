@@ -1,97 +1,118 @@
-# D10: Gemini Provider Implementation Results
+# D10 Gemini explainer rebuild results
 
-**Branch:** `tt/ai` (merged `tt/r3` @ `05ae774`)
-**Date:** 2026-12-07T11:00:00Z
+The rebuild starts from `tt/ai` at `fc8bb97` and addresses the findings in `docs/audits/CODEX-D10-review.md`. Verification used Node.js 24.12.0, injected HTTP responses, and temporary credential fixtures. No real key file was read, no provider call was made, and no QNX target was used.
 
-## Summary
+- The provider and QNX clients pin their request routes, refuse redirects and replace raw failure details with fixed messages. Fake-credential tests check thrown errors, causes, stacks, logs, prompt bodies and request URLs.
+- Only validated counts and fixed labels enter the prompt. Referee feedback is classified into fixed instructions. A verified 422 can trigger at most one retry in continuous mode, and `--once` makes at most one provider request.
+- The offline mock completes with **1 accepted and 3 rejected**. The fixture transport test exercises four HTTP verdicts with injected responses. Live I1 still requires the Captain's authorized target-B run after R3 merges. I4 is the Captain's single recorded provider call.
+- The root README, explainer README, T-AI-2 task card, and compliance scorecard carry the updated disclosure. The Devpost copy is drafted in the compliance file.
 
-Implemented D10 Gemini provider per CAPTAIN-DECISIONS-D0.md D10 binding conditions.
+## Raw output
 
-## Changes Made
+### Unit tests
 
-### 1. Provider Switch (`EXPLAINER_PROVIDER=gemini|claude`)
-- Default: `gemini` (Google Gemini 2.5 Flash)
-- Optional: `claude` (Anthropic Claude Opus 5.5)
-- Config via `EXPLAINER_PROVIDER` env var
+`npm test` exited 0.
 
-### 2. Gemini Client (`src/gemini.ts`)
-- Uses Node's built-in `fetch` (no new dependencies)
-- Key only in `x-goog-api-key` header (never in URL, never logged)
-- Model: `gemini-2.5-flash` (configurable via `GEMINI_MODEL`)
-- Temperature: 0.1, JSON output mode
-- 429/network error → idle (rules fallback)
-- At most one retry with referee reasons fed back
+```text
+> telltale-ai@0.1.0 test
+> node --import tsx --test test/*.test.ts
 
-### 3. Key Handling
-- `GEMINI_API_KEY` from env, or file `~/.config/telltale/gemini.env` (overridable via `GEMINI_ENV_FILE`)
-- Key never in URL, never logged, never committed
-- Grep proof: no hardcoded keys in source
-
-### 4. Allowlist Enforcement
-- Only `GET /api/facts` allowed (enforced in `QnxApiClient`)
-- Never calls `/api/history` or `/api/state`
-
-### 5. Output Normalization
-- ASCII normalization (via template validation)
-- Low temperature (0.1)
-- JSON output mode (`responseMimeType: application/json`)
-- Grammar + accepted example in prompt
-
-### 5. Retry Logic
-- At most one retry with referee reasons fed back
-- Never retries by forcing a different label
-- 429/network error → idle immediately
-
-### 6. Disclosure & Compliance
-- README: "Google Gemini API" plain text disclosure + data note
-- COMPLIANCE.md B5 updated: Gemini + Claude listed
-- UI: "Explained by AI" (no logos, no AI Studio branding)
-
-### 7. Mock Test (AI_MOCK=1)
-- 4 variants: valid, number_word, wrong_slot, coordinates
-- Local validation only (Captain HOLD)
-- Results: 2 PASS (valid, wrong_slot syntax), 2 FAIL (number_word, coordinates)
-
-## Tests
-
-```bash
-# TypeScript typecheck
-npm run typecheck  # PASS
-
-# Unit tests (25 tests)
-npm test  # 25/25 PASS
-
-# Mock test
-AI_MOCK=1 npx tsx src/index.ts
-# Result: 2 accepted (valid, wrong_slot syntax), 2 rejected (number_word, coordinates)
+✔ Gemini stores the fake key only in its header and requests structured low-temperature JSON (89.479292ms)
+✔ fake key never escapes thrown strings on native errors, HTTP errors, redirects or malformed output (10.341875ms)
+✔ optional Claude transport has fixed origin and headers with no internal retries (0.836041ms)
+✔ Gemini key loading parses the exact dotenv assignment from temp files (2.2465ms)
+✔ projected fact prompt excludes untrusted strings, timestamps, UIDs and receipt IDs (5.111084ms)
+✔ malformed typed counts or enum values prevent any outbound provider request (3.6695ms)
+✔ only fixed QNX methods and paths are used across distinct configured origins, without redirects (1.349625ms)
+✔ QNX receives normalized ASCII and only one retry with classified 422 feedback (2.042125ms)
+✔ typed idle, malformed/echoed output, and invalid referee verdicts end the snapshot safely (4.189625ms)
+✔ canonical snapshot cache suppresses equivalent and previously processed facts (0.480083ms)
+✔ one-shot mode makes only one provider call even when QNX supplies retry feedback (0.881334ms)
+✔ the four mock fixtures cover a valid template, wrong number, unknown fact, and coordinates (1.006209ms)
+✔ AI_MOCK=1 CLI is offline, skips credential reads, and reports one accepted and three rejected (288.990042ms)
+✔ live fixture mode sends all four verdict cases to its injected referee transport (15.253792ms)
+✔ valid template with typed placeholders (no units after) passes (0.943875ms)
+✔ template with raw digits fails (0.289166ms)
+✔ template with number words fails (referee bypass) (0.461292ms)
+✔ template with "two" fails (0.085125ms)
+✔ template with "fifty" fails (0.052084ms)
+✔ template with deny-list prefix "stalked" fails (0.133375ms)
+✔ template with deny-list prefix "proves" fails (0.047625ms)
+✔ template with deny-list word "guarantee" fails (0.086166ms)
+✔ template with deny-list word "always" fails (0.090125ms)
+✔ template with deny-list word "never" fails (0.070291ms)
+✔ template with coordinate-like pattern fails (0.060167ms)
+✔ template with no fact reference fails (0.128292ms)
+✔ template exceeding 600 chars fails (0.056166ms)
+✔ valid template with F2 and F3 placeholders passes (0.041334ms)
+✔ template with fact-based receipt citation [#{F1.seq_from}] passes (0.028208ms)
+✔ template with number word in middle of word passes (e.g., "someone") (0.024417ms)
+✔ template with "tracking" (deny-list exact) fails (0.024167ms)
+✔ template with "surveillance" (deny-list exact) fails (0.033625ms)
+✔ template with "criminal" (deny-list prefix) fails (0.02375ms)
+✔ template with "all trackers" (deny-list exact phrase) fails (0.020333ms)
+✔ normalization replaces common punctuation and spaces, then rejects remaining Unicode (0.317ms)
+ℹ tests 35
+ℹ suites 0
+ℹ pass 35
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 493.83025
 ```
 
-## Grep Proof (No Key Leaks)
+### Strict TypeScript
 
-Verified no hardcoded `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` in:
-- `src/` (TypeScript source)
-- `test/` (test files)
-- `package.json`
-- `README.md`
-- `package.json`
+`npm run typecheck` exited 0.
 
-Keys only accessed via `process.env.GEMINI_API_KEY` / `process.env.ANTHROPIC_API_KEY` or read from `~/.config/telltale/gemini.env` at startup.
+```text
+> telltale-ai@0.1.0 typecheck
+> tsc --noEmit
+```
 
-## Files Changed
+### Build
 
-- `src/types.ts` - Added `ExplainerProvider`, `geminiApiKey`, `geminiModel`
-- `src/gemini.ts` - New Gemini REST client
-- `src/service.ts` - Provider switch, retry logic, key handling
-- `src/index.ts` - Key loading from env/file, provider logging
-- `src/prompt.ts` - Already compliant (no changes needed)
-- `README.md` - Provider switch docs, Gemini disclosure, config table
-- `docs/compliance/COMPLIANCE.md` - B5 updated for Gemini + Claude
-- `telltale/tasks/T-AI-2.md` - D10 conditions, grep proof requirement
+`npm run build` exited 0.
 
-## Results
+```text
+> telltale-ai@0.1.0 build
+> tsc
+```
 
-- TypeScript strict: PASS
-- Unit tests: 25/25 PASS
-- Mock test: 2 accepted (valid, wrong_slot syntax), 2 rejected (number_word, coordinates)
-- No key leaks (grep proof)
-- TypeScript strict: PASS
+### Offline mock CLI
+
+`AI_MOCK=1 npm start` exited 0.
+
+```text
+> telltale-ai@0.1.0 start
+> node dist/index.js
+
+valid: accepted
+wrong_number: rejected - Template contains raw digits
+unknown_fact: rejected - Template uses an unknown fact field or malformed citation
+coordinates: rejected - Template contains coordinates
+Offline validation: 1 accepted / 3 rejected
+```
+
+### No-key CLI
+
+`env -u GEMINI_API_KEY -u AI_MOCK EXPLAINER_PROVIDER=gemini GEMINI_ENV_FILE=/dev/null npm start -- --once` exited 0.
+
+```text
+> telltale-ai@0.1.0 start
+> node dist/index.js --once
+
+AI explainer idle (no key)
+```
+
+### Credential-pattern scan
+
+`Value-suppressed filename and tracked key-file checks` exited 0.
+
+```text
+No configured credential-pattern matches.
+No tracked gemini.env file.
+```
+
+The strict TypeScript check also compiled `test/*.test.ts` with `tsc --noEmit --strict --target ES2022 --module NodeNext --moduleResolution NodeNext --skipLibCheck`. It exited 0 with no output.

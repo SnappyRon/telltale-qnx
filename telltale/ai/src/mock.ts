@@ -1,37 +1,50 @@
-/** Mock LLM responses for AI_MOCK=1 testing */
+import { ExplainerError } from './http.js';
+import { ACCEPTED_TEMPLATE, validateTemplate } from './prompt.js';
+import type { QnxApiClient } from './qnx-api.js';
 
-import { Fact } from './types.js';
+export const MOCK_TEMPLATES = {
+  valid: ACCEPTED_TEMPLATE,
+  wrong_number: "the cloud received your car's location under 47 on {F1.nights}",
+  unknown_fact: "the cloud received your car's location under {F9.count} on {F1.nights}",
+  coordinates: "your car was at -33.8688,151.2093 on {F1.nights}",
+} as const;
 
-export type MockVariant = 'valid' | 'number_word' | 'wrong_slot' | 'coordinates';
-
-export function getMockResponse(variant: MockVariant, facts: Fact[]): string {
-  switch (variant) {
-    case 'valid':
-      // Valid template per G3a: typed placeholders with NO units after them
-      return "the cloud received your car's location under {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])";
-    
-    case 'number_word':
-      // Number word "one hundred" - referee rejects number words
-      return "the cloud received your car's location one hundred times";
-    
-    case 'wrong_slot':
-      // Wrong-slot: {F1.nights} where {F1.count} goes, {F1.count} where {F1.nights} goes
-      return "the cloud received your car's location under {F1.nights} on {F1.count} (from receipt [#{F1.seq_from}])";
-    
-    case 'coordinates':
-      // Coordinates - referee rejects coordinate-like numbers
-      return 'your car was at -33.8688,151.2093';
-    
-    default:
-      throw new Error(`Unknown mock variant: ${variant}`);
-  }
+function writeVerdict(variant: string, accepted: boolean, reasons: string[]) {
+  console.log(variant + ': ' + (accepted ? 'accepted' : 'rejected' + (reasons.length ? ' - ' + reasons.join(' ') : '')));
 }
 
-export function getAllMockResponses(facts: Fact[]): Record<MockVariant, string> {
-  return {
-    valid: getMockResponse('valid', facts),
-    number_word: getMockResponse('number_word', facts),
-    wrong_slot: getMockResponse('wrong_slot', facts),
-    coordinates: getMockResponse('coordinates', facts),
-  };
+export function runOfflineMock(): boolean {
+  let accepted = 0;
+  let rejected = 0;
+  let matches = true;
+  for (const [variant, template] of Object.entries(MOCK_TEMPLATES)) {
+    const validation = validateTemplate(template);
+    writeVerdict(variant, validation.valid, validation.valid ? [] : [validation.reason]);
+    matches &&= validation.valid === (variant === 'valid');
+    if (validation.valid) accepted++;
+    else rejected++;
+  }
+  console.log('Offline validation: ' + accepted + ' accepted / ' + rejected + ' rejected');
+  return matches && accepted === 1 && rejected === 3;
+}
+
+// Run separately after the Captain clears the live QNX gate. Fixtures go straight to the
+// referee so this records QNX's verdicts, including the deliberately invalid templates.
+export async function runRefereeFixtures(client: QnxApiClient): Promise<boolean> {
+  const facts = await client.fetchFacts();
+  if (!facts.some(fact => fact.id === 'F1' && fact.chain_verified)) {
+    throw new ExplainerError('invalid-facts');
+  }
+  let accepted = 0;
+  let rejected = 0;
+  let matches = true;
+  for (const [variant, template] of Object.entries(MOCK_TEMPLATES)) {
+    const verdict = await client.postInsight(template);
+    writeVerdict(variant, verdict.accepted, verdict.accepted ? [] : verdict.feedback);
+    matches &&= verdict.accepted === (variant === 'valid');
+    if (verdict.accepted) accepted++;
+    else rejected++;
+  }
+  console.log('QNX referee: ' + accepted + ' accepted / ' + rejected + ' rejected');
+  return matches && accepted === 1 && rejected === 3;
 }
