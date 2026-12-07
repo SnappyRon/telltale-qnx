@@ -50,10 +50,15 @@ export interface InsightRejected {
 
 export type InsightResponse = InsightAccepted | InsightRejected;
 
+export type ExplainerProvider = 'gemini' | 'claude';
+
 export interface AIConfig {
   factsUrl: string;
   insightsUrl: string;
   pollIntervalMs: number;
+  provider: ExplainerProvider;
   anthropicApiKey?: string;
+  geminiApiKey?: string;
+  geminiModel?: string;
   mockMode: boolean;
 }

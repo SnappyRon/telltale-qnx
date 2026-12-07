@@ -1,6 +1,6 @@
 # Telltale AI Explainer Service
 
-TypeScript/Node service that polls QNX facts, calls Claude API for natural-language explanations, and posts insights back to QNX where the referee verifies every number against signed receipts.
+TypeScript/Node service that polls QNX facts, calls an LLM (Gemini by default, Claude optional) for natural-language explanations, and posts insights back to QNX where the referee verifies every number against signed receipts.
 
 ## Architecture
 
@@ -12,9 +12,9 @@ TypeScript/Node service that polls QNX facts, calls Claude API for natural-langu
          │
          │ Build prompt (facts only, no coordinates)
          ▼
-┌─────────────────┐     POST /v1/messages   ┌─────────────────┐
-│  Anthropic API  │ ──────────────────────► │  Claude Opus    │
-│  (Claude Opus)  │                         │  5.5 (latest)   │
+┌─────────────────┐     REST API           ┌─────────────────┐
+│  LLM Provider   │ ──────────────────────► │  Google Gemini  │
+│  (Gemini/Claude)│    (Node built-in fetch)│  2.5 Flash      │
 └────────┬────────┘                         └─────────────────┘
          │
          │ Template with {F1.count}, [#{F1.seq_from}] placeholders
@@ -38,6 +38,7 @@ TypeScript/Node service that polls QNX facts, calls Claude API for natural-langu
 - **QNX referees AI**: Referee in `tt_detect` verifies every number against facts and signed ledger; rejects hallucinations
 - **Rule fallback**: When no API key or network, QNX serves rule-based insights (R1–R3) automatically
 - **Mock mode**: `AI_MOCK=1` runs 4 canned tests locally (valid, number word, wrong-slot placeholder, coordinates) — **local validation only** (Captain HOLD: no live POST until referee fixes land)
+- **Provider switch**: `EXPLAINER_PROVIDER=gemini|claude` (default: `gemini`)
 
 ## Setup
 
@@ -45,7 +46,7 @@ TypeScript/Node service that polls QNX facts, calls Claude API for natural-langu
 
 - Node.js 22+
 - QNX target running with `tt_detect` and `tt_httpd` (T-AI-1 deployed) — for production only
-- Anthropic API key (for production use)
+- API key for chosen provider (Gemini or Claude)
 
 ### Installation
 
@@ -61,13 +62,27 @@ npm install
 | `FACTS_URL` | `http://localhost:9091` | QNX `/api/facts` endpoint |
 | `INSIGHTS_URL` | `http://localhost:9091` | QNX `/api/insights` endpoint |
 | `POLL_INTERVAL_MS` | `10000` | Polling interval for new facts |
-| `ANTHROPIC_API_KEY` | *(required for production)* | Anthropic API key from https://console.anthropic.com |
+| `EXPLAINER_PROVIDER` | `gemini` | LLM provider: `gemini` or `claude` |
+| `ANTHROPIC_API_KEY` | *(required for Claude)* | Anthropic API key from https://console.anthropic.com |
+| `GEMINI_API_KEY` | *(required for Gemini)* | Google AI Studio API key (never in URL, only in `x-goog-api-key` header) |
+| `GEMINI_ENV_FILE` | `~/.config/telltale/gemini.env` | Path to file containing `GEMINI_API_KEY=...` (chmod 600, outside repo) |
+| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model to use |
 | `AI_MOCK` | `0` | Set to `1` for mock test mode (local validation only) |
 
 ### Running
 
 **Production (requires API key, requires live QNX):**
+
 ```bash
+# Gemini (default)
+export EXPLAINER_PROVIDER=gemini
+export GEMINI_API_KEY=...
+export FACTS_URL=http://localhost:9090
+export INSIGHTS_URL=http://localhost:9090
+npm start
+
+# Or Claude
+export EXPLAINER_PROVIDER=claude
 export ANTHROPIC_API_KEY=sk-ant-...
 export FACTS_URL=http://localhost:9090
 export INSIGHTS_URL=http://localhost:9090
@@ -75,6 +90,7 @@ npm start
 ```
 
 **Mock test (no API key needed, no live QNX required — LOCAL ONLY per Captain HOLD):**
+
 ```bash
 # Optionally set FACTS_URL to fetch real facts for context, or let it use defaults
 AI_MOCK=1 npm start
@@ -97,7 +113,7 @@ See `RESULTS.md` for the latest run output.
 
 ## Security
 
-- **API key**: Only read from `ANTHROPIC_API_KEY` environment variable; never logged, printed, or committed
+- **API keys**: Only read from environment variables (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`) or the Gemini env file (`~/.config/telltale/gemini.env`); never logged, printed, or committed
 - **No key = idle**: Service logs "AI explainer idle (no key)" and exits cleanly; QNX rule-based insights cover this case
 - **Coordinate filter**: Local validation rejects any template containing coordinate-like patterns before sending
 - **Number word filter**: Local validation rejects number words ("one", "two", "fifty", etc.) — referee bypass prevention
@@ -121,9 +137,13 @@ npm run typecheck
 
 | Package | License | Purpose |
 |---------|---------|---------|
-| `@anthropic-ai/sdk` | MIT | Official Anthropic SDK for Messages API |
+| `@anthropic-ai/sdk` | MIT | Official Anthropic SDK for Messages API (Claude path) |
 | `typescript` | MIT | TypeScript compiler |
 | `tsx` | MIT | TypeScript executor for dev/test |
 | `@types/node` | MIT | Node.js type definitions |
 
 All dependencies are MIT-compatible. See `THIRD_PARTY_NOTICES.md` for full license texts.
+
+## Third-Party API Disclosure
+
+This service uses the **Google Gemini API** (default provider) via Node's built-in `fetch`. The API key is sent only in the `x-goog-api-key` header, never in the URL, never logged, and never committed. Only counts from `/api/facts` are sent; no coordinates or personal data. Free-tier prompts may be used by Google per their terms. The UI displays "Explained by AI" with no logos or AI Studio branding.

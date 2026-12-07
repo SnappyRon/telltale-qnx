@@ -1,15 +1,38 @@
 /** AI Explainer Service entry point */
 
 import { createConfigFromEnv, AiExplainerService } from './service.js';
+import * as fs from 'fs';
+import * as path from 'path';
 
 async function main(): Promise<void> {
   const config = createConfigFromEnv();
+  
+  // If GEMINI_API_KEY not set but GEMINI_ENV_FILE is, read key from file
+  if (config.provider === 'gemini' && !config.geminiApiKey) {
+    const envFile = process.env.GEMINI_ENV_FILE || path.join(process.env.HOME || '', '.config/telltale/gemini.env');
+    try {
+      const content = fs.readFileSync(envFile, 'utf-8');
+      const match = content.match(/GEMINI_API_KEY\s*=\s*([^\s]+)/);
+      if (match) {
+        config.geminiApiKey = match[1];
+      }
+    } catch {
+      // File not found or unreadable, key remains undefined
+    }
+  }
   
   console.log('Telltale AI Explainer Service');
   console.log(`  Facts URL: ${config.factsUrl}`);
   console.log(`  Poll interval: ${config.pollIntervalMs}ms`);
   console.log(`  Mock mode: ${config.mockMode}`);
-  console.log(`  API key: ${config.anthropicApiKey ? 'SET (hidden)' : 'NOT SET'}`);
+  console.log(`  Provider: ${config.provider}`);
+  
+  if (config.provider === 'gemini') {
+    console.log(`  Gemini model: ${config.geminiModel || 'gemini-2.5-flash'}`);
+    console.log(`  API key: ${config.geminiApiKey ? 'SET (hidden)' : 'NOT SET'}`);
+  } else {
+    console.log(`  API key: ${config.anthropicApiKey ? 'SET (hidden)' : 'NOT SET'}`);
+  }
 
   const service = new AiExplainerService(config);
 
