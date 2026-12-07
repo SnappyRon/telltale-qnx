@@ -1201,8 +1201,10 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
                                    * (units and time words are still caught: after_value, V3) */
         /* R2-05 / R3-01: punctuation between a value and a unit does not hide it.
          * Only allowed punctuation (space, tab, . , ; : ' ( ) -) preserves after_value. */
+        /* R4: '(' opens a new phrase ("(receipts [#a] to [#b])"); "84 (a night)"
+         * is still caught by V2 (post slot) and G3 (time words, whole insight). */
         if (*p != ' ' && *p != '\t' && *p != '.' && *p != ',' && *p != ';' && *p != ':' &&
-            *p != '\'' && *p != '(' && *p != ')')
+            *p != '\'' && *p != ')')
             after_value = false;
         out[o++] = *p++;
     }
