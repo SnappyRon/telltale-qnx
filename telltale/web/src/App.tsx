@@ -747,6 +747,8 @@ export function App() {
       data-mode={state.mode}
       data-view={view}
       data-link={linkLost ? 'lost' : 'ok'}
+      data-sse={sseStatus}
+      data-last-state-ms={lastStateOkMs ?? ''}
     >
       <TopBar
         state={state}
