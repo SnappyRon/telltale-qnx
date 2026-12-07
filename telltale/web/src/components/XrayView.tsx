@@ -185,6 +185,8 @@ export function XrayView({
   const verifyAsOf =
     headEntry && verifiedHeadSeq !== null && headEntry.seq > verifiedHeadSeq ? ` · as of #${verifiedHeadSeq}` : '';
 
+  const verifiedEntries = liveVerify?.entries ?? ledger.length;
+
   // Dynamic schematic headline & subtitle
   let headline = 'Location flows through /dev/location with kernel-verified uids.';
   let subline = 'locd inspects ConnectClientInfo on every read and enforces precision per uid.';
@@ -1123,13 +1125,13 @@ export function XrayView({
                   <span class="ll-proof-num" data-testid="proof-cloud-disclosures">
                     <Count n={state.proof.cloud_disclosures} />
                   </span>
-                  <span class="ll-proof-hero-label">locations sent to the cloud</span>
+                  <span class="ll-proof-hero-label">{plural(state.proof.cloud_disclosures, 'location', 'locations')} sent to the cloud</span>
                 </div>
                 <div class="ll-proof-row">
                   <span key={refusedSettleKey} class="ll-proof-refused ll-tick" data-testid="proof-refused-count">
                     <Count n={state.proof.refused} />
                   </span>
-                  <span class="ll-proof-row-label">attempts refused by your car</span>
+                  <span class="ll-proof-row-label">{plural(state.proof.refused, 'attempt', 'attempts')} refused by your car</span>
                 </div>
                 <div class="ll-xproof-verify-row">
                   <div
@@ -1299,7 +1301,7 @@ export function XrayView({
                   </div>
                   <div class="ll-muted-sm">
                     {liveVerifyOk
-                      ? `✓ Live chain: ${liveVerify?.entries ?? ledger.length} entries intact${verifyAsOf}`
+                      ? `✓ Live chain: ${verifiedEntries} ${plural(verifiedEntries, 'entry', 'entries')} intact${verifyAsOf}`
                       : linkLost
                         ? 'Live chain: no data (link lost)'
                         : 'Live chain: not checked yet'}
@@ -1323,7 +1325,7 @@ export function XrayView({
                     <span>Chain verified</span>
                   </div>
                   <div class="ll-mono-muted">
-                    {liveVerify?.entries ?? ledger.length} entries · intact{verifyAsOf}
+                    {verifiedEntries} {plural(verifiedEntries, 'entry', 'entries')} · intact{verifyAsOf}
                   </div>
                 </>
               )}

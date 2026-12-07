@@ -286,9 +286,11 @@ export function DriverView({
   const cloudLastTs =
     lastEventTsByClient.cloud ??
     [...ledger].reverse().find((e) => e.client === 'cloud')?.ts_ms;
+  // DQ-3b 8: every count string agrees in number ("1 attempt", "2 attempts").
+  const refusedNow = state.proof?.refused ?? cloudFlow?.refused ?? 0;
   const cloudMeta =
     state.mode === 'unfollow'
-      ? <span class="ll-nw"><Count n={state.proof?.refused ?? cloudFlow?.refused ?? 0} /> attempts refused</span>
+      ? <span class="ll-nw"><Count n={refusedNow} /> {plural(refusedNow, 'attempt', 'attempts')} refused</span>
       : cloudLastTs
         ? <span class="ll-nw">Last sent {formatHm(cloudLastTs)}</span>
         : 'Sending updates';
@@ -739,14 +741,14 @@ export function DriverView({
                 <span class="ll-proof-num" data-testid="proof-cloud-disclosures">
                   <Count n={state.proof.cloud_disclosures} />
                 </span>
-                <span class="ll-proof-hero-label">locations sent to the carmaker cloud</span>
+                <span class="ll-proof-hero-label">{plural(state.proof.cloud_disclosures, 'location', 'locations')} sent to the carmaker cloud</span>
               </div>
               <div class="ll-proof-row">
                 {/* DQ W11: the count settles once per change (keyed on its value). */}
                 <span key={refusedSettleKey} class="ll-proof-refused ll-tick" data-testid="proof-refused-count">
                   <Count n={state.proof.refused} />
                 </span>
-                <span class="ll-proof-row-label">attempts refused by your car</span>
+                <span class="ll-proof-row-label">{plural(state.proof.refused, 'attempt', 'attempts')} refused by your car</span>
               </div>
               <div
                 class={`ll-proof-verify ${liveVerifyFailed ? 'is-red' : ''}`}
@@ -823,7 +825,7 @@ export function DriverView({
                     <div class="ll-finding-title">Bluetooth tag follows your car</div>
                     <div class="ll-finding-sub">
                       {/* DQ X5: simulator counts carry "simulated" on their own line */}
-                      {bleTrips(tag).trips} trips over {bleTrips(tag).days}{' '}
+                      {bleTrips(tag).trips} {plural(bleTrips(tag).trips, 'trip', 'trips')} over {bleTrips(tag).days}{' '}
                       {bleTrips(tag).days === 1 ? 'day' : 'days'} (simulated) · not one of your devices
                     </div>
                   </div>
@@ -837,7 +839,7 @@ export function DriverView({
                   </span>
                   <div>
                     <div class="ll-finding-title">Port device asks for location</div>
-                    <div class="ll-finding-sub"><Count n={obdRequests(dev)} /> requests so far (simulated)</div>
+                    <div class="ll-finding-sub"><Count n={obdRequests(dev)} /> {plural(obdRequests(dev), 'request', 'requests')} so far (simulated)</div>
                   </div>
                 </li>
               ))}
@@ -952,7 +954,7 @@ export function DriverView({
                   <span class="ll-finding-icon ll-finding-icon--sm" aria-hidden="true">
                     <RadarIcon size={15} />
                   </span>
-                  <span>Bluetooth tag · {bleTrips(tag).trips} trips with your car (simulated)</span>
+                  <span>Bluetooth tag · {bleTrips(tag).trips} {plural(bleTrips(tag).trips, 'trip', 'trips')} with your car (simulated)</span>
                 </li>
               ))}
               {flaggedObd.map((dev) => (
@@ -960,7 +962,7 @@ export function DriverView({
                   <span class="ll-finding-icon ll-finding-icon--sm" aria-hidden="true">
                     <PortIcon size={15} />
                   </span>
-                  <span>Port device · <Count n={obdRequests(dev)} /> location requests (simulated)</span>
+                  <span>Port device · <Count n={obdRequests(dev)} /> location {plural(obdRequests(dev), 'request', 'requests')} (simulated)</span>
                 </li>
               ))}
               {blockedObd.length > 0 && (
