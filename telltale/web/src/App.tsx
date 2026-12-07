@@ -262,6 +262,17 @@ export function App() {
   const lastResetSeqRef = useRef<number | null>(null);
   const lastHeadSeqRef = useRef<number | null>(null);
 
+  // DQ X3: one debounced live verify (at most one per 2 s). Its result records the newest receipt
+  // on screen when it was requested, so the verify box can say "as of #n".
+  const scheduleVerify = useCallback(() => {
+    if (verifyTimerRef.current !== null) return;
+    const wait = Math.max(1_500, 2_000 - (Date.now() - lastVerifyAttemptMsRef.current));
+    verifyTimerRef.current = window.setTimeout(() => {
+      verifyTimerRef.current = null;
+      void refreshVerify();
+    }, wait);
+  }, [refreshVerify]);
+
   const syncLedger = useCallback(async () => {
     try {
       const res = await fetchLedger();
@@ -276,18 +287,12 @@ export function App() {
       }
       lastResetSeqRef.current = resetSeq;
       // DQ X3: a new receipt re-checks the live chain (debounced; at most one verify per 2 s).
-      if (seen && headSeq > (lastHeadSeqRef.current as number) && verifyTimerRef.current === null) {
-        const wait = Math.max(1_500, 2_000 - (Date.now() - lastVerifyAttemptMsRef.current));
-        verifyTimerRef.current = window.setTimeout(() => {
-          verifyTimerRef.current = null;
-          void refreshVerify();
-        }, wait);
-      }
+      if (seen && headSeq > (lastHeadSeqRef.current as number)) scheduleVerify();
       lastHeadSeqRef.current = headSeq;
     } catch {
       // Keep last known entries on transient poll hiccup.
     }
-  }, [clearTransientMoments, refreshVerify]);
+  }, [clearTransientMoments, scheduleVerify]);
 
   const scheduleLedgerSync = useCallback(() => {
     if (ledgerFetchTimerRef.current !== null) return;
@@ -631,7 +636,9 @@ export function App() {
             setTamperVerify(ev);
             setTamperAtMs(Date.now());
           } else {
-            setLiveVerify(ev);
+            // DQ X3: an OK event says nothing about which receipt it covers; re-check through the
+            // debounced live verify instead of showing the event's count.
+            scheduleVerify();
           }
           void syncLedger();
           break;
@@ -673,7 +680,7 @@ export function App() {
         window.clearTimeout(d7FetchTimerRef.current);
       }
     };
-  }, [scheduleLedgerSync, scheduleD7Sync, syncD7, syncLedger, syncStateAndHistory, refreshVerify]);
+  }, [scheduleLedgerSync, scheduleD7Sync, syncD7, syncLedger, syncStateAndHistory, refreshVerify, scheduleVerify]);
 
   // Keyboard shortcut 'X' switches between Driver and QNX X-ray views on the same moment.
   useEffect(() => {
