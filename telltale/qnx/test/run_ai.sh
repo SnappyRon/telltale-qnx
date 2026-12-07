@@ -527,7 +527,7 @@ expect_reject "range or" "The cloud received {F1.count_synthetic} or {F1.count} 
 expect_reject "double count" "The cloud received {F1.count_synthetic} and {F1.count} on {F1.nights}." "per insight (G2)"
 expect_reject "double count 2 sentences" "The cloud received {F1.count_synthetic}. The cloud received {F1.count}." "per insight (G2)"
 echo "--- rates across sentences (G3) ---"
-expect_reject "rate in parens" "The cloud received {F1.count} (a night)." "word 'a' may not come right after a rendered value"
+expect_reject "rate in parens" "The cloud received {F1.count} (a night)." "time word 'night' in an insight with a rendered value"
 expect_reject "rate split sentence" "The cloud received {F1.count}. That was the count for a night." "time word 'night' in an insight with a rendered value"
 expect_reject "rate split 2" "The cloud received {F1.count}. That is the count on a given night, on {F1.nights}." "time word 'night' in an insight with a rendered value"
 echo "--- subject binding (G4) ---"

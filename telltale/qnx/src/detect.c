@@ -1196,7 +1196,7 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
             post_slot = false;    /* V2 slots end with the clause */
             last_word[0] = '\0';
         }
-        if (*p == ',' || *p == ')')
+        if (*p == ',' || *p == ')' || *p == '(') /* R4: '(' too; the value-clause grammar governs what follows */
             post_slot = false;    /* ...and the slot after a value ends with its phrase
                                    * (units and time words are still caught: after_value, V3) */
         /* R2-05 / R3-01: punctuation between a value and a unit does not hide it.
