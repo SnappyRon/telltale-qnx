@@ -1039,7 +1039,7 @@ export function XrayView({
               >
                 <div class="ll-proof-compact-left">
                   <span class="ll-proof-compact-num" data-testid="proof-cloud-disclosures">
-                    {state.proof.cloud_disclosures}
+                    <Count n={state.proof.cloud_disclosures} />
                   </span>
                   <div>
                     <div class="ll-card-eyebrow is-green">
@@ -1047,7 +1047,7 @@ export function XrayView({
                     </div>
                     <div class="ll-proof-compact-sub">
                       sent to the cloud ·{' '}
-                      <span data-testid="proof-refused-count">{state.proof.refused}</span> refused
+                      <span data-testid="proof-refused-count"><Count n={state.proof.refused} /></span> refused
                     </div>
                   </div>
                 </div>
@@ -1072,13 +1072,13 @@ export function XrayView({
                 </div>
                 <div class="ll-proof-hero">
                   <span class="ll-proof-num" data-testid="proof-cloud-disclosures">
-                    {state.proof.cloud_disclosures}
+                    <Count n={state.proof.cloud_disclosures} />
                   </span>
                   <span class="ll-proof-hero-label">locations sent to the cloud</span>
                 </div>
                 <div class="ll-proof-row">
-                  <span class="ll-proof-refused" data-testid="proof-refused-count">
-                    {state.proof.refused}
+                  <span key={state.proof.refused} class="ll-proof-refused ll-tick" data-testid="proof-refused-count">
+                    <Count n={state.proof.refused} />
                   </span>
                   <span class="ll-proof-row-label">attempts refused by your car</span>
                 </div>

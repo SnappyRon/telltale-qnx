@@ -3695,3 +3695,62 @@ button.ll-ai-text:focus-visible {
     transform: none;
   }
 }
+
+/* DQ W11: motion within the binding rule (ruling 2). One-shot, caused by one real state change,
+   on the element that changed, <= 300 ms, the new value readable at t = 0 (no fade from 0), off
+   under prefers-reduced-motion. Transitions only run when a state class changes, never while idle.
+   Fixes the dead lamp ignite: the lamp changes background/border/colour, which the old transition
+   (transform/opacity) never covered. */
+.ll-lamp-glyph {
+  transition: background-color 220ms ease-out, border-color 220ms ease-out, color 220ms ease-out;
+}
+.ll-lamp-title,
+.ll-lamp-val {
+  transition: color 220ms ease-out;
+}
+.ll-tile,
+.ll-tile-icon,
+.ll-meter {
+  transition: background-color 240ms ease-out, border-color 240ms ease-out, color 240ms ease-out;
+}
+.ll-tile-word {
+  transition: color 240ms ease-out;
+}
+.ll-mode-seg,
+.ll-xseg-btn {
+  transition: background-color 200ms ease-out, border-color 200ms ease-out, color 200ms ease-out;
+}
+.ll-card--proof,
+.ll-proof-compact {
+  animation: ll-settle 240ms cubic-bezier(0.2, 0, 0, 1) 1 both;
+}
+.ll-tick {
+  display: inline-block;
+  animation: ll-settle 200ms cubic-bezier(0.2, 0, 0, 1) 1 both;
+}
+@keyframes ll-settle {
+  from {
+    transform: translateY(4px);
+  }
+  to {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ll-lamp-glyph,
+  .ll-lamp-title,
+  .ll-lamp-val,
+  .ll-tile,
+  .ll-tile-icon,
+  .ll-meter,
+  .ll-tile-word,
+  .ll-mode-seg,
+  .ll-xseg-btn {
+    transition: none;
+  }
+  .ll-card--proof,
+  .ll-proof-compact,
+  .ll-tick {
+    animation: none;
+  }
+}

@@ -704,7 +704,8 @@ export function DriverView({
                 <span class="ll-proof-hero-label">locations sent to the carmaker cloud</span>
               </div>
               <div class="ll-proof-row">
-                <span class="ll-proof-refused" data-testid="proof-refused-count">
+                {/* DQ W11: the count settles once per change (keyed on its value). */}
+                <span key={state.proof.refused} class="ll-proof-refused ll-tick" data-testid="proof-refused-count">
                   <Count n={state.proof.refused} />
                 </span>
                 <span class="ll-proof-row-label">attempts refused by your car</span>
