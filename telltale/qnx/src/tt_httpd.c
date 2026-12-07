@@ -2347,7 +2347,7 @@ static void dispatch_http(struct http_conn *c, int64_t now_ms)
 
     if (!is_get) {
         /* R3A-10: outside /api/ there is no route for any other method (no
-         * /mock/* on QNX), so answer 404; /api/ GET resources answer 405. */
+         * mock route on QNX), so answer 404; /api/ GET resources answer 405. */
         if (strncmp(clean_path, "/api/", 5) != 0)
             respond_error(c, 404, NULL, "Not found", now_ms);
         else
