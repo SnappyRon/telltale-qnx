@@ -508,7 +508,7 @@ Results: `test/AI_R2_RESULTS.md`.
 
 Evidence: `test/R3_RESULTS.md` (rewritten from raw logs only) and the raw logs in `test/logs/r3/`.
 
-**The referee rule (R3A-03): "a rendered value's meaning belongs to QNX".** `detect.c` `referee()` adds four positional rules on top of the allow-list. They hold for any word, so new synonyms fail closed without a vocab patch:
+**The referee rule (R3A-03): "a rendered value's meaning belongs to QNX".** `detect.c` `referee()` adds four positional rules on top of the allow-list. They constrain only the value's own slot. AUDIT-R3-r2 (R3r2-01/02) showed that operators elsewhere in a sentence (negation, hedges, ranges, a second count, a split sentence) still changed meaning. The R4 section below closes that with a value-clause grammar:
 - **V1, stand-alone:** a `{placeholder}` or `[#...]` citation is its own token. Only start, space, tab or `(` may come before it; only end, space, tab, `,` `;` `:` `)` or a sentence-ending `.` may come after it. `-` is allowed only between two letters (`late-night`), never as a sign.
 - **V2, slots:** the word right before a count or an hour must be in `pre_ok` (verbs and prepositions). The word right after any value, up to the next `,` `)` `.` `;` `:`, must be in `post_ok` (connectors).
 - **V3, no rates:** from a value to the end of its sentence, no time or trip noun (`time_words`).

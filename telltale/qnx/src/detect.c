@@ -553,9 +553,10 @@ static const char *const unit_words[] = {
     "periods",
 };
 
-/* R3-FIX (R3A-03): "a value's meaning is QNX's". The AI may place a rendered
- * value in a sentence, but may not change what it means. Four rules, none of
- * them a word-by-word patch:
+/* R3-FIX (R3A-03): four positional rules that guard a rendered value's own
+ * slot. They do NOT by themselves stop meaning-changing words elsewhere in a
+ * sentence (AUDIT-R3-r2 R3r2-01/02 found ~30 such sentences); that is the job
+ * of the R4 value-clause grammar and the insight-wide rules G1-G5 below.
  *   V1 stand-alone: a value is its own token. Only start, space, tab or '('
  *      may come before it; only end, space, tab , ; : ) or a sentence-ending
  *      '.' may come after it. Closes -84, --84, 84-night, 84.84, un84.
@@ -572,15 +573,15 @@ static const char *const unit_words[] = {
 static const char *const pre_ok[] = {
     "across", "after", "and", "are", "as", "at", "be", "been", "before", "between", "but", "by",
     "collected", "counted", "during", "for", "from", "gave", "got", "had", "has", "have", "in",
-    "including", "is", "logged", "made", "of", "on", "or", "polled", "read", "reads", "received",
+    "is", "logged", "made", "of", "on", "polled", "read", "reads", "received",
     "receives", "recorded", "records", "requested", "saw", "see", "seen", "sent", "sends", "show",
-    "showed", "shows", "since", "the", "these", "those", "to", "took", "until", "via", "was",
+    "showed", "shows", "since", "the", "these", "those", "to", "took", "via", "was",
     "were", "while", "with",
 };
 static const char *const post_ok[] = {
     "across", "after", "and", "are", "as", "at", "before", "between", "but", "by", "during", "for",
-    "from", "had", "has", "have", "in", "is", "on", "or", "since", "so", "that", "then", "to",
-    "until", "via", "was", "were", "when", "which", "while", "with",
+    "from", "had", "has", "have", "in", "is", "on", "since", "so", "that", "then", "to",
+    "via", "was", "were", "when", "which", "while", "with",
 };
 static const char *const time_words[] = {
     "time", "times", "night", "nights", "day", "days", "daytime", "overnight", "week", "weeks",
@@ -638,6 +639,326 @@ static void cite(char *cited, size_t cap, const char *fid)
 {
     if (strstr(cited, fid) == NULL && strlen(cited) + 4 < cap)
         snprintf(cited + strlen(cited), cap - strlen(cited), "%s%s", cited[0] ? "," : "", fid);
+}
+
+/* ---------- R4 (AUDIT-R3-r2 R3r2-01): a positive grammar for value clauses ----------
+ * V1-V4 above only guard the slot right around a value. R4 adds a positive
+ * grammar: the insight is split into clauses at . ; : and every clause that
+ * renders a value must match one fixed pattern taken from the fact it cites:
+ *
+ *   F1: [Between {start_h} and {end_h},] SUBJECT1 VERB1 COUNT1 [MODS]
+ *       | SUBJECT1 VERB1o OBJECT1 MODS
+ *       MODS (each at most once, any order): on {F1.nights}
+ *            | between {F1.window_start_h} and {F1.window_end_h}
+ *            | ( [from] receipt CITE ) | ( [from] receipts CITE to CITE )
+ *   F2: SUBJECT2 (was seen on | was detected on | appeared on) {F2.trips}
+ *       [(across | over | on) {F2.days}]
+ *   F3: SUBJECT3 [( {F3.uid} )] (made | sent) {F3.requests}
+ *
+ * COUNT1 is one of {F1.count}, {F1.count_live}, {F1.count_synthetic}. Nothing
+ * else may sit in a value clause, so negation, hedges, approximations,
+ * subsets, ranges and comparisons cannot attach to a value. Insight-wide:
+ *   G1 negation and hedging words are rejected anywhere (also in prose);
+ *   G2 at most one F1 count quantity per insight (count/live/synthetic);
+ *   G3 no time or trip noun anywhere in an insight with a value (no rates,
+ *      even across sentences);
+ *   G4 a sentence that says "cloud" may not render an F2 or F3 value;
+ *   G5 hour windows run start_h -> end_h; receipt ranges run low -> high.
+ * Prose clauses without a value still pass only the allow-list: the referee
+ * verifies numbers, their unit, window, citation and subject, not opinions. */
+static const char *const hedge_words[] = {
+    "not", "no", "nor", "never", "without", "none", "nothing", "nobody", "neither",
+    "aren't", "can't", "couldn't", "didn't", "doesn't", "don't", "hasn't", "haven't", "isn't",
+    "wasn't", "weren't", "won't", "wouldn't", "shouldn't",
+    "might", "may", "could", "would", "should", "seem", "seems", "seemed", "appear", "appears",
+    "appeared", "suggest", "suggests", "suggested", "if", "whether", "unless", "perhaps",
+    "possibly", "probably", "maybe", "likely", "unlikely", "roughly", "nearly", "almost",
+    "approximately", "about", "around",
+};
+
+enum gkind { G_WORD, G_VAL, G_CITE, G_PUNCT };
+struct gtok {
+    enum gkind kind;
+    char w[24];                    /* G_WORD lower case; G_PUNCT in w[0] */
+    const struct placeholder *ph;  /* G_VAL; G_CITE when it cites a placeholder */
+    unsigned long long lit;        /* G_CITE literal receipt number */
+};
+enum { G_MAX = 320 };
+
+static int g_tokenize(const char *tpl, struct gtok *t)
+{
+    int n = 0;
+    for (const char *p = tpl; *p != '\0' && n < G_MAX;) {
+        struct gtok *k = &t[n];
+        memset(k, 0, sizeof *k);
+        if (*p == '{') {
+            const char *e = strchr(p, '}');
+            if (e == NULL)
+                break;
+            char id[32];
+            size_t l = (size_t)(e - p - 1);
+            if (l > 0 && l < sizeof id) {
+                memcpy(id, p + 1, l);
+                id[l] = '\0';
+                k->kind = G_VAL;
+                k->ph = find_placeholder(id);
+                if (k->ph != NULL)
+                    ++n;
+            }
+            p = e + 1;
+        } else if (p[0] == '[' && p[1] == '#') {
+            const char *e = strchr(p, ']');
+            if (e == NULL)
+                break;
+            k->kind = G_CITE;
+            if (p[2] == '{' && e > p + 4 && e[-1] == '}') {
+                char id[32];
+                size_t l = (size_t)(e - p - 4);
+                if (l < sizeof id) {
+                    memcpy(id, p + 3, l);
+                    id[l] = '\0';
+                    k->ph = find_placeholder(id);
+                }
+            } else {
+                k->lit = strtoull(p + 2, NULL, 10);
+            }
+            ++n;
+            p = e + 1;
+        } else if (isalpha((unsigned char)*p)) {
+            char w[48];
+            size_t l = next_token(p, w, sizeof w);
+            size_t c = l < sizeof k->w - 1 ? l : sizeof k->w - 1;
+            for (size_t i = 0; i < c; ++i)
+                k->w[i] = (char)tolower((unsigned char)w[i]);
+            k->kind = G_WORD;
+            ++n;
+            p += l;
+        } else if (strchr(".;:,()-", *p) != NULL) {
+            k->kind = G_PUNCT;
+            k->w[0] = *p;
+            ++n;
+            ++p;
+        } else {
+            ++p; /* everything else is already rejected by referee() */
+        }
+    }
+    return n;
+}
+
+static bool gw(const struct gtok *t, int end, int i, const char *w)
+{
+    return i < end && t[i].kind == G_WORD && strcmp(t[i].w, w) == 0;
+}
+static bool gp(const struct gtok *t, int end, int i, char c)
+{
+    return i < end && t[i].kind == G_PUNCT && t[i].w[0] == c;
+}
+static bool gv(const struct gtok *t, int end, int i, const char *name)
+{
+    return i < end && t[i].kind == G_VAL && strcmp(t[i].ph->name, name) == 0;
+}
+static bool g_is_count1(const struct placeholder *ph)
+{
+    return ph != NULL && (strcmp(ph->name, "F1.count") == 0 || strcmp(ph->name, "F1.count_live") == 0 ||
+                          strcmp(ph->name, "F1.count_synthetic") == 0);
+}
+
+/* Matches one of the space-separated word phrases at i; longest wins.
+ * Returns the index after it, or -1. */
+static int g_phrase(const struct gtok *t, int end, int i, const char *const *alts, size_t na)
+{
+    int best = -1;
+    for (size_t a = 0; a < na; ++a) {
+        char buf[64];
+        snprintf(buf, sizeof buf, "%s", alts[a]);
+        int j = i;
+        bool ok = true;
+        for (char *save = NULL, *w = strtok_r(buf, " ", &save); w != NULL; w = strtok_r(NULL, " ", &save)) {
+            if (!gw(t, end, j, w)) {
+                ok = false;
+                break;
+            }
+            ++j;
+        }
+        if (ok && j > best)
+            best = j;
+    }
+    return best;
+}
+
+static uint64_t g_seq(const struct facts *f, const struct gtok *k)
+{
+    if (k->ph == NULL)
+        return k->lit;
+    return strcmp(k->ph->name, "F1.seq_to") == 0 ? f->f1_seq_to : f->f1_seq_from;
+}
+
+/* ( [from] receipt CITE ) | ( [from] receipts CITE to CITE ), low -> high */
+static int g_citep(const struct facts *f, const struct gtok *t, int end, int i)
+{
+    if (!gp(t, end, i, '('))
+        return -1;
+    int j = i + 1;
+    if (gw(t, end, j, "from"))
+        ++j;
+    if (gw(t, end, j, "receipt") && j + 1 < end && t[j + 1].kind == G_CITE && gp(t, end, j + 2, ')'))
+        return j + 3;
+    if (gw(t, end, j, "receipts") && j + 1 < end && t[j + 1].kind == G_CITE && gw(t, end, j + 2, "to") &&
+        j + 3 < end && t[j + 3].kind == G_CITE && gp(t, end, j + 4, ')') &&
+        g_seq(f, &t[j + 1]) < g_seq(f, &t[j + 3]))
+        return j + 5;
+    return -1;
+}
+
+static bool g_window(const struct gtok *t, int end, int i)
+{
+    return gw(t, end, i, "between") && gv(t, end, i + 1, "F1.window_start_h") && gw(t, end, i + 2, "and") &&
+           gv(t, end, i + 3, "F1.window_end_h");
+}
+
+static bool g_clause_f1(const struct facts *f, const struct gtok *t, int i, int end)
+{
+    static const char *const subj[] = {"the cloud", "the cloud service", "the cloud provider",
+                                       "the cloud server", "the cloud app"};
+    static const char *const verb_count[] = {"received", "reads", "read", "collected", "requested", "got"};
+    static const char *const verb_obj[] = {"received", "reads", "read", "collected", "requested",
+                                           "polled", "accessed"};
+    static const char *const obj[] = {"the car's location", "this car's location", "your car's location",
+                                      "your location", "the location"};
+    bool win = false, on = false, cite = false, main_value = false;
+    if (g_window(t, end, i) && gp(t, end, i + 4, ',')) {
+        win = true;
+        i += 5;
+    }
+    int j = g_phrase(t, end, i, subj, NWORDS(subj));
+    if (j < 0)
+        return false;
+    int k = g_phrase(t, end, j, verb_count, NWORDS(verb_count));
+    if (k >= 0 && k < end && t[k].kind == G_VAL && g_is_count1(t[k].ph)) {
+        main_value = true;
+        ++k;
+    } else {
+        k = g_phrase(t, end, j, verb_obj, NWORDS(verb_obj));
+        if (k < 0 || (k = g_phrase(t, end, k, obj, NWORDS(obj))) < 0)
+            return false;
+    }
+    while (k < end) {
+        int m;
+        if (!on && gw(t, end, k, "on") && gv(t, end, k + 1, "F1.nights")) {
+            on = true;
+            k += 2;
+        } else if (!win && g_window(t, end, k)) {
+            win = true;
+            k += 4;
+        } else if (!cite && (m = g_citep(f, t, end, k)) > 0) {
+            cite = true;
+            k = m;
+        } else {
+            return false;
+        }
+    }
+    return main_value || on || win || cite;
+}
+
+static bool g_clause_f2(const struct gtok *t, int i, int end)
+{
+    static const char *const subj[] = {"an unknown tag", "the unknown tag", "an unknown tracker",
+                                       "the unknown tracker"};
+    static const char *const verb[] = {"was seen on", "was detected on", "appeared on"};
+    int j;
+    if (gv(t, end, i, "F2.tag")) {
+        j = i + 1;
+    } else {
+        if ((j = g_phrase(t, end, i, subj, NWORDS(subj))) < 0)
+            return false;
+        if (gp(t, end, j, '(') && gv(t, end, j + 1, "F2.tag") && gp(t, end, j + 2, ')'))
+            j += 3;
+    }
+    if ((j = g_phrase(t, end, j, verb, NWORDS(verb))) < 0 || !gv(t, end, j, "F2.trips"))
+        return false;
+    j += 1;
+    if ((gw(t, end, j, "across") || gw(t, end, j, "over") || gw(t, end, j, "on")) && gv(t, end, j + 1, "F2.days"))
+        j += 2;
+    return j == end;
+}
+
+static bool g_clause_f3(const struct gtok *t, int i, int end)
+{
+    static const char *const subj[] = {"an unknown device", "the unknown device", "an unknown dongle",
+                                       "the unknown dongle"};
+    static const char *const verb[] = {"made", "sent"};
+    int j;
+    if (gv(t, end, i, "F3.device"))
+        j = i + 1;
+    else if ((j = g_phrase(t, end, i, subj, NWORDS(subj))) < 0)
+        return false;
+    if (gp(t, end, j, '(') && gv(t, end, j + 1, "F3.uid") && gp(t, end, j + 2, ')'))
+        j += 3;
+    if ((j = g_phrase(t, end, j, verb, NWORDS(verb))) < 0 || !gv(t, end, j, "F3.requests"))
+        return false;
+    return j + 1 == end;
+}
+
+/* Adds R4 reasons for AI text (internal rules text is QNX's own). */
+static int g_check(const struct facts *f, const char *tpl, char reasons[][96], int nr, int max_reasons)
+{
+#define GREASON(...) do { if (nr < max_reasons) snprintf(reasons[nr++], 96, __VA_ARGS__); } while (0)
+    static struct gtok t[G_MAX];
+    int n = g_tokenize(tpl, t);
+    bool any_value = false;
+    int count1 = 0;
+    for (int i = 0; i < n; ++i) {
+        if (t[i].kind == G_CITE || (t[i].kind == G_VAL && t[i].ph->kind != PH_STR))
+            any_value = true;
+        if (t[i].kind == G_VAL && g_is_count1(t[i].ph))
+            ++count1;
+    }
+    if (count1 > 1) /* G2 */
+        GREASON("only one of {F1.count}/{F1.count_live}/{F1.count_synthetic} per insight (G2)");
+    for (int i = 0; any_value && i < n; ++i) /* G3: whole insight */
+        if (t[i].kind == G_WORD && word_in(t[i].w, time_words, NWORDS(time_words))) {
+            GREASON("time word '%.20s' in an insight with a rendered value (no rates, G3)", t[i].w);
+            break;
+        }
+    for (int i = 0; i < n; ++i) { /* G5 */
+        if (gw(t, n, i, "between") && i + 3 < n && t[i + 1].kind == G_VAL && t[i + 1].ph->kind == PH_HOUR &&
+            t[i + 3].kind == G_VAL && t[i + 3].ph->kind == PH_HOUR && !g_window(t, n, i))
+            GREASON("hour window must run {F1.window_start_h} to {F1.window_end_h} (G5)");
+        if (t[i].kind == G_CITE && gw(t, n, i + 1, "to") && i + 2 < n && t[i + 2].kind == G_CITE &&
+            g_seq(f, &t[i]) >= g_seq(f, &t[i + 2]))
+            GREASON("receipt range must run from the lower to the higher receipt (G5)");
+    }
+    /* G4: sentences (split at '.') */
+    for (int s0 = 0; s0 < n;) {
+        int s1 = s0;
+        while (s1 < n && !gp(t, n, s1, '.'))
+            ++s1;
+        bool cloud = false, other = false;
+        for (int i = s0; i < s1; ++i) {
+            cloud = cloud || gw(t, n, i, "cloud");
+            other = other || (t[i].kind == G_VAL && (t[i].ph->name[1] == '2' || t[i].ph->name[1] == '3'));
+        }
+        if (cloud && other)
+            GREASON("an F2/F3 value may not share a sentence with 'cloud' (G4)");
+        s0 = s1 + 1;
+    }
+    /* Value clauses (split at . ; :) must match the grammar. */
+    int clause = 0;
+    for (int c0 = 0; c0 < n;) {
+        int c1 = c0;
+        while (c1 < n && !gp(t, n, c1, '.') && !gp(t, n, c1, ';') && !gp(t, n, c1, ':'))
+            ++c1;
+        ++clause;
+        bool has_value = false;
+        for (int i = c0; i < c1; ++i)
+            has_value = has_value || t[i].kind == G_VAL || t[i].kind == G_CITE;
+        if (has_value && !g_clause_f1(f, t, c0, c1) && !g_clause_f2(t, c0, c1) && !g_clause_f3(t, c0, c1))
+            GREASON("clause %d does not match an allowed value pattern (subject verb value window citation)",
+                    clause);
+        c0 = c1 + 1;
+    }
+#undef GREASON
+    return nr;
 }
 
 /* Renders the template into out. Returns the number of reasons added.
@@ -851,6 +1172,8 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
                 } else if (!in_vocab(lw)) {
                     REASON("word '%.30s' is not in the allowed vocabulary", lw);
                 }
+                if (word_in(lw, hedge_words, NWORDS(hedge_words))) /* R4 G1 */
+                    REASON("negation or hedging word '%.30s' is not allowed (G1)", lw);
             }
             memcpy(out + o, p, wl);
             o += wl;
@@ -884,6 +1207,8 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
         out[o++] = *p++;
     }
     out[o] = '\0';
+    if (!internal)
+        nr = g_check(f, tpl, reasons, nr, max_reasons); /* R4 */
     if (nr == 0 && cited[0] == '\0')
         REASON("insight cites no fact");
 #undef REASON
@@ -981,8 +1306,10 @@ static void refresh_facts(void)
      * fact_render ("1 night"); a single receipt reads "receipt #N". */
     char r1[400];
     snprintf(r1, sizeof r1,
-             "Rule-based summary%s: This car's location went to the cloud service under {F1.count} on "
-             "{F1.nights} between {F1.window_start_h} and {F1.window_end_h} (%s).",
+             /* R3r2-05: no "under"; the sentence after the prefix is itself
+              * in the AI grammar's F1 pattern (R4). */
+             "Rule-based summary%s: The cloud service received {F1.count} on {F1.nights} between "
+             "{F1.window_start_h} and {F1.window_end_h} (%s).",
              cur.f1_mixed ? " (synthetic demo week, plus {F1.count_live} from this car)"
              : cur.f1_synthetic ? " (synthetic demo week)" : "",
              cur.f1_seq_from == cur.f1_seq_to ? "receipt [#{F1.seq_from}]"
