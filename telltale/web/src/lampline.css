@@ -3546,6 +3546,13 @@ button.ll-ai-text:focus-visible {
 .ll-fact-main {
   display: block;
 }
+/* W4 wrapping adds lines on live QNX data; keep the X-ray inside 1920×1080. */
+.ll-fact-list {
+  gap: 2px;
+}
+.ll-fact-row {
+  line-height: 1.25;
+}
 .ll-ai-step {
   flex-wrap: wrap;
   row-gap: 0;
