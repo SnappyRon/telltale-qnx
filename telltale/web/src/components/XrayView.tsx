@@ -438,7 +438,7 @@ export function XrayView({
           </section>
 
           <section class="ll-xpanel">
-            <div class="ll-eyebrow">/DEV/OBD · OBD_GW RESOURCE MANAGER · SIMULATED DEVICES</div>
+            <div class="ll-eyebrow">/DEV/OBD · OBD_GW · SIMULATED DEVICES</div>
             <ul class="ll-xdev-list">
               {state.obd.map((dev) => (
                 <li key={dev.device} class="ll-xdev-row">
