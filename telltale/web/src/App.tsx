@@ -648,7 +648,7 @@ export function App() {
         const otherHeld =
           action === 'obd_unblock' ? Boolean(stateRef.current?.pending) : obdUnblockPendingRef.current !== null;
         if (isLoosening && otherHeld) {
-          setNotice({ text: 'Another request is waiting for the in-car button.', tsMs: Date.now() });
+          setNotice({ text: 'Another request is waiting for the in-car control.', tsMs: Date.now() });
         } else {
           setApiError(err instanceof Error ? err.message : `Control failed: ${action}`);
         }

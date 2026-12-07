@@ -64,7 +64,7 @@ function modeTitle(mode: PrivacyMode): string {
 }
 
 function outcomeSuffix(o: RequestOutcome | undefined, held: boolean): string {
-  if (held) return ' (awaiting the in-car button)';
+  if (held) return ' (awaiting the in-car control)';
   if (!o) return ' · not confirmed';
   if (o.kind === 'confirmed') return ' · confirmed';
   if (o.kind === 'cancelled') return ' · cancelled';
@@ -183,7 +183,7 @@ export function DriverView({
         : 'Still in Discreet while your request waits';
     // D8: the network screen can only ask; a control wired to the car grants it.
     subheadline =
-      "Turning tracking back on needs the in-car button, so it can't be done through the car's app or web service.";
+      "Turning tracking back on needs the in-car control, so it can't be done through the car's app or web service.";
   } else if (state.mode === 'unfollow') {
     headline = 'Cut off. The carmaker app gets nothing.';
     subheadline = 'Navigation stays exact in the car. Your insurer gets speed only. SOS is ready.';
@@ -194,7 +194,7 @@ export function DriverView({
   if (state.pending) {
     // D8: whatever else is on screen, a held loosening states the rule once, under the headline.
     subheadline =
-      "Turning tracking back on needs the in-car button, so it can't be done through the car's app or web service.";
+      "Turning tracking back on needs the in-car control, so it can't be done through the car's app or web service.";
   }
 
   // Condition M1: derive tracker status strictly from ble.status / ble.known and obd.status
@@ -462,11 +462,11 @@ export function DriverView({
                   Resume {state.pending.mode === 'sharing' ? 'sharing' : 'Discreet'} requested
                 </h2>
                 <p class="ll-pending-desc">
-                  Press the in-car confirm button to resume. Until then {modeTitle(state.mode)} stays
+                  Confirm on the in-car control to resume. Until then {modeTitle(state.mode)} stays
                   on.
                 </p>
                 <p class="ll-pending-demo" data-testid="pending-demo-note">
-                  Demo: the QNX console stands in for the in-car button.
+                  Demo: the QNX console stands in for the in-car control.
                   {state.source === 'mock' ? ' Mock data: no QNX console is connected.' : ''}
                 </p>
                 <div class="ll-pending-meta">
@@ -573,7 +573,7 @@ export function DriverView({
           ).map((seg) => {
             const isActive = state.mode === seg.id;
             const isPendingTarget = state.pending?.mode === seg.id;
-            // D8: only loosening (towards Sharing) is held for the in-car button; tightening is instant.
+            // D8: only loosening (towards Sharing) is held for the in-car control; tightening is instant.
             const rank = { sharing: 0, discreet: 1, unfollow: 2 } as const;
             const needsInCar = rank[seg.id] < rank[state.mode];
             return (
@@ -585,7 +585,7 @@ export function DriverView({
                 }`}
                 aria-pressed={isActive}
                 aria-describedby={isPendingTarget ? 'pend-h' : undefined}
-                title={needsInCar ? 'Needs the in-car button' : undefined}
+                title={needsInCar ? 'Needs the in-car control' : undefined}
                 data-testid={`driver-mode-${seg.id}`}
                 disabled={busyAction !== null}
                 onClick={() => void onControl(seg.action)}
@@ -597,7 +597,7 @@ export function DriverView({
                   <span class="ll-mode-title">
                     {seg.title}
                     {needsInCar && (
-                      <span class="ll-mode-lock" aria-label="needs the in-car button">
+                      <span class="ll-mode-lock" aria-label="needs the in-car control">
                         <LockIcon size={13} />
                       </span>
                     )}
@@ -851,12 +851,12 @@ export function DriverView({
                 <div>
                   <div class="ll-obd-pending-title">Unblock requested</div>
                   <div class="ll-obd-pending-sub">
-                    Unblocking the port device needs the in-car button, so it can't be done through
-                    the car's app or web service. Press the in-car confirm button to unblock it; until then it stays
+                    Unblocking the port device needs the in-car control, so it can't be done through
+                    the car's app or web service. Confirm on the in-car control to unblock it; until then it stays
                     blocked. Expires by itself after 15 s if not confirmed.
                   </div>
                   <div class="ll-pending-demo">
-                    Demo: the QNX console stands in for the in-car button.
+                    Demo: the QNX console stands in for the in-car control.
                     {state.source === 'mock' ? ' Mock data: no QNX console is connected.' : ''}
                   </div>
                 </div>
@@ -926,7 +926,7 @@ export function DriverView({
                   </span>
                   <span>
                     Port device blocked
-                    {obdUnblockPending ? ' · unblock waiting for the in-car button' : ''}
+                    {obdUnblockPending ? ' · unblock waiting for the in-car control' : ''}
                   </span>
                 </li>
               )}

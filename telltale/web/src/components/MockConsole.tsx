@@ -1,4 +1,4 @@
-// MOCK ONLY (CONFIRM-WORKFLOW §3): a console-styled stand-in for the in-car confirm button, so a judge
+// MOCK ONLY (CONFIRM-WORKFLOW §3): a console-styled stand-in for the in-car control, so a judge
 // without QNX can see request -> confirm -> switch. Rendered only when /api/state says source "mock",
 // outside the Screen's own controls, and it posts to the mock-only route /mock/in-car-confirm (never
 // /api/*). On real QNX the in-car control is `ttctl confirm` on the QNX console (kernel uid 205).
@@ -25,7 +25,7 @@ export function MockConsoleStrip({
       <div class="ll-mock-console-head">
         <span class="ll-mock-badge">MOCK</span>
         <span class="ll-mock-title">
-          <ConsoleIcon size={15} /> In-car button (mock car console)
+          <ConsoleIcon size={15} /> In-car control (mock car console)
         </span>
       </div>
       <p class="ll-mock-note">
@@ -39,7 +39,7 @@ export function MockConsoleStrip({
           disabled={busy}
           onClick={() => onConfirm(205)}
         >
-          Press in-car confirm (uid 205)
+          Confirm on the in-car control (uid 205)
         </button>
         <button
           type="button"

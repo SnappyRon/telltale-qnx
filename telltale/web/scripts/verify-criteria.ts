@@ -620,9 +620,9 @@ async function main() {
     // D8: pending wording (sub-line, body, demo note) and the Screen toggle label.
     const pendText = (await page.textContent('[data-testid="driver-view"]')) ?? '';
     for (const want of [
-      "Turning tracking back on needs the in-car button, so it can't be done through the car's app or web service.",
-      'Press the in-car confirm button to resume.',
-      'Demo: the QNX console stands in for the in-car button.',
+      "Turning tracking back on needs the in-car control, so it can't be done through the car's app or web service.",
+      'Confirm on the in-car control to resume.',
+      'Demo: the QNX console stands in for the in-car control.',
     ]) {
       if (!pendText.includes(want)) throw new Error(`D8 FAIL: pending UI lacks "${want}"`);
     }
@@ -632,8 +632,8 @@ async function main() {
     if (!footNote.includes("the car's centre display (simulated in a browser)")) {
       throw new Error(`D8 FAIL: footer note missing, got "${footNote}"`);
     }
-    if ((await page.getAttribute('[data-testid="driver-mode-sharing"]', 'title')) !== 'Needs the in-car button') {
-      throw new Error('D8 FAIL: loosening mode button must carry the "Needs the in-car button" tooltip');
+    if ((await page.getAttribute('[data-testid="driver-mode-sharing"]', 'title')) !== 'Needs the in-car control') {
+      throw new Error('D8 FAIL: loosening mode button must carry the "Needs the in-car control" tooltip');
     }
     console.log('[D8] Screen toggle + footer note; pending sub-line, body and demo note; in-car tooltip verified.');
     const pendDescribedBy = await page.getAttribute('[data-testid="driver-mode-sharing"]', 'aria-describedby');
@@ -950,13 +950,13 @@ async function main() {
       // D8 wording: same rule and words as the mode loosening.
       for (const want of [
         'Unblock requested',
-        "needs the in-car button, so it can't be done through the car's app or web service",
-        'Press the in-car confirm button',
-        'Demo: the QNX console stands in for the in-car button.',
+        "needs the in-car control, so it can't be done through the car's app or web service",
+        'Confirm on the in-car control to unblock it',
+        'Demo: the QNX console stands in for the in-car control.',
       ]) {
         if (!driverPend.includes(want)) throw new Error(`W26/D8 FAIL: Driver OBD pending text lacks "${want}": "${driverPend}"`);
       }
-      console.log('[W26] OBD unblock held: {ok,pending}; device stays blocked; X-ray "held in locd" + Screen "Unblock requested · … needs the in-car button" (D8).');
+      console.log('[W26] OBD unblock held: {ok,pending}; device stays blocked; X-ray "held in locd" + Screen "Unblock requested · … needs the in-car control" (D8).');
 
       if (!externalTarget) {
         resetDemoState?.(false);
@@ -1047,14 +1047,14 @@ async function main() {
       await page.waitForSelector('[data-testid="xray-unblock-obd-btn"]', { timeout: 6000 });
       expectEbusy = true;
       await page.click('[data-testid="xray-unblock-obd-btn"]');
-      await page.waitForFunction(() => document.querySelector('[data-testid="app-notice"]')?.textContent?.includes('Another request is waiting for the in-car button.'), undefined, { timeout: 6000 });
+      await page.waitForFunction(() => document.querySelector('[data-testid="app-notice"]')?.textContent?.includes('Another request is waiting for the in-car control.'), undefined, { timeout: 6000 });
       expectEbusy = false;
       if (ebusy500s < 1) throw new Error('W-4 FAIL: expected the EBUSY (HTTP 500) answer from /api/control');
       const stBusy = (await (await fetch(`${baseUrl}/api/state`)).json()) as { mode: string; obd: Array<{ uid: number; status: string }> };
       if (stBusy.mode !== 'unfollow' || !stBusy.obd.some((d) => d.uid === 271 && d.status === 'blocked')) {
         throw new Error('W-4 FAIL: nothing may change on EBUSY');
       }
-      console.log('[W-4] EBUSY (one held request at a time): "Another request is waiting for the in-car button." Nothing changed.');
+      console.log('[W-4] EBUSY (one held request at a time): "Another request is waiting for the in-car control." Nothing changed.');
 
       // W-3: the held mode request expires after 15 s -> "Request expired. Nothing changed."
       await page.keyboard.press('x');

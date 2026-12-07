@@ -540,7 +540,7 @@ export function createMockServer(options?: {
       emitSSE('refusal', { client: `uid-${asUid}`, reason: 'not-in-car', ts_ms: now });
       return { status: 200, body: { ok: false, refused: true, error: `EACCES: uid ${asUid} is not the in-car control (uid 205)` } };
     }
-    if (!held) return { status: 200, body: { ok: false, error: 'nothing is waiting for the in-car button' } };
+    if (!held) return { status: 200, body: { ok: false, error: 'nothing is waiting for the in-car control' } };
     confirmRefusalSigned = false;
     if (held.kind === 'mode') {
       appendLedger(disclosureSeq++, 'in-car', 'mode-confirm', `${held.target}:${held.seq}`, now);

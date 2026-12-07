@@ -189,7 +189,7 @@ export function XrayView({
     subline = 'tt_super saw locd die and respawned it. locd reloaded the saved mode before serving any read (fail-closed).';
   } else if (state.pending) {
     headline = `Resume ${state.pending.mode} is held at the gate until the car confirms.`;
-    subline = `locd keeps ${modeLabel(state.mode)} in force. Only uid 205, the in-car button, can confirm through /dev/location-confirm.`;
+    subline = `locd keeps ${modeLabel(state.mode)} in force. Only uid 205, the in-car control, can confirm through /dev/location-confirm.`;
   } else if (state.mode === 'unfollow' && recentRefusals10s.length >= 4) {
     headline = 'The carmaker app keeps retrying. Every read is refused.';
     subline = 'Each attempt arrives with kernel uid 220 and gets EACCES from locd. Refusals are signed in 30 s summaries.';
