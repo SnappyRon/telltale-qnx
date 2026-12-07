@@ -3849,12 +3849,21 @@ button.ll-ai-text:focus-visible {
 
 /* DQ X5: link lost on mock data shows LINK LOST and MOCK DATA side by side. To keep the lamps clear,
    the view toggle collapses to its icons (aria-label and title keep the names) and the X hint hides. */
-.ll-shell.is-link-lost .ll-view-btn > span {
-  display: none;
+/* DQ-3b 6: at 1920 the view toggle keeps its labels and the X keycap when LINK LOST + MOCK DATA
+   appear. The right slot keeps its grid width (the lamps never move); its row extends leftwards
+   into the free space after the last lamp. Only laptop widths fall back to icons. */
+.ll-shell.is-link-lost .ll-topbar-right > * {
+  flex-shrink: 0;
 }
-.ll-shell.is-link-lost .ll-kbd-hint {
-  display: none;
+@media (max-width: 1520px) {
+  .ll-shell.is-link-lost .ll-view-btn > span {
+    display: none;
+  }
+  .ll-shell.is-link-lost .ll-kbd-hint {
+    display: none;
+  }
 }
+
 
 /* DQ X6: rate-limited counter motion. Refusal ticks are static marks (the count is the motion-free
    signal); the count settle is short. */
