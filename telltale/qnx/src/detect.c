@@ -664,8 +664,11 @@ static void cite(char *cited, size_t cap, const char *fid)
  *      even across sentences);
  *   G4 a sentence that says "cloud" may not render an F2 or F3 value;
  *   G5 hour windows run start_h -> end_h; receipt ranges run low -> high.
- * Prose clauses without a value still pass only the allow-list: the referee
- * verifies numbers, their unit, window, citation and subject, not opinions. */
+ * G6 no free prose: every clause that has a word must be a value clause, so
+ * nothing outside these patterns can refer back to a value and change it
+ * ("…; these were blocked"). Empty clauses (punctuation only) are allowed.
+ * The referee therefore verifies whole statements of the form above; an
+ * interpretation the AI wants to add has no place in a verified insight. */
 static const char *const hedge_words[] = {
     "not", "no", "nor", "never", "without", "none", "nothing", "nobody", "neither",
     "aren't", "can't", "couldn't", "didn't", "doesn't", "don't", "hasn't", "haven't", "isn't",
@@ -949,12 +952,16 @@ static int g_check(const struct facts *f, const char *tpl, char reasons[][96], i
         while (c1 < n && !gp(t, n, c1, '.') && !gp(t, n, c1, ';') && !gp(t, n, c1, ':'))
             ++c1;
         ++clause;
-        bool has_value = false;
-        for (int i = c0; i < c1; ++i)
+        bool has_value = false, has_word = false;
+        for (int i = c0; i < c1; ++i) {
             has_value = has_value || t[i].kind == G_VAL || t[i].kind == G_CITE;
+            has_word = has_word || t[i].kind == G_WORD;
+        }
         if (has_value && !g_clause_f1(f, t, c0, c1) && !g_clause_f2(t, c0, c1) && !g_clause_f3(t, c0, c1))
             GREASON("clause %d does not match an allowed value pattern (subject verb value window citation)",
                     clause);
+        else if (!has_value && has_word) /* G6 */
+            GREASON("clause %d has no value: free prose is not allowed in an insight (G6)", clause);
         c0 = c1 + 1;
     }
 #undef GREASON
@@ -1209,10 +1216,10 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
         out[o++] = *p++;
     }
     out[o] = '\0';
-    if (!internal)
-        nr = g_check(f, tpl, reasons, nr, max_reasons); /* R4 */
     if (nr == 0 && cited[0] == '\0')
         REASON("insight cites no fact");
+    if (!internal)
+        nr = g_check(f, tpl, reasons, nr, max_reasons); /* R4 */
 #undef REASON
     return nr;
 }

@@ -222,12 +222,9 @@ echo "uid 220 refused on /dev/detect, /dev/detect-insights, /dev/detect-verify"
 echo "PASS A5"
 
 echo "===== A6. G3a-05: long insights never blank the list ====="
-# R3-FIX (R3A-01): allowed text only ('"' and 'under' are no longer allowed;
-# one placeholder per insight, V4). Long, near the 600-char limit.
-long="The car's location was shared with the cloud service"
-k=0
-while [ "$k" -lt 7 ]; do long="$long; the car's location was shared with the cloud service"; k=$((k + 1)); done
-long="$long; the cloud received {F1.count}."
+# R3-FIX (R3A-01) / R4 (G6, no free prose): a long insight made only of value
+# clauses, one per fact, each with every optional slot filled.
+long="Between {F1.window_start_h} and {F1.window_end_h}, the cloud service received {F1.count} on {F1.nights} (receipts [#{F1.seq_from}] to [#{F1.seq_to}]). An unknown tag ({F2.tag}) was seen on {F2.trips} across {F2.days}. An unknown device ({F3.uid}) made {F3.requests}."
 echo "A6 input: ${#long} chars: $long"
 ok=0
 k=0
@@ -448,8 +445,10 @@ ok_insight "control F1" "The cloud received {F1.count} on {F1.nights} (from rece
 ok_insight "control F1 hours" "Between {F1.window_start_h} and {F1.window_end_h}, the cloud received {F1.count} on {F1.nights}."
 ok_insight "control F2" "{F2.tag} was seen on {F2.trips} across {F2.days}."
 ok_insight "control F3" "An unknown device ({F3.uid}) made {F3.requests}."
-# R4: "late-night" contains the time word "night" (G3), so the hyphen control is now a prose clause.
-ok_insight "control hyphen word" "The cloud service read the car's location on {F1.nights}; this is a car-to-cloud pattern."
+# R4 (G6): an insight is value clauses only, so a hyphenated prose word has no
+# place left; the R3 hyphen control is now a rejection (and the hyphen rule V1
+# is still exercised by the minus-sign cases below).
+expect_reject "R3 hyphen control (prose)" "The cloud service read the car's location on {F1.nights}; this is a car-to-cloud pattern." "free prose is not allowed in an insight (G6)"
 echo "--- V1: a value stands alone; '-' only between letters ---"
 expect_reject "punct minus" "The cloud received -{F1.count}." "'-' is allowed only between two letters"
 expect_reject "punct dash dash" "The cloud received --{F1.count}." "'-' is allowed only between two letters"
@@ -499,7 +498,9 @@ ok_insight "R4 control window+range" "The cloud service received {F1.count} on {
 ok_insight "R4 control literal range" "The cloud read the car's location on {F1.nights} (receipts [#$f1from] to [#$f1to])."
 ok_insight "R4 control F2 subject" "An unknown tag ({F2.tag}) was seen on {F2.trips} across {F2.days}."
 ok_insight "R4 control F3 device" "{F3.device} ({F3.uid}) made {F3.requests}."
-ok_insight "R4 control prose + value" "The car's location was shared with the cloud service; the cloud received {F1.count}."
+expect_reject "R4 prose + value (G6)" "The car's location was shared with the cloud service; the cloud received {F1.count}." "free prose is not allowed in an insight (G6)"
+expect_reject "R4 prose back-reference" "The cloud received {F1.count}; these were blocked." "free prose is not allowed in an insight (G6)"
+ok_insight "R4 control three facts" "The cloud received {F1.count} on {F1.nights}. {F2.tag} was seen on {F2.trips} across {F2.days}. An unknown device ({F3.uid}) made {F3.requests}."
 echo "--- negation (G1) ---"
 expect_reject "neg not received" "The cloud has not received {F1.count} on {F1.nights}." "negation or hedging word 'not'"
 expect_reject "neg did not see" "The cloud service did not see {F1.count} on {F1.nights}." "negation or hedging word 'not'"
