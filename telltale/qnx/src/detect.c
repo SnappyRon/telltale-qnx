@@ -1280,7 +1280,9 @@ static int referee(const struct facts *f, const char *tpl, char *out, size_t cap
                 else if (upper >= 2 && upper == wl) {
                     if (!word_in(w, acronyms, sizeof acronyms / sizeof acronyms[0]))
                         REASON("uppercase token '%.30s' is not allowed (e.g. Roman numerals)", w);
-                } else if (upper > 0 && !(capitalised && sentence_start)) {
+                } else if (upper > 0 && !(capitalised && (sentence_start || strcmp(w, "Telltale") == 0))) {
+                    /* R4 fix: "Telltale" (the product, subject of the F1 form) is a
+                     * proper noun, so it may be capitalised after a window too. */
                     REASON("%s '%.30s' is not allowed here", capitalised ? "capitalised word" : "mixed-case token", w);
                 } else if (!in_vocab(lw)) {
                     REASON("word '%.30s' is not in the allowed vocabulary", lw);
