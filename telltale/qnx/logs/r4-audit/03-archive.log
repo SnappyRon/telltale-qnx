@@ -1,0 +1,12 @@
+### archive of C runtime state before R4 audit deploy 2026-12-08T00:38:03Z
+QNX_SSH_PORT check: qnx-cockpit-c
+Telltale stopped.
+0
+archived to /data/telltale/archive-auditor-r4-1796690284
+detect.log
+events.1.jsonl
+events.jsonl
+ledger.count
+ledger.log
+runtime
+super.state

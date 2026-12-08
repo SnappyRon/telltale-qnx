@@ -515,7 +515,7 @@ Evidence: `test/R3_RESULTS.md` (rewritten from raw logs only) and the raw logs i
 - **V4, one mention:** each placeholder at most once per insight, including inside a citation.
 - `vocab.h` also drops the quantifier and hedge synonyms, `verified`, `they`/`they're`, `added` and `parked`, as defence in depth; its header lists every removal.
 - The symbol reason now names the symbol, once per insight (R3A-08).
-- **For T-AI-2 prompt authors:** write "The cloud received {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])." Don't write "about {F1.count}", "{F1.count} a night", "-{F1.count}", or the same placeholder twice.
+- **For T-AI-2 prompt authors:** write "Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}])." (R4 fix wording; the R3 form "The cloud received …" is now rejected, see the R4 fix section). Don't write "about {F1.count}", "{F1.count} a night", "-{F1.count}", or the same placeholder twice.
 
 **tt_super (C5):**
 - Every `tt_event` on the web thread goes through `SUP_EVENT` (under `sup_lock`); only the supervisor thread rotates the log.
@@ -551,9 +551,9 @@ Evidence: `test/R4_RESULTS.md` and raw logs in `test/logs/r4/`. Source: `detect.
 
 | Fact | Allowed clause |
 |---|---|
-| F1 (cloud polling, signed receipts) | `[Between {F1.window_start_h} and {F1.window_end_h},] the cloud [service\|provider\|server\|app] (received\|reads\|read) {F1.count\|count_live\|count_synthetic}` + MODS (a window on a count requires `on {F1.nights}`), or the same subject + `(received\|reads\|read) (the car's\|this car's) location` + MODS |
-| | MODS, each at most once, any order: `on {F1.nights}` · `between {F1.window_start_h} and {F1.window_end_h}` · `([from] receipt [#{F1.seq_from}\|{F1.seq_to}])` · `([from] receipts [#{F1.seq_from}] to [#{F1.seq_to}])`. **No literal receipt numbers** from the AI |
-| F2 (BLE simulator) | `({F2.tag} \| an/the unknown tag/tracker [({F2.tag})]) (was seen on\|was detected on\|appeared on) {F2.trips} [(across\|on) {F2.days}]` |
+| F1 (signed receipts for cloud reads) | `[Between {F1.window_start_h} and {F1.window_end_h},] Telltale recorded {F1.count} for the cloud [service\|provider\|server\|app]` + MODS (a window requires `on {F1.nights}`); or `Telltale recorded (F1.count_live\|F1.count_synthetic) for the cloud […]` with **no** MODS (R4 fix) |
+| | MODS, each at most once, any order, only after `{F1.count}`: `on {F1.nights}` · `between {F1.window_start_h} and {F1.window_end_h}` · `(from receipt [#{F1.seq_from}])` · `(receipts [#{F1.seq_from}] to [#{F1.seq_to}])`. **No literal receipt numbers** from the AI |
+| F2 (BLE simulator) | `({F2.tag} \| an/the unknown tag/tracker [({F2.tag})]) (was seen on\|was detected on) {F2.trips} [(across\|on) {F2.days}]` |
 | F3 (OBD simulator) | `({F3.device} \| an/the unknown device/dongle) [({F3.uid})] (made\|sent) {F3.requests}` |
 
 **Insight-wide rules:**
@@ -569,12 +569,12 @@ Evidence: `test/R4_RESULTS.md` and raw logs in `test/logs/r4/`. Source: `detect.
 - The AI chooses which facts to state and which pattern to use; it cannot add interpretation.
 - An interpretation needs a separate, unverified, clearly labelled field. That is a product decision for the Captain, not part of the referee.
 - **Prompt shape:**
-  - `Between {F1.window_start_h} and {F1.window_end_h}, the cloud service received {F1.count} on {F1.nights} (receipts [#{F1.seq_from}] to [#{F1.seq_to}]).`
+  - `Between {F1.window_start_h} and {F1.window_end_h}, Telltale recorded {F1.count} for the cloud service on {F1.nights} (receipts [#{F1.seq_from}] to [#{F1.seq_to}]).`
   - `An unknown tag ({F2.tag}) was seen on {F2.trips} across {F2.days}.`
   - `An unknown device ({F3.uid}) made {F3.requests}.`
   - Put sentences with F1 and with F2/F3 apart (G4).
 
-**Rules text (R3r2-05):** `Rule-based summary…: The cloud service received {F1.count} on {F1.nights} between … (receipts … to …).` It no longer says "under", and the sentence after the prefix fits the F1 pattern. The web mock (`web/mock/d7.ts`) still has the old "went to the cloud service under …" wording. That belongs to the web owner.
+**Rules text (R3r2-05, reworded in the R4 fix):** `Rule-based summary…: Telltale recorded {F1.count} for the cloud service on {F1.nights} between … (receipts … to …).` It no longer says "under", and the sentence after the prefix fits the F1 pattern. The web mock (`web/mock/d7.ts`) still has the old "went to the cloud service under …" wording. That belongs to the web owner.
 
 **BLE days test (R3r2-04):**
 - `run_r3fix.sh` now bounds `days` against system uptime from `tt_ai_probe uptime` (CLOCK_MONOTONIC, the clock `ble_sim` uses).
@@ -582,7 +582,7 @@ Evidence: `test/R4_RESULTS.md` and raw logs in `test/logs/r4/`. Source: `detect.
 - Trips still follow the simulator cadence and are not capped.
 
 **Codex-1 review (CODEX-R3FIX-adversarial.md), referee classes R3F-01..07, closed in R4 (`0e841f8`):**
-- **R3F-01/04:** F1 has one action (`received\|reads\|read`) and no personal object.
+- **R3F-01/04:** F1 has one action and no personal object (in R4: `received\|reads\|read`; since the R4 fix: `Telltale recorded … for the cloud`).
 - **R3F-03:** a window on a count needs `on {F1.nights}`.
 - **R3F-05/06:**
   - AI citations are placeholders only; `[#123]`, `[#+123]` and `[# 123]` are rejected.
@@ -590,3 +590,22 @@ Evidence: `test/R4_RESULTS.md` and raw logs in `test/logs/r4/`. Source: `detect.
 - **R3F-07:** `fact_sig` covers every field of the cited facts plus `chain_ok`, so an F3 status change marks an F3 insight stale.
 - **Tests:** `run_ai.sh` A13 and `test/r4_probe_codex.sh` (non-failing; it accepted 9/31 on the pre-fix build and 0/31 after).
 - **Not changed (non-referee, need their own tickets):** R3F-09, R3F-10, R3F-12, R3F-13, R3F-14 and R3F-15.
+
+## R4 fix: AUDIT-R4 (R4A-01..06) and Codex-1 CODEX-R4-adversarial (R4-A01..A05) (Dec 8, branch `tt/r4`)
+
+Evidence: `test/R4_RESULTS.md` ("R4 fix" section) and raw logs in `test/logs/r4fix/`. Tests: `run_ai.sh` A14.
+
+- **R4A-01 / R4-A01 (BLOCKER), fail closed:** `g_tokenize()` must consume the whole template. More than `G_MAX` (320) tokens → `insight too long for the grammar (… R4A-01)`. An unclosed `{` or `[#`, an unknown or over-long placeholder, an over-long word, or any character the grammar has no token for → `insight could not be parsed to the end by the grammar (R4A-01)`. Either way `g_check()` returns that reason alone and the insight is rejected; nothing is checked on a prefix any more. The same path serves HTTP and `/dev/detect-verify`.
+- **R4A-03 / R4-A03, receipt-level F1:** a signed receipt shows Telltale recorded a cloud read; it does not show that a reply was delivered or how many reads completed. The cloud is no longer the subject of F1, and the object form ("the cloud read the car's location …") is gone. The only F1 form is `Telltale recorded COUNT for the cloud …`. Present-tense action verbs are rejected anywhere (`reads receives collects records requests sends shares tracks polls`). The internal R1 rules text uses the same form.
+- **R4A-04 / R4-A02:** `{F1.count_live}` and `{F1.count_synthetic}` stand alone: nights, the hour window and the receipt span describe all of F1, so they may follow `{F1.count}` only.
+- **R4A-05:** citation roles are bound. `(from receipt …)` must cite `{F1.seq_from}`; a range must be exactly `{F1.seq_from}` to `{F1.seq_to}`; a single `(receipt …)` after a count is rejected. The rendered span names F1's first and last receipt, not every receipt in between (the ledger also holds other clients' receipts).
+- **R4A-02 / R4-A04:** an apostrophe outside a word is its own token and is rejected (scare quotes); `car's` is unchanged. F2 `appeared on` is removed from the grammar (G1 already rejects `appeared`).
+- **R4A-06:** a clause may not be empty or punctuation only (except after the final `.`), and no more than 3 punctuation marks may run together.
+- **R4-A05:** `fact_sig` now includes F1's first/last receipt timestamps. Wording narrowed: the signature covers every field `/api/facts` shows for a cited fact (the 0–5 window is a constant) plus `chain_ok`; it does not include `chain_head`, so an append that leaves the cited facts unchanged keeps an insight current. A timestamp-only change cannot be produced live without changing the count, so that part is code-read; the mechanism is exercised live by the A13 status-change test.
+
+**Allowed wording changes for the Gemini prompt (Codex-2):**
+- **F1 now:** `[Between {F1.window_start_h} and {F1.window_end_h},] Telltale recorded {F1.count} for the cloud[ service| provider| server| app][ on {F1.nights}][ between {F1.window_start_h} and {F1.window_end_h}][ (from receipt [#{F1.seq_from}]) | (receipts [#{F1.seq_from}] to [#{F1.seq_to}])].` A window needs `on {F1.nights}`.
+- **F1 subsets:** `Telltale recorded {F1.count_live} for the cloud.` / `Telltale recorded {F1.count_synthetic} for the cloud.` with nothing after (and still only one F1 count per insight).
+- **Removed:** every F1 sentence with the cloud as subject (`The cloud received/read/reads …`, `the cloud read the car's/this car's location …`); `(receipt [#…])` after a count; `(from receipt [#{F1.seq_to}])`; F2 `appeared on`; present tense `reads receives collects records requests sends shares tracks polls`; quote marks around words; empty clauses and runs of more than 3 punctuation marks.
+- **Unchanged:** F2 `{F2.tag}|an/the unknown tag/tracker [({F2.tag})] was seen on|was detected on {F2.trips} [across|on {F2.days}]`; F3 `{F3.device}|an/the unknown device/dongle [({F3.uid})] made|sent {F3.requests}`; G1–G6; one sentence may not mix "cloud" with F2/F3 values.
+- `vocab.h` is unchanged (`telltale`, `recorded` and `for` were already allowed).
