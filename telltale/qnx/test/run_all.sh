@@ -143,7 +143,7 @@ release_lock() { # returns 0 only if this run's own lock was archived; sets rele
 on_exit() { # early exits: release, and record the result in the run directory when there is one
   local rc=$?
   if [ "$released" = 0 ]; then
-    release_lock || { [ "$rc" = 0 ] && rc=6; }
+    release_lock || rc=6   # a lost or unreleased lock always ends as exit 6
     echo "$release_msg" >&2
     [ -n "${run_dir:-}" ] && [ -d "$run_dir" ] && printf '%s\n' "$release_msg (exit $rc)" >>"$run_dir/SUMMARY.txt"
   fi
@@ -200,6 +200,7 @@ if [ "$do_build" = 1 ]; then
     mv -f telltale/qnx/build/FREEZE_BUILD.tmp telltale/qnx/build/FREEZE_BUILD || setup_fail build
 fi
 # Every run (deploy or not) needs a build manifest written by a build of THIS commit.
+need_lock build-manifest
 bm=telltale/qnx/build/FREEZE_BUILD
 [ "$(sed -n '1s/^commit //p' "$bm" 2>/dev/null)" = "$full_sha" ] ||
   { say "SETUP FAIL build-manifest: $bm is missing or from another commit ($(head -n 1 "$bm" 2>/dev/null)); run with --build"; exit 5; }
