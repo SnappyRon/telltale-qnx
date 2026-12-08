@@ -326,6 +326,19 @@ async function main() {
   const baseUrl = externalUrl || `http://127.0.0.1:${PORT}`;
   const sseDurationMs = Number(process.env.SSE_DURATION_MS ?? (externalUrl ? 10000 : 20000));
 
+  // FZ-03 (freeze runner review): a live target is a loopback QEMU forward, and no request may
+  // follow a redirect away from it. Refuse any other host; every fetch fails on a 3xx.
+  if (externalUrl) {
+    const host = new URL(externalUrl).hostname;
+    if (host !== '127.0.0.1' && host !== 'localhost') {
+      console.error(`CONTRACT_URL must be a loopback forward (127.0.0.1 or localhost), got ${host}`);
+      process.exit(2);
+    }
+  }
+  const plainFetch = globalThis.fetch;
+  globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+    plainFetch(input, { ...(init ?? {}), redirect: 'error' })) as typeof fetch;
+
   let mock: { server: { close: () => void }; closeAll: () => void } | null = null;
   if (!externalUrl) {
     console.log('\nStarting mock server on port', PORT, '...');
@@ -694,7 +707,7 @@ async function main() {
     console.log(`\nTotal: ${passed} passed, ${failed} failed`);
 
     // Write results to README.md when validating standalone mock (default)
-    if (!externalUrl) {
+    if (!externalUrl && process.env.CONTRACT_NO_README !== '1') {
       await writeReadme(results);
     }
 
