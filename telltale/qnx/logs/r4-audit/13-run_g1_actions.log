@@ -1,0 +1,28 @@
+### suite=run_g1_actions git f0f1369 target C (ssh 2224) 2026-12-08T00:39:32Z
+Telltale G1 actions on-target checks (G1-01, G1-04)
+allowlist file: localhost:9092 127.0.0.1:9092 
+===== G1-01: fixed Host allowlist on EVERY request =====
+GET /api/state, Host 127.0.0.1:9090 (allowed)              HTTP 200
+GET /api/state, Host evil.example:9090 (rebinding)         HTTP 403
+GET / (static), Host evil.example:9090                     HTTP 403
+GET /api/ledger, Host localhost:1 (wrong port)             HTTP 403
+GET /api/ledger, Host 127.0.0.2:9090 (not a loopback name) HTTP 403
+GET /api/events (SSE), Host evil.example:9090              HTTP 403
+GET /api/state, no Host header                             HTTP 403
+POST rebinding: Host = Origin = evil.example:9090          HTTP 403
+POST Origin http://localhost:9999 (not on the list)        HTTP 403
+POST Origin http://127.0.0.1:9090 (allowed)                HTTP 200
+POST Host+Origin = forwarded localhost:9092 (allowed)      HTTP 200
+bad-host refusals logged in super.log (cumulative): 7
+PASS G1-01
+===== G1-04: BLE events keep flowing after events.jsonl rotation =====
+before: inode=323 size=30541 bytes
+padded to 449880 bytes; waiting for tt_super to rotate
+after:  inode=323 size=449880 bytes; events.1.jsonl=1080354 bytes
+-rw-r-----  1 root 200 1080354 2026-12-08 00:39 /data/telltale/events.1.jsonl
+-rw-r-----  1 root 200  449880 2026-12-08 00:39 /data/telltale/events.jsonl
+first ble event after rotation (written by ble_sim, uid 280, on its original fd):
+{"type":"ble","tag":"unknown-1","trips_seen":11,"status":"flagged"}
+PASS G1-04
+G1 actions checks complete.
+### exit=0 (32 s)

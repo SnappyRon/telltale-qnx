@@ -1,0 +1,4 @@
+### build of b124989 (pre-Codex R4) 2026-12-07T19:54:35Z
+qcc -Vgcc_ntoaarch64le build/tt_button.o build/common.o  -o build/tt_button
+make: Leaving directory '/Users/ronalbert/Personal Projects/QNX-hackathon-worktrees/r4-pre-b124989/telltale/qnx'
+### exit=0

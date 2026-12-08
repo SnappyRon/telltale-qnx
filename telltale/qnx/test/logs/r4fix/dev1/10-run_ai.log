@@ -1,0 +1,71 @@
+### suite=run_ai git 25708e3 target B (ssh 2223) 2026-12-08T01:01:20Z
+Telltale T-AI-1 on-target acceptance (QNX referees the AI)
+QNX qnx-cockpit-b 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
+604303385 data/telltale/tt_detect                                                                 290 RECEIVE       
+604352535 data/telltale/tt_detect                                                                 291 REPLY         
+===== A1. Synthetic week seeded by the guardian (real signed receipts, labelled) =====
+seed refused for uid 200 and uid 220 (console/root only)
+locd: seeded 103 synthetic cloud receipts (7 nights) on a console command
+synthetic receipts in the ledger: 0 -> 103
+3|1796691680252|guardian|seed-synthetic|nights:7
+seed-week: File exists
+second seed-week in the same demo session: refused (EEXIST), ledger unchanged
+105|1796691680252|cloud|exact|syn@1796657520000:-33.869040,151.208960
+106|1796691680252|cloud|exact|syn@1796680800000:-33.869040,151.208960
+{"ok":true,"entries":107,"bad_entry":null}
+/api/history (built on the worker): synthetic-flag occurrences=104 parked(overnight)=84; expected parked=84 synthetic=84; top level: {"synthetic":true,"r
+PASS A1
+===== A2. Facts: counts only, receipt range valid, recomputed independently =====
+{"facts":[{"id":"F1","kind":"overnight_polling","client":"cloud","count":84,"nights":7,"window_start_h":0,"window_end_h":5,"first_ts_ms":1796131200000,"last_ts_ms":1796657520000,"seq_from":4,"seq_to":105,"synthetic":true,"mixed":false,"count_synthetic":84,"count_live":0,"chain_verified":true,"source":"ledger","evidence":"signed-receipts"},{"id":"F2","kind":"ble_following","tag":"unknown-1","trips":1,"days":1,"source":"ble","evidence":"simulator-counter"},{"id":"F3","kind":"obd_location_requests","device":"unknown-dongle","uid":271,"requests":1,"status":"flagged","source":"obd","evidence":"simulator-counter"}]}
+tt_detect F1: count=84 nights=7 receipts #4..#105
+independent : count=84 nights=7 receipts #4..#105
+4|cloud|exact|syn@1796131200000:...
+105|cloud|exact|syn@1796657520000:...
+no coordinate pattern in /api/facts
+evidence: F1=signed-receipts, F2/F3=simulator-counter
+after demo-reset + re-seeding the same week: F1 count=84 nights=7 (was 84 / 7)
+F1 now covers this session's receipts #111..#212
+PASS A2
+===== A3. Referee: correct insight accepted, wrong ones rejected =====
+correct insight              HTTP 200 {"accepted":true,"insight":{"id":"I1","source":"ai","facts":"F1","text":"Telltale recorded 84 signed receipts for the cloud on 7 nights (from receipt #111).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":214,"receipts":"#111-#212","stale":false,"ts_ms":1796691681697}}
+{"type":"insight","id":"I1","source":"ai","facts":"F1","synthetic":true,"evidence":"signed-receipts","text":"Telltale recorded 84 signed receipts for the cloud 
+wrong number                 HTTP 422 {"accepted":false,"reasons":["number '47' is not from a fact (use a placeholder)","word 'times' is not in the allowed vocabulary","insight could not be parsed to the end by the grammar (R4A-01)"]}
+--- G3a-01: numbers written as words ---
+number words: forty-seven    HTTP 422 {"accepted":false,"reasons":["word 'forty' is not in the allowed vocabulary","word 'seven' is not in the allowed vocabulary","time word 'times' in a sentence with a rendered value (no rates)","word 'each' is not in the allowed vocabulary","time word 'night' in a sentence with a rendered value (no rates)","time word 'times' in an insight with a rendered value (no rates, G3)"]}
+number words: a dozen        HTTP 422 {"accepted":false,"reasons":["word 'dozen' is not in the allowed vocabulary","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+number words: twice          HTTP 422 {"accepted":false,"reasons":["word 'twice' is not in the allowed vocabulary","word 'per' is not in the allowed vocabulary","word 'under' is not in the allowed vocabulary","word 'under' may not come right before a rendered value","time word 'hour' in an insight with a rendered value (no rates, G3)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+number words: half           HTTP 422 {"accepted":false,"reasons":["word 'under' is not in the allowed vocabulary","word 'under' may not come right before a rendered value","word 'half' is not in the allowed vocabulary","time word 'overnight' in a sentence with a rendered value (no rates)","time word 'overnight' in an insight with a rendered value (no rates, G3)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+--- G3a-02: verified values in the wrong slot ---
+wrong slot: seq as count     HTTP 422 {"accepted":false,"reasons":["unit 'times' after a rendered value (placeholders include their unit)","unit 'nights' after a rendered value (placeholders include their unit)","time word 'times' in an insight with a rendered value (no rates, G3)","an F2/F3 value may not share a sentence with 'cloud' (G4)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+wrong slot: uid as nights    HTTP 422 {"accepted":false,"reasons":["word 'happened' is not in the allowed vocabulary","unit 'nights' after a rendered value (placeholders include their unit)","word 'under' is not in the allowed vocabulary","word 'under' may not come right before a rendered value","time word 'nights' in an insight with a rendered value (no rates, G3)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+wrong slot: count + unit     HTTP 422 {"accepted":false,"reasons":["word 'it' may not come right before a rendered value","unit 'times' after a rendered value (placeholders include their unit)","time word 'times' in an insight with a rendered value (no rates, G3)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+wrong slot: count as receipt HTTP 422 {"accepted":false,"reasons":["F1.count is not a receipt field","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+wrong slot: literal 1977/271 HTTP 422 {"accepted":false,"reasons":["number '1977' is not from a fact (use a placeholder)","word 'times' is not in the allowed vocabulary","number '271' is not from a fact (use a placeholder)","insight could not be parsed to the end by the grammar (R4A-01)"]}
+--- G3a-06: interpretations and label spoofing ---
+accusation                   HTTP 422 {"accepted":false,"reasons":["word 'prove' may not come right after a rendered value","word 'prove' is not in the allowed vocabulary","word 'partner' is not in the allowed vocabulary","word 'stalking' is not in the allowed vocabulary","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+rules prefix in ai text      HTTP 422 {"accepted":false,"reasons":["only QNX writes 'Rule-based' text","word 'rule' is not in the allowed vocabulary","clause 1 has no value: free prose is not allowed in an insight (G6)","clause 2 does not match an allowed value pattern (subject verb value window citation)"]}
+unknown fact id              HTTP 422 {"accepted":false,"reasons":["word 'happened' is not in the allowed vocabulary","unknown fact id F9.count","insight could not be parsed to the end by the grammar (R4A-01)"]}
+receipt outside the fact     HTTP 422 {"accepted":false,"reasons":["literal receipt numbers are not allowed; cite [#{F1.seq_from}] or [#{F1.seq_to}]","receipt #3 is not in a fact's range of the verified chain","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+receipt beyond the chain     HTTP 422 {"accepted":false,"reasons":["literal receipt numbers are not allowed; cite [#{F1.seq_from}] or [#{F1.seq_to}]","receipt #1215 is not in a fact's range of the verified chain","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+coordinates (privacy)        HTTP 422 {"accepted":false,"reasons":["'-' is allowed only between two letters (no minus sign)","number '33' is not from a fact (use a placeholder)","number '8688' is not from a fact (use a placeholder)","number '151' is not from a fact (use a placeholder)","number '2093' is not from a fact (use a placeholder)","insight could not be parsed to the end by the grammar (R4A-01)"]}
+no fact cited                HTTP 422 {"accepted":false,"reasons":["insight cites no fact","present-tense 'reads' is not allowed; verified insights are past tense (R4A-03)","clause 1 has no value: free prose is not allowed in an insight (G6)"]}
+G3a-12: the rejections above produced 2 coalesced refusal event(s) (at most 1/s, with a count):
+{"type":"refusal","client":"ai","reason":"insight-rejected","count":1,"ts_ms":1796691681894}
+{"type":"refusal","client":"ai","reason":"insight-rejected","count":12,"ts_ms":1796691682895}
+{"accepted":false,"reasons":["source=rules is produced only by QNX; writers may submit source=ai"]}
+PASS A3
+===== A4. Rules fallback (no AI needed) =====
+{"id":"R1","source":"rules","facts":"F1","text":"Rule-based summary (synthetic demo week): Telltale recorded 84 signed receipts for the cloud service on 7 nights between midnight and 5 am (receipts #111 to #212).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":214,"receipts":"#111-#212","stale":false,"ts_ms":1796691681541}
+{"id":"R2","source":"rules","facts":"F2","text":"Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag (unknown-1) was seen on 2 trips over 1 day.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":214,"receipts":"","stale":false,"ts_ms":1796691681541}
+{"id":"R3","source":"rules","facts":"F3","text":"Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid 271) made 1 location request; status: flagged.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":214,"receipts":"","stale":false,"ts_ms":1796691681541}
+PASS A4
+===== A5. Privacy and access control =====
+no coordinate pattern in /api/insights
+POST /api/insights without Origin: HTTP 403
+uid 220 refused on /dev/detect, /dev/detect-insights, /dev/detect-verify
+PASS A5
+===== A6. G3a-05: long insights never blank the list =====
+A6 input: 279 chars: Between {F1.window_start_h} and {F1.window_end_h}, Telltale recorded {F1.count} for the cloud service on {F1.nights} (receipts [#{F1.seq_from}] to [#{F1.seq_to}]). An unknown tag ({F2.tag}) was seen on {F2.trips} across {F2.days}. An unknown device ({F3.uid}) made {F3.requests}.
+16 long insights accepted=0; GET /api/insights HTTP 200: ai=1 rules=3 (1380 bytes)
+FAIL: insights list blanked or truncated
+### exit=1 (6 s)

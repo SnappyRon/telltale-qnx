@@ -1,0 +1,4 @@
+### deploy of f4f2469 2026-12-07T16:50:04Z
+proof since_seq=0 refused=1 cloud_disclosures=0 verified=1
+proof_meta since_ts_ms=1796662209995
+Telltale running in QNX (locd + tt_httpd :9090 ready).

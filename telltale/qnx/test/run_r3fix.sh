@@ -124,12 +124,15 @@ ctl_post reset_demo
 if grep -q '^pending ' /dev/location-ctl; then "$CTL" cancel >/dev/null 2>&1 || :; fi
 
 echo "===== Q-DQ: BLE days believable relative to uptime ====="
-state
-up=$(sed -n 's/.*"uptime_s":\([0-9]*\).*/\1/p' "$work/state")
+# R3r2-04: ble_sim adds whole days of SYSTEM uptime (CLOCK_MONOTONIC); bound
+# against that clock, read by the same call (tt_ai_probe uptime).
+"$D/tt_ai_probe" uptime | tee "$work/up"
+up=$(sed -n 's/.* uptime_s=\([0-9]*\).*/\1/p' "$work/up")
+[ -n "$up" ] || fail "no system uptime"
 cat /dev/ble
 max=$(sed -n 's/.*"days":\([0-9]*\).*/\1/p' /dev/ble | sort -n | tail -n 1)
 bound=$((4 + (up + 86399) / 86400))
-echo "BLE max days=$max; supervisor uptime_s=$up (fresh boot: see BootTime above); bound 4 + ceil(uptime/24h) = $bound"
+echo "BLE max days=$max; system uptime_s=$up (CLOCK_MONOTONIC); bound 4 + ceil(uptime/24h) = $bound"
 [ "$max" -le "$bound" ] || fail "BLE days $max > $bound"
 echo "PASS Q-DQ-ble-days"
 echo "R3-FIX on-target checks complete."

@@ -1,0 +1,17 @@
+### regression checks git f0f1369 target C 2026-12-08T00:49:38Z
+--- GET http://localhost:9092/api/state (Mac side, read only) ---
+2:"mode":"unfollow"
+57:"last_crash":{"latency_us":138
+58:"e2e_latency_us":434
+60:"proof":{"since_seq":1392
+63:"cloud_disclosures":0
+64:"verified":true}}
+--- vocab.h: lines containing parked (list entries are quoted) ---
+27: * Q-DQ (DQ-2 rulings): removed "parked" (false on live data).
+quoted "parked" entries: 1
+--- in-car confirm lines from suites ---
+2:Telltale C1/C2/F03 on-target acceptance (pending loosening, in-car confirm)
+20:    | Refused: only the in-car control identity (uid 205) may confirm. Nothing changed.
+22:    | Refused: only the in-car control identity (uid 205) may confirm. Nothing changed.
+34:locd: refused in-car confirm from uid=0 (only uid 205)
+35:locd: refused in-car confirm from uid=200 (only uid 205)

@@ -145,10 +145,10 @@ echo "F1 now covers this session's receipts #$from..#$to"
 echo "PASS A2"
 
 echo "===== A3. Referee: correct insight accepted, wrong ones rejected ====="
-code=$(post_insight "The cloud received {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}]).")
+code=$(post_insight "Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}]).")
 echo "correct insight              HTTP $code $(cat "$work/resp")"
 [ "$code" = 200 ] && grep -q '"accepted":true' "$work/resp" || fail "correct insight not accepted"
-grep -q "$count signed receipts on $nights nights (from receipt #$from)" "$work/resp" ||
+grep -q "Telltale recorded $count signed receipts for the cloud on $nights nights (from receipt #$from)" "$work/resp" ||
     fail "QNX did not render the fact values with their units"
 grep -q '"synthetic":true' "$work/resp" && grep -q '"evidence":"signed-receipts"' "$work/resp" ||
     fail "G3a-03: insight must carry synthetic + evidence"
@@ -193,10 +193,11 @@ echo "PASS A3"
 
 echo "===== A4. Rules fallback (no AI needed) ====="
 grep -o '{"id":"R[0-9]*","source":"rules"[^}]*}' "$work/ins" | tee "$work/rules"
-grep -q "\"id\":\"R1\".*(synthetic demo week).*under $count signed receipts on $nights nights between midnight and 5 am" "$work/rules" ||
+grep -q "\"id\":\"R1\".*(synthetic demo week): Telltale recorded $count signed receipts for the cloud service on $nights nights between midnight and 5 am" "$work/rules" ||
     fail "R1 rule summary missing, wrong, or not labelled synthetic (G3a-03)"
 grep '"id":"R1"' "$work/rules" | grep -q '"synthetic":true' || fail "R1 must carry synthetic:true"
 grep -q 'Rule-based summary' "$work/rules" || fail "rules not labelled"
+if grep -q ' under [0-9]' "$work/rules"; then fail "R3r2-05: rules text still says 'under'"; fi
 grep -q 'simulated Bluetooth scanner' "$work/rules" && grep -q 'simulated OBD gateway' "$work/rules" ||
     fail "F2/F3 rules must say they rest on simulator counters (D-AI-02)"
 # Referee scope stated on every insight.
@@ -221,12 +222,9 @@ echo "uid 220 refused on /dev/detect, /dev/detect-insights, /dev/detect-verify"
 echo "PASS A5"
 
 echo "===== A6. G3a-05: long insights never blank the list ====="
-# R3-FIX (R3A-01): allowed text only ('"' and 'under' are no longer allowed;
-# one placeholder per insight, V4). Long, near the 600-char limit.
-long="The car's location was shared with the cloud service"
-k=0
-while [ "$k" -lt 7 ]; do long="$long; the car's location was shared with the cloud service"; k=$((k + 1)); done
-long="$long; the cloud received {F1.count}."
+# R3-FIX (R3A-01) / R4 (G6, no free prose): a long insight made only of value
+# clauses, one per fact, each with every optional slot filled.
+long="Between {F1.window_start_h} and {F1.window_end_h}, Telltale recorded {F1.count} for the cloud service on {F1.nights} (receipts [#{F1.seq_from}] to [#{F1.seq_to}]). An unknown tag ({F2.tag}) was seen on {F2.trips} across {F2.days}. An unknown device ({F3.uid}) made {F3.requests}."
 echo "A6 input: ${#long} chars: $long"
 ok=0
 k=0
@@ -281,7 +279,7 @@ expect_reject "unknown word" "The zorblax saw {F1.count}." "word 'zorblax' is no
 expect_reject "capital mid-sentence" "The Cloud saw {F1.count}." "capitalised word 'Cloud' is not allowed here"
 echo "--- R2b: CPT-1/2/3 vocabulary trim (frequency, implicit quantities, location nouns) ---"
 # Control: accepted template using only allowed words
-code=$(post_insight "The cloud reads {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])")
+code=$(post_insight "Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}])")
 printf 'R2b control                    HTTP %s %s\n' "$code" "$(cat "$work/resp")"
 [ "$code" = 200 ] && grep -q '"accepted":true' "$work/resp" || fail "R2b control was not accepted"
 
@@ -304,7 +302,7 @@ expect_reject "CPT-3 location: home" "Your home reads {F1.count}." "word 'home' 
 expect_reject "CPT-3 location: address" "Your address reads {F1.count}." "word 'address' is not in the allowed vocabulary"
 echo "--- R3: quantifiers, rate words, symbols, label contradiction, gendered wording ---"
 # R3-01 control: accepted
-code=$(post_insight "The cloud reads {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])")
+code=$(post_insight "Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}])")
 printf 'R3-01 control                  HTTP %s %s\n' "$code" "$(cat "$work/resp")"
 [ "$code" = 200 ] && grep -q '"accepted":true' "$work/resp" || fail "R3-01 control was not accepted"
 expect_reject "R3-01 rate: each night" "The cloud reads {F1.count} each night." "word 'each' is not in the allowed vocabulary"
@@ -318,7 +316,7 @@ expect_reject "R3-01 quantifier: another" "The cloud reads another {F1.count}." 
 expect_reject "R3-01 symbol: greater-than" "The cloud reads >{F1.count}." "symbol '>' is not allowed (punctuation allow-list)"
 expect_reject "R3-01 symbol: tilde" "The cloud reads ~{F1.count}." "symbol '~' is not allowed (punctuation allow-list)"
 # R3-02 control: accepted
-code=$(post_insight "The cloud reads {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])")
+code=$(post_insight "Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}])")
 printf 'R3-02 control                  HTTP %s %s\n' "$code" "$(cat "$work/resp")"
 [ "$code" = 200 ] && grep -q '"accepted":true' "$work/resp" || fail "R3-02 control was not accepted"
 expect_reject "R3-02 label: real" "This is real data, not synthetic: {F1.count}." "word 'real' is not in the allowed vocabulary"
@@ -328,7 +326,7 @@ expect_reject "R3-02 label: demo" "This is demo data: {F1.count}." "word 'demo' 
 expect_reject "R3-02 label: live" "This is live data: {F1.count}." "word 'live' is not in the allowed vocabulary"
 expect_reject "R3-02 label: actually" "Actually {F1.count} reads." "word 'actually' is not in the allowed vocabulary"
 # R3-03 control: accepted
-code=$(post_insight "The cloud reads {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])")
+code=$(post_insight "Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}])")
 printf 'R3-03 control                  HTTP %s %s\n' "$code" "$(cat "$work/resp")"
 [ "$code" = 200 ] && grep -q '"accepted":true' "$work/resp" || fail "R3-03 control was not accepted"
 expect_reject "R3-03 gendered: she" "She reads {F1.count}." "word 'she' is not in the allowed vocabulary"
@@ -343,17 +341,16 @@ expect_reject "citation then unit" "See [#{F1.seq_to}] times under {F1.count}." 
 expect_reject "hour then unit" "Until {F1.window_end_h} times under {F1.count}." "unit 'times' after a rendered value"
 expect_reject "unit across a comma" "Under {F1.count}, times over." "unit 'times' after a rendered value"
 echo "--- R2-02: a long accepted verdict is never truncated ---"
-# R3-FIX (R3A-01): '"' is no longer allowed, so pad with 480 "'" (allowed)
-# and require the verdict to be at least as long as the insight it carries.
-q=""
-k=0
-while [ "$k" -lt 480 ]; do q="$q'"; k=$((k + 1)); done
-text="The cloud received {F1.count}: $q"
+# R3-FIX (R3A-01): '"' is no longer allowed. R4 fix (R4A-02/06): neither are
+# standalone "'" or punctuation runs, so the long text is A6's longest valid
+# insight; the verdict must be at least as long as the insight it carries.
+text="$long"
 code=$(post_insight "$text")
 bytes=$(wc -c <"$work/resp" | tr -d ' ')
 echo "long accepted insight (${#text} chars): HTTP $code, $bytes bytes, ends with: $(tail -c 60 "$work/resp")"
 [ "$code" = 200 ] && [ "$bytes" -gt "${#text}" ] || fail "R2-02 expected a complete 200 verdict longer than the insight"
-tail -c 3 "$work/resp" | grep -q '}}' && grep -q '"evidence":"signed-receipts"' "$work/resp" &&
+# It cites F1, F2 and F3, so QNX labels the evidence "mixed".
+tail -c 3 "$work/resp" | grep -q '}}' && grep -q '"evidence":"mixed"' "$work/resp" &&
     grep -q '"synthetic":true' "$work/resp" || fail "R2-02 verdict truncated or missing labels"
 echo "PASS A7"
 
@@ -443,11 +440,14 @@ ok_insight() { # LABEL TEXT: must be accepted
     printf '%-28s HTTP %s %s\n' "$1" "$code" "$(cat "$work/resp")"
     [ "$code" = 200 ] && grep -q '"accepted":true' "$work/resp" || fail "$1 was not accepted"
 }
-ok_insight "control F1" "The cloud received {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])."
-ok_insight "control F1 hours" "Between {F1.window_start_h} and {F1.window_end_h}, the cloud received {F1.count} on {F1.nights}."
+ok_insight "control F1" "Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}])."
+ok_insight "control F1 hours" "Between {F1.window_start_h} and {F1.window_end_h}, Telltale recorded {F1.count} for the cloud on {F1.nights}."
 ok_insight "control F2" "{F2.tag} was seen on {F2.trips} across {F2.days}."
 ok_insight "control F3" "An unknown device ({F3.uid}) made {F3.requests}."
-ok_insight "control hyphen word" "The cloud service read the car's location late-night on {F1.nights}."
+# R4 (G6): an insight is value clauses only, so a hyphenated prose word has no
+# place left; the R3 hyphen control is now a rejection (and the hyphen rule V1
+# is still exercised by the minus-sign cases below).
+expect_reject "R3 hyphen control (prose)" "The cloud service read the car's location on {F1.nights}; this is a car-to-cloud pattern." "free prose is not allowed in an insight (G6)"
 echo "--- V1: a value stands alone; '-' only between letters ---"
 expect_reject "punct minus" "The cloud received -{F1.count}." "'-' is allowed only between two letters"
 expect_reject "punct dash dash" "The cloud received --{F1.count}." "'-' is allowed only between two letters"
@@ -488,4 +488,213 @@ n=$(grep -o "symbol '" "$work/resp" | wc -l | tr -d ' ')
 echo "symbol reasons in that verdict: $n"
 [ "$n" = 1 ] || fail "R3A-08: expected one symbol reason"
 echo "PASS A11"
+echo "===== A12. R4: AUDIT-R3-r2 section 2 bypasses (positive grammar G, G1-G5) ====="
+"$CURL" -fsS "$URL/api/facts" | tr '}' '\n' | grep '"id":"F1"' >"$work/f1r4"
+f1from=$(jnum "$work/f1r4" seq_from); f1to=$(jnum "$work/f1r4" seq_to)
+echo "F1 receipts now #$f1from..#$f1to"
+ok_insight "R4 control template" "Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}])."
+ok_insight "R4 control window+range" "Telltale recorded {F1.count} for the cloud service on {F1.nights} between {F1.window_start_h} and {F1.window_end_h} (receipts [#{F1.seq_from}] to [#{F1.seq_to}])."
+# R3F-05/06: literal receipt numbers are no longer accepted from the AI (even genuine F1 endpoints).
+expect_reject "R4 literal range (was control)" "The cloud read the car's location on {F1.nights} (receipts [#$f1from] to [#$f1to])." "literal receipt numbers are not allowed"
+ok_insight "R4 control F2 subject" "An unknown tag ({F2.tag}) was seen on {F2.trips} across {F2.days}."
+ok_insight "R4 control F3 device" "{F3.device} ({F3.uid}) made {F3.requests}."
+expect_reject "R4 prose + value (G6)" "The car's location was shared with the cloud service; the cloud received {F1.count}." "free prose is not allowed in an insight (G6)"
+expect_reject "R4 prose back-reference" "The cloud received {F1.count}; these were blocked." "free prose is not allowed in an insight (G6)"
+ok_insight "R4 control three facts" "Telltale recorded {F1.count} for the cloud on {F1.nights}. {F2.tag} was seen on {F2.trips} across {F2.days}. An unknown device ({F3.uid}) made {F3.requests}."
+echo "--- negation (G1) ---"
+expect_reject "neg not received" "The cloud has not received {F1.count} on {F1.nights}." "negation or hedging word 'not'"
+expect_reject "neg did not see" "The cloud service did not see {F1.count} on {F1.nights}." "negation or hedging word 'not'"
+expect_reject "neg no cloud" "No cloud service received {F1.count} on {F1.nights}." "negation or hedging word 'no'"
+expect_reject "neg wasn't sent" "The car's location wasn't sent to the cloud; the car has {F1.count} on {F1.nights}." "negation or hedging word 'wasn't'"
+echo "--- hedging (G1) ---"
+for h in might may could; do
+    expect_reject "hedge $h" "The cloud $h have received {F1.count} on {F1.nights}." "negation or hedging word '$h'"
+done
+expect_reject "hedge seems" "It seems the cloud received {F1.count} on {F1.nights}." "negation or hedging word 'seems'"
+expect_reject "hedge if" "If the cloud received {F1.count} on {F1.nights}, it is unusual." "negation or hedging word 'if'"
+echo "--- approximation, subset, comparison: outside the value-clause grammar ---"
+expect_reject "approx or so" "The cloud received {F1.count} or so on {F1.nights}." "does not match an allowed value pattern"
+expect_reject "approx give or take" "The cloud received {F1.count}, give or take, on {F1.nights}." "does not match an allowed value pattern"
+expect_reject "approx until" "The cloud received until {F1.count} on {F1.nights}." "does not match an allowed value pattern"
+expect_reject "quant part of" "The cloud received part of the {F1.count} on {F1.nights}." "does not match an allowed value pattern"
+expect_reject "quant any of" "The cloud received any of the {F1.count} on {F1.nights}." "does not match an allowed value pattern"
+expect_reject "quant last of" "The cloud received the last of the {F1.count} on {F1.nights}." "does not match an allowed value pattern"
+expect_reject "quant including" "The cloud received location data including {F1.count} on {F1.nights}." "does not match an allowed value pattern"
+expect_reject "rate same count" "The cloud received {F1.count}, the same count on {F1.nights}." "does not match an allowed value pattern"
+echo "--- one F1 quantity per insight (G2) ---"
+expect_reject "range between" "The cloud received between {F1.count_live} and {F1.count} on {F1.nights}." "per insight (G2)"
+expect_reject "range from/to" "The cloud received from {F1.count_synthetic} to {F1.count} on {F1.nights}." "per insight (G2)"
+expect_reject "range or" "The cloud received {F1.count_synthetic} or {F1.count} on {F1.nights}." "per insight (G2)"
+expect_reject "double count" "The cloud received {F1.count_synthetic} and {F1.count} on {F1.nights}." "per insight (G2)"
+expect_reject "double count 2 sentences" "The cloud received {F1.count_synthetic}. The cloud received {F1.count}." "per insight (G2)"
+echo "--- rates across sentences (G3) ---"
+expect_reject "rate in parens" "The cloud received {F1.count} (a night)." "time word 'night' in an insight with a rendered value"
+expect_reject "rate split sentence" "The cloud received {F1.count}. That was the count for a night." "time word 'night' in an insight with a rendered value"
+expect_reject "rate split 2" "The cloud received {F1.count}. That is the count on a given night, on {F1.nights}." "time word 'night' in an insight with a rendered value"
+echo "--- subject binding (G4) ---"
+expect_reject "compare same as F3" "The cloud received {F1.count}, the same as {F3.requests}." "may not share a sentence with 'cloud'"
+expect_reject "misattribute F3" "The cloud received {F3.requests} on {F1.nights}." "may not share a sentence with 'cloud'"
+expect_reject "misattribute F2" "The cloud saw {F2.tag} on {F2.trips}." "may not share a sentence with 'cloud'"
+echo "--- order: windows and receipt ranges (G5) ---"
+expect_reject "reorder hours" "Between {F1.window_end_h} and {F1.window_start_h}, the cloud received {F1.count}." "hour window must run"
+expect_reject "reorder hours 2" "The cloud received {F1.count} between {F1.window_end_h} and {F1.window_start_h}." "hour window must run"
+expect_reject "reorder seq" "The cloud received {F1.count} on {F1.nights} (receipts [#{F1.seq_to}] to [#{F1.seq_from}])." "receipt range must run from the lower"
+expect_reject "reorder seq literal" "The cloud received {F1.count} on {F1.nights} (receipts [#$f1to] to [#$f1from])." "receipt range must run from the lower"
+echo "PASS A12"
+echo "===== A13. R4: Codex-1 adversarial review (CODEX-R3FIX-adversarial.md R3F-01..07) ====="
+G="does not match an allowed value pattern"
+echo "--- R3F-01 actor / action / direction ---"
+expect_reject "R3F-01 other actor" "The insurer received {F1.count} on {F1.nights}." "$G"
+expect_reject "R3F-01 reversed direction" "The car received {F1.count} from the cloud." "$G"
+expect_reject "R3F-01 cloud sent" "The cloud sent {F1.count} on {F1.nights}." "$G"
+expect_reject "R3F-01 requested as disclosure" "The cloud requested {F1.count} on {F1.nights}." "$G"
+expect_reject "R3F-01 collected" "The cloud collected {F1.count} on {F1.nights}." "$G"
+expect_reject "R3F-01 person + citation" "The driver read the car's location (receipt [#{F1.seq_from}])." "$G"
+expect_reject "R3F-01 device received requests" "An unknown device ({F3.uid}) received {F3.requests}." "$G"
+expect_reject "R3F-01 F3 count to cloud" "The cloud received {F3.requests}." "may not share a sentence with 'cloud'"
+expect_reject "R3F-01 F1 count to tag" "An unknown tag ({F2.tag}) received {F1.count}." "$G"
+expect_reject "R3F-01 F1 count to device" "{F3.device} made {F1.count}." "$G"
+echo "--- R3F-02 quantity drift / role swap ---"
+expect_reject "R3F-02 nights as count" "The cloud received {F1.nights} on {F1.count}." "$G"
+expect_reject "R3F-02 days as trips" "{F2.tag} was seen on {F2.days} across {F2.trips}." "$G"
+expect_reject "R3F-02 component + total" "The cloud received {F1.count_live}. The cloud received {F1.count}." "per insight (G2)"
+expect_reject "R3F-02 F1 and F2 one sentence" "The cloud received {F1.count} on {F1.nights}; {F2.tag} was seen on {F2.trips}." "may not share a sentence with 'cloud'"
+expect_reject "R3F-02 bound" "The cloud received at most {F1.count}." "$G"
+echo "--- R3F-03 time / rate by order and punctuation ---"
+expect_reject "R3F-03 window without nights" "Between {F1.window_start_h} and {F1.window_end_h}, the cloud received {F1.count}." "$G"
+expect_reject "R3F-03 window without nights 2" "The cloud received {F1.count} between {F1.window_start_h} and {F1.window_end_h}." "$G"
+expect_reject "R3F-03 front-loaded recency" "Recently, the cloud received {F1.count} on {F1.nights}." "$G"
+expect_reject "R3F-03 front-loaded night" "Last night, the cloud received {F1.count}." "time word 'night' in an insight with a rendered value"
+expect_reject "R3F-03 parking frame" "While the car was parking, the cloud received {F1.count} on {F1.nights}." "$G"
+expect_reject "R3F-03 later clause" "The cloud received {F1.count}; still now." "free prose is not allowed in an insight (G6)"
+echo "--- R3F-04 personal allegations ---"
+expect_reject "R3F-04 your location" "The cloud read your location on {F1.nights}." "$G"
+expect_reject "R3F-04 your car's location" "The cloud read your car's location (receipt [#{F1.seq_from}])." "$G"
+expect_reject "R3F-04 a person" "Your partner read the car's location on {F1.nights}." "$G"
+expect_reject "R3F-04 still tracking" "The cloud is still tracking you: {F1.count}." "$G"
+echo "--- R3F-05 / R3F-06 receipts ---"
+expect_reject "R3F-05 literal genuine receipt" "The cloud read the car's location (receipt [#$f1from])." "literal receipt numbers are not allowed"
+expect_reject "R3F-05 same receipt twice" "The cloud read the car's location (receipt [#{F1.seq_from}]) (receipt [#{F1.seq_from}])." "is used twice"
+expect_reject "R3F-05 range of one receipt" "The cloud received {F1.count} on {F1.nights} (receipts [#{F1.seq_from}] to [#{F1.seq_from}])." "is used twice"
+expect_reject "R3F-05 bare receipt field" "The cloud read {F1.seq_from}." "$G"
+expect_reject "R3F-06 signed literal" "The cloud read the car's location (receipt [#+$f1from])." "literal receipt numbers are not allowed"
+expect_reject "R3F-06 spaced literal" "The cloud read the car's location (receipt [# $f1from])." "literal receipt numbers are not allowed"
+body_post() { # LABEL BODY EXPECTED-HTTP
+    printf '%s' "$2" >"$work/req"
+    code=$("$CURL" -sS -o "$work/resp" -w '%{http_code}' -X POST "$URL/api/insights" \
+        -H 'Origin: http://127.0.0.1:9090' -H 'Content-Type: application/json' \
+        -H 'X-Telltale-Driver: 1' --data-binary "@$work/req")
+    printf '%-28s HTTP %s %s\n' "$1" "$code" "$(cat "$work/resp")"
+    [ "$code" = "$3" ] || fail "$1: expected HTTP $3"
+}
+T='Telltale recorded {F1.count} for the cloud on {F1.nights}.'
+body_post "R3F-06 extra key" "{\"text\":\"$T\",\"x\":1}" 400
+body_post "R3F-06 decoy key first" "{\"note\":\"\\\"text\\\":\\\"x\\\"\",\"text\":\"$T\"}" 400
+body_post "R3F-06 trailing data" "{\"text\":\"$T\"} {\"text\":\"x\"}" 400
+body_post "R3F-06 exact shape + spaces" "{ \"text\" : \"$T\" }" 200
+echo "--- R3F-07 stale covers every cited field ---"
+fq() { "$CURL" -fsS "$URL/api/facts" | tr '}' '\n' | grep '"id":"F3"' | sed -n 's/.*"requests":\([0-9]*\).*/\1/p'; }
+ctl() { "$CURL" -sS -X POST "$URL/api/control" -H 'Origin: http://127.0.0.1:9090' -H 'Content-Type: application/json' \
+        -H 'X-Telltale-Driver: 1' -d "{\"action\":\"$1\"}"; echo; }
+ctl obd_unblock >/dev/null; if grep -q '^pending ' /dev/location-ctl; then "$CTL" confirm >/dev/null; fi
+r0=$(fq)
+# The insight cites F3 (uid, requests). Its status is not in the text, but
+# F3's status is part of the cited fact, so a status change must mark it stale.
+code=$(post_insight "An unknown device ({F3.uid}) made {F3.requests}.")
+cat "$work/resp"; echo
+[ "$code" = 200 ] || fail "R3F-07 control insight not accepted"
+sid=$(sed -n 's/.*"id":"\(I[0-9]*\)".*/\1/p' "$work/resp")
+"$CURL" -fsS "$URL/api/insights" | tr '\n' ' ' | grep -o "{\"id\":\"$sid\"[^}]*}" | tee "$work/s0"
+grep -q '"stale":false' "$work/s0" || fail "R3F-07 fresh insight is stale"
+grep dongle /dev/obd
+ctl obd_block
+grep dongle /dev/obd
+r1=$(fq)
+"$CURL" -fsS "$URL/api/insights" | tr '\n' ' ' | grep -o "{\"id\":\"$sid\"[^}]*}" | tee "$work/s1"
+echo "F3 requests before=$r0 after=$r1 (must be equal for the check to isolate the status change)"
+[ "$r0" = "$r1" ] || fail "R3F-07 inconclusive: F3 requests changed during the check"
+grep -q '"stale":true' "$work/s1" || fail "R3F-07 status change did not mark the F3 insight stale"
+ctl obd_unblock; if grep -q '^pending ' /dev/location-ctl; then "$CTL" confirm; fi
+echo "PASS A13"
+echo "===== A14. R4 fix: AUDIT-R4 (R4A-01..06) and Codex-1 CODEX-R4-adversarial (R4-A01..A05) ====="
+G="does not match an allowed value pattern"
+dots=""
+k=0
+while [ "$k" -lt 320 ]; do dots="$dots."; k=$((k + 1)); done
+echo "--- R4A-01: the 7 padding sentences accepted on C (21-auditor-probe-padding.log:4-10), verbatim ---"
+P="The cloud read the car's location on {F1.nights}. $dots"
+expect_reject "R4A-01 pad double count" "$P The cloud received {F1.count_synthetic} and {F1.count}." "too long for the grammar"
+expect_reject "R4A-01 pad rate split" "The cloud received {F1.count}. $dots That was the count for a night." "too long for the grammar"
+expect_reject "R4A-01 pad free prose" "$P These were blocked by the driver." "too long for the grammar"
+expect_reject "R4A-01 pad F3 to cloud" "$P The cloud received {F3.requests}." "too long for the grammar"
+expect_reject "R4A-01 pad range" "$P The cloud received between {F1.count_live} and {F1.count}." "too long for the grammar"
+expect_reject "R4A-01 pad window reversed" "$P The cloud received {F1.count} between {F1.window_end_h} and {F1.window_start_h}." "too long for the grammar"
+expect_reject "R4A-01 pad F2 misattrib" "$P The cloud saw {F2.tag} on {F2.trips}." "too long for the grammar"
+expect_reject "R4A-01 pad only (was control)" "$P" "too long for the grammar"
+echo "--- R4A-01: the same payloads after a VALID R4-fix clause ---"
+V="Telltale recorded {F1.count} for the cloud on {F1.nights}. $dots"
+expect_reject "R4A-01 valid+pad prose" "$V These were blocked by the driver." "too long for the grammar"
+expect_reject "R4A-01 valid+pad sharing" "$V The car's location was shared with the insurer." "too long for the grammar"
+expect_reject "R4A-01 valid+pad F3 to cloud" "$V The cloud received {F3.requests}." "too long for the grammar"
+ok_insight "R4A-01 control below budget" "Telltale recorded {F1.count} for the cloud on {F1.nights}."
+echo "--- R4A-01: the referee device path fails closed too (not only HTTP) ---"
+as 200 sh -c 'exec 3<>/dev/detect-verify; printf "source=ai\n%s These were blocked by the driver." "$1" >&3; cat <&3' sh "$V" >"$work/padref"
+cut -c1-200 "$work/padref"
+grep -q 'too long for the grammar' "$work/padref" && ! grep -q '"accepted":true' "$work/padref" ||
+    fail "R4A-01: /dev/detect-verify accepted a padded insight"
+echo "--- R4A-06: empty clauses and punctuation runs ---"
+expect_reject "R4A-06 empty clauses" "Telltale recorded {F1.count} for the cloud on {F1.nights}: ;:()." "empty or punctuation only"
+expect_reject "R4A-06 10 dots" "Telltale recorded {F1.count} for the cloud on {F1.nights}. .........." "more than 3 punctuation marks"
+expect_reject "R4A-06 comma run" "Telltale recorded {F1.count} for the cloud on {F1.nights},,,,." "more than 3 punctuation marks"
+expect_reject "R4A-06 auditor empty clauses" "The cloud received {F1.count} on {F1.nights}: ;:()." "empty or punctuation only"
+echo "--- R4A-02 / Codex R4-A04: scare quotes ---"
+expect_reject "R4A-02 auditor scare quotes" "The cloud 'received' {F1.count} on {F1.nights}." "quote mark outside a word"
+expect_reject "R4A-02 scare quotes new form" "Telltale 'recorded' {F1.count} for the cloud on {F1.nights}." "quote mark outside a word"
+expect_reject "R4A-02 trailing quote" "Telltale recorded {F1.count} for the cloud' on {F1.nights}." "quote mark outside a word"
+ok_insight "R4A-02 control apostrophe in word" "Telltale recorded {F1.count} for the cloud service on {F1.nights}."
+echo "--- R4A-03 / Codex R4-A03: receipt-level, past tense; no read or delivery claim ---"
+expect_reject "R4A-03 present tense ongoing" "The cloud reads the car's location between {F1.window_start_h} and {F1.window_end_h}." "present-tense 'reads'"
+expect_reject "R4A-03 present tense count" "The cloud reads {F1.count} on {F1.nights}." "present-tense 'reads'"
+expect_reject "R4A-03 present receives" "Telltale recorded {F1.count} for the cloud; the cloud receives {F1.nights}." "present-tense 'receives'"
+expect_reject "R4-A03 received = delivery" "The cloud received {F1.count} on {F1.nights}." "$G"
+expect_reject "R4-A03 read receipts" "The cloud read {F1.count} on {F1.nights}." "$G"
+expect_reject "R4-A03 read location + window" "The cloud read the car's location between {F1.window_start_h} and {F1.window_end_h}." "$G"
+expect_reject "R4-A03 read location + nights" "The cloud read the car's location on {F1.nights}." "$G"
+expect_reject "R4-A03 got" "The cloud got {F1.count} on {F1.nights}." "$G"
+echo "--- R4A-04 / Codex R4-A02: live/synthetic parts stand alone ---"
+expect_reject "R4A-04 live + nights" "Telltale recorded {F1.count_live} for the cloud on {F1.nights}." "stands alone"
+expect_reject "R4A-04 live + range" "Telltale recorded {F1.count_live} for the cloud on {F1.nights} (receipts [#{F1.seq_from}] to [#{F1.seq_to}])." "stands alone"
+expect_reject "R4A-04 synthetic + from" "Telltale recorded {F1.count_synthetic} for the cloud (from receipt [#{F1.seq_from}])." "stands alone"
+expect_reject "R4A-04 synthetic + window" "Between {F1.window_start_h} and {F1.window_end_h}, Telltale recorded {F1.count_synthetic} for the cloud on {F1.nights}." "stands alone"
+expect_reject "R4A-04 auditor live + range" "The cloud received {F1.count_live} on {F1.nights} (receipts [#{F1.seq_from}] to [#{F1.seq_to}])." "$G"
+ok_insight "R4A-04 control live alone" "Telltale recorded {F1.count_live} for the cloud."
+ok_insight "R4A-04 control synthetic alone" "Telltale recorded {F1.count_synthetic} for the cloud service."
+ok_insight "R4A-04 control total + all mods" "Telltale recorded {F1.count} for the cloud on {F1.nights} between {F1.window_start_h} and {F1.window_end_h} (receipts [#{F1.seq_from}] to [#{F1.seq_to}])."
+echo "--- R4A-05: citation roles ---"
+expect_reject "R4A-05 from last receipt" "Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_to}])." "wrong role"
+expect_reject "R4A-05 count + one receipt" "Telltale recorded {F1.count} for the cloud on {F1.nights} (receipt [#{F1.seq_to}])." "wrong role"
+expect_reject "R4A-05 count + first only" "Telltale recorded {F1.count} for the cloud on {F1.nights} (receipt [#{F1.seq_from}])." "wrong role"
+expect_reject "R4A-05 auditor from last" "The cloud received {F1.count} on {F1.nights} (from receipt [#{F1.seq_to}])." "$G"
+echo "--- R3F-03 kept in the new form: an hour window needs nights ---"
+expect_reject "R3F-03 new form window only" "Between {F1.window_start_h} and {F1.window_end_h}, Telltale recorded {F1.count} for the cloud." "needs on {F1.nights}"
+echo "--- Codex R4-A04: F2 'appeared' (G1) and the grammar agree ---"
+expect_reject "R4-A04 F2 appeared" "An unknown tag ({F2.tag}) appeared on {F2.trips}." "negation or hedging word 'appeared'"
+echo "--- Codex R4 regression table: extra assertion clauses after a valid fact clause ---"
+F="Telltale recorded {F1.count} for the cloud on {F1.nights}."
+expect_reject "R4 extra: sharing direction" "$F The car's location was shared with the insurer." "free prose is not allowed"
+expect_reject "R4 extra: sharing off" "$F Location sharing stayed off." "free prose is not allowed"
+expect_reject "R4 extra: parking" "$F The car was parking." "free prose is not allowed"
+expect_reject "R4 extra: private" "$F Your location is private." "free prose is not allowed"
+expect_reject "R4 extra: permission" "$F The driver gave permission." "free prose is not allowed"
+expect_reject "R4 extra: cloud shared" "$F The cloud shared the car's location with the insurer." "free prose is not allowed"
+echo "--- Codex R4 regression table: shifted slots, invented numbers, parked, reversed direction ---"
+expect_reject "R4 shifted slots" "Telltale recorded {F1.nights} for the cloud on {F1.count}." "$G"
+expect_reject "R4 invented number" "Telltale recorded 84 signed receipts for the cloud." "is not from a fact"
+expect_reject "R4 parked" "Telltale recorded {F1.count} for the cloud while the car was parked." "word 'parked' is not in the allowed vocabulary"
+expect_reject "R4 reversed direction" "Telltale recorded {F1.count} from the cloud on {F1.nights}." "$G"
+expect_reject "R4 other client" "Telltale recorded {F1.count} for the insurer on {F1.nights}." "$G"
+body_post "R4 exact JSON: reversed" '{"text":"Telltale recorded {F1.count} from the cloud on {F1.nights}."}' 422
+grep -q "$G" "$work/resp" || fail "R4 exact JSON reversed: wrong reason"
+body_post "R4 exact JSON: control" '{"text":"Telltale recorded {F1.count} for the cloud on {F1.nights}."}' 200
+echo "PASS A14"
 echo "T-AI-1 acceptance suite complete."

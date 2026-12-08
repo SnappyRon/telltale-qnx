@@ -1,0 +1,28 @@
+### regression checks git 13c92c4 target C 2026-12-08T10:43:12Z
+--- GET http://localhost:9092/api/state (Mac side, before guardian restart) ---
+2:"mode":"unfollow"
+57:"last_crash":{"latency_us":105
+58:"e2e_latency_us":453
+63:"cloud_disclosures":0
+64:"verified":true}}
+--- kill the guardian (locd) on C; tt_super restarts it ---
+locd pid before=240898050
+locd pid after=240996354
+mode=unfollow sos_released=0 fix=1 lat=-33.868820 lon=151.209290 kmh=0 trip=62 ignition=1
+navigation served=2 refused=0
+cloud served=0 refused=0
+insurer served=3 refused=0
+proof since_seq=1191 refused=2 cloud_disclosures=0 verified=1
+proof_meta since_ts_ms=1796726523068
+--- GET http://localhost:9092/api/state (after guardian restart) ---
+2:"mode":"unfollow"
+57:"last_crash":{"latency_us":105
+58:"e2e_latency_us":453
+63:"cloud_disclosures":0
+64:"verified":true}}
+--- vocab.h: parked ---
+27: * Q-DQ (DQ-2 rulings): removed "parked" (false on live data).
+"parked" entries in the vocab[] word list: 0
+--- in-car confirm identity ---
+Refused: only the in-car control identity (uid 205) may confirm. Nothing changed.
+rc=3

@@ -1,0 +1,15 @@
+build: ### exit=0 diag=0
+archived to /data/telltale/archive-pre-r4fix-1796691830
+Telltale running in QNX (locd + tt_httpd :9090 ready).
+run_ai: ### exit=0 (34 s)
+r4_probe_codex: ### exit=0 (2 s)
+run_r3fix: ### exit=0 (34 s)
+run_g1_actions: ### exit=0 (10 s)
+run_c1: ### exit=0 (163 s)
+run_c5: ### exit=0 (249 s)
+run_m2: ### exit=0 (15 s)
+run_proof: ### exit=0 (3 s)
+probe accepted: 0 rejected: 31
+button: ### exit=0 13/13
+contract: Total: 21 passed, 2 failed / Total: 22 passed, 0 failed
+web chip: dashboard build bf11b61
