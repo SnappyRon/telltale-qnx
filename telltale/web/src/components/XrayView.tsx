@@ -338,7 +338,7 @@ export function XrayView({
             <div class="ll-mono-sm">/dev/obd · uid {unknownDongle?.uid ?? 270}</div>
             <div class="ll-muted-sm">
               {/* DQ-3b 4 (X5): the finding itself says it is simulated. */}
-              <Segs parts={[<><Count n={unknownDongle?.requests ?? 0} /> req</>, `pid ${unknownDongle?.last_pid ?? 'vin'}`, 'simulated']} />
+              <Segs parts={[<><Count n={unknownDongle?.requests ?? 0} /> req</>, `OBD PID ${unknownDongle?.last_pid ?? 'vin'}`, 'simulated']} />
             </div>
           </div>
           {unknownDongle?.status === 'flagged' ? (
@@ -482,7 +482,7 @@ export function XrayView({
                         )}
                       </div>
                       <div class="ll-mono-muted">
-                        <Segs parts={[`uid ${dev.uid}`, `pid ${dev.last_pid}`, <><Count n={dev.requests} /> req</>]} />
+                        <Segs parts={[`uid ${dev.uid}`, `OBD PID ${dev.last_pid}`, <><Count n={dev.requests} /> req</>]} />
                       </div>
                       {dev.status === 'flagged' && (
                         <>
@@ -616,23 +616,37 @@ export function XrayView({
             <span>RECIPIENT</span>
           </div>
 
-          {/* Supervisor + optional hmi_button row */}
+          {/* Supervisor + in-car control -> locd connector row */}
           <div class="ll-schem-top-row">
             <div />
             <div class="ll-super-wrap">
-              <div class={`ll-super-chip ${guardianRestartRecent ? 'is-cyan' : ''}`}>
+              <div
+                class={`ll-super-chip ${guardianRestartRecent ? 'is-cyan' : ''}`}
+                data-testid="xray-super-chip"
+              >
                 <RestartIcon size={14} />
-                <span class="ll-mono-strong">tt_super</span>
-                <span class={guardianRestartRecent ? 'is-cyan' : 'll-muted-sm'}>
-                  {linkLost ? '— no data' : guardianRestartRecent ? 'respawned' : 'supervisor'}
+                <span class="ll-super-text">
+                  <span class="ll-mono-strong">tt_super FIFO 30</span>
+                  <span class={guardianRestartRecent ? 'is-cyan' : 'll-muted-sm'}>
+                    {' · '}
+                    {linkLost
+                      ? '— no data'
+                      : guardianRestartRecent
+                        ? 'death pulse → respawned'
+                        : 'death pulse → respawn'}
+                  </span>
                 </span>
               </div>
-              {(state.pending || obdUnblockPending) && (
-                <div class="ll-hmi-chip">
-                  <span class="ll-mono-sm">hmi_button · uid 205</span>
-                  <span class="ll-mono-cyan">→ /dev/location-confirm</span>
+              <div
+                class={`ll-hmi-branch ${state.pending || obdUnblockPending ? 'is-active' : ''}`}
+                data-testid="xray-incar-connector"
+              >
+                <span class="ll-hmi-wire" aria-hidden="true" />
+                <div class={`ll-hmi-chip ${state.pending || obdUnblockPending ? 'is-active' : ''}`}>
+                  <span class="ll-mono-sm">in-car control · uid 205</span>
+                  <span class="ll-mono-cyan">→ /dev/location-confirm → locd</span>
                 </div>
-              )}
+              </div>
               {confirmRefusal && confirmRefusalActive && (
                 <div class="ll-hmi-refused" role="status" data-testid="xray-confirm-refused">
                   <span class="ll-mono-sm is-red">✕ {confirmRefusal.client.replace('-', ' ')} · EACCES</span>
