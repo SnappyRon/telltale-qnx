@@ -349,7 +349,8 @@ code=$(post_insight "$text")
 bytes=$(wc -c <"$work/resp" | tr -d ' ')
 echo "long accepted insight (${#text} chars): HTTP $code, $bytes bytes, ends with: $(tail -c 60 "$work/resp")"
 [ "$code" = 200 ] && [ "$bytes" -gt "${#text}" ] || fail "R2-02 expected a complete 200 verdict longer than the insight"
-tail -c 3 "$work/resp" | grep -q '}}' && grep -q '"evidence":"signed-receipts"' "$work/resp" &&
+# It cites F1, F2 and F3, so QNX labels the evidence "mixed".
+tail -c 3 "$work/resp" | grep -q '}}' && grep -q '"evidence":"mixed"' "$work/resp" &&
     grep -q '"synthetic":true' "$work/resp" || fail "R2-02 verdict truncated or missing labels"
 echo "PASS A7"
 
