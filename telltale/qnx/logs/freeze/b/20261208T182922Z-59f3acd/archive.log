@@ -1,0 +1,10 @@
+### suite=archive git=59f3acd dirty=0 target=b ssh=2223 http=9091 dir=/Users/ronalbert/qnx-targets/qemu-aarch64le-b token=20261208T182922Z-93855-345410461 2026-12-08T18:29:33Z
+archived to /data/telltale/archive-freeze-20261208T182922Z-93855-345410461:
+detect.log
+events.jsonl
+ledger.count
+ledger.log
+runtime
+super.log
+super.state
+### exit=0

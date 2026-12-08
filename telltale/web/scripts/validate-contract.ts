@@ -291,9 +291,11 @@ async function fetchSSE(url: string, durationMs: number): Promise<{ events: Arra
 // R2-01: event types each mode's SSE triggers must produce (see the trigger lists in main()).
 // Mock: discover_demo -> fact + insight; obd_block -> obd + obd_request; the bad template -> refusal.
 const SSE_REQUIRED_MOCK = ['fact', 'insight', 'obd', 'obd_request', 'refusal'];
-// Live (POST mode): the posted insight, unfollow_on/off -> mode, crash -> crash,
-// kill_guardian -> guardian_restart, obd_block/unblock -> obd.
-const SSE_REQUIRED_LIVE = ['insight', 'mode', 'crash', 'guardian_restart', 'obd'];
+// Live (POST mode), as observed on QNX (freeze run 59f3acd): the posted insight;
+// unfollow_on/off -> mode_request (a loosening is held for the in-car confirm, so no
+// 'mode' event); crash -> crash; kill_guardian -> guardian_restart; obd_block/unblock
+// -> obd; tamper_demo -> ledger_verify.
+const SSE_REQUIRED_LIVE = ['insight', 'mode_request', 'crash', 'guardian_restart', 'obd', 'ledger_verify'];
 
 async function main() {
   const validator = new Validator();
