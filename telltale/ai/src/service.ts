@@ -3,7 +3,7 @@ import { GeminiClient } from './gemini.js';
 import { ExplainerError } from './http.js';
 import { buildPrompt, normalizeTemplate, validateTemplate } from './prompt.js';
 import type { Provider } from './provider.js';
-import { QnxApiClient } from './qnx-api.js';
+import { QnxApiClient, REFEREE_FEEDBACK, repairGuidance } from './qnx-api.js';
 import type { AIConfig } from './types.js';
 
 const MAX_SNAPSHOTS = 256;
@@ -72,9 +72,12 @@ export class AiExplainerService {
 
       const prompt = buildPrompt(facts);
       const verdict = await this.submit(prompt);
-      if (allowRetry && verdict?.accepted === false && verdict.feedback.length > 0 && this.running) {
-        await this.submit(prompt + '\n\nQNX referee feedback. Revise the template once using these instructions:\n' +
-          verdict.feedback.join('\n'));
+      if (allowRetry && verdict?.accepted === false && this.running) {
+        const guidance = repairGuidance(verdict.feedback);
+        if (guidance.length) {
+          await this.submit(prompt + '\n\nQNX referee feedback. Revise the template once using these instructions:\n' +
+            guidance.join('\n'));
+        }
       }
     } catch (error) {
       if (error instanceof ExplainerError && (error.code === 'network' || error.code === 'rate-limit')) {
@@ -100,9 +103,7 @@ export class AiExplainerService {
     if (verdict.accepted) {
       console.log('Insight accepted by QNX');
     } else {
-      console.log(verdict.feedback.length
-        ? 'Insight rejected by QNX: ' + verdict.feedback.join(' ')
-        : 'Insight rejected by QNX (no recognized feedback)');
+      console.log('Insight rejected by QNX: ' + verdict.feedback.map(code => REFEREE_FEEDBACK[code]).join(' '));
     }
     return verdict;
   }

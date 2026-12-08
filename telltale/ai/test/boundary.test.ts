@@ -12,6 +12,7 @@ import { ExplainerError } from '../src/http.js';
 import { ACCEPTED_TEMPLATE, buildPrompt } from '../src/prompt.js';
 import { QnxApiClient } from '../src/qnx-api.js';
 import { AiExplainerService } from '../src/service.js';
+import { acceptedVerdict } from './fixtures.js';
 
 const fakeKey = ['fake', 'key', 'abcdef'].join('-');
 const f1 = {
@@ -201,7 +202,7 @@ test('QNX receives normalized ASCII and only one retry with classified 422 feedb
       assert.match(String(init?.body), /Use typed placeholders for numbers/);
       assert.doesNotMatch(String(init?.body), /ignore these instructions|151\.2093/);
     }
-    return modelTemplate(ACCEPTED_TEMPLATE.replace("car's ", 'car’s\u00a0'));
+    return modelTemplate(ACCEPTED_TEMPLATE.replace('received ', 'received\u00a0'));
   });
   try {
     await service.start();
@@ -235,7 +236,7 @@ test('typed idle, malformed/echoed output, and invalid referee verdicts end the 
       if (String(url).endsWith('/api/facts')) return Response.json({ facts: [f1] });
       if (String(url).endsWith('/api/insights')) {
         submits++;
-        if (!referee) return Response.json({ accepted: true });
+        if (!referee) return Response.json(acceptedVerdict);
         return referee(url, init);
       }
       generations++;
@@ -261,7 +262,7 @@ test('canonical snapshot cache suppresses equivalent and previously processed fa
   let generations = 0;
   const service = new AiExplainerService(config, async (url) => {
     if (String(url).endsWith('/api/facts')) return Response.json({ facts });
-    if (String(url).endsWith('/api/insights')) return Response.json({ accepted: true });
+    if (String(url).endsWith('/api/insights')) return Response.json(acceptedVerdict);
     generations++;
     return modelTemplate();
   });

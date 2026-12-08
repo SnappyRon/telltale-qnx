@@ -1,11 +1,11 @@
 import { ExplainerError } from './http.js';
 import { ACCEPTED_TEMPLATE, validateTemplate } from './prompt.js';
-import type { QnxApiClient } from './qnx-api.js';
+import { REFEREE_FEEDBACK, type QnxApiClient } from './qnx-api.js';
 
 export const MOCK_TEMPLATES = {
   valid: ACCEPTED_TEMPLATE,
-  wrong_number: "the cloud received your car's location under 47 on {F1.nights}",
-  unknown_fact: "the cloud received your car's location under {F9.count} on {F1.nights}",
+  wrong_number: "The cloud received 47 on {F1.nights}.",
+  unknown_fact: "The cloud received {F9.count} on {F1.nights}.",
   coordinates: "your car was at -33.8688,151.2093 on {F1.nights}",
 } as const;
 
@@ -40,10 +40,15 @@ export async function runRefereeFixtures(client: QnxApiClient): Promise<boolean>
   let matches = true;
   for (const [variant, template] of Object.entries(MOCK_TEMPLATES)) {
     const verdict = await client.postInsight(template);
-    writeVerdict(variant, verdict.accepted, verdict.accepted ? [] : verdict.feedback);
-    matches &&= verdict.accepted === (variant === 'valid');
-    if (verdict.accepted) accepted++;
-    else rejected++;
+    writeVerdict(variant, verdict.accepted,
+      verdict.accepted ? [] : verdict.feedback.map(code => REFEREE_FEEDBACK[code]));
+    if (verdict.accepted) {
+      accepted++;
+      matches &&= variant === 'valid';
+    } else {
+      rejected++;
+      matches &&= variant !== 'valid' && verdict.feedback.some(code => code !== 'unclassified');
+    }
   }
   console.log('QNX referee: ' + accepted + ' accepted / ' + rejected + ' rejected');
   return matches && accepted === 1 && rejected === 3;
