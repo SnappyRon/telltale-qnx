@@ -1,0 +1,37 @@
+### argument and target refusals, git c3fcd49 2026-12-08T10:34:17Z (none reaches the lock)
+$ run_all.sh 
+run_all: refusing: --target b|c is required
+exit=3
+$ run_all.sh --target b
+run_all: refusing: assert the SSH port with --ssh-port N (target b uses 2223)
+exit=3
+$ run_all.sh --target b --ssh-port
+run_all: option --ssh-port needs a value
+exit=2
+$ run_all.sh --target b --ssh-port --http-port 9091
+run_all: option --ssh-port needs a value
+exit=2
+$ run_all.sh --target b --ssh-port 2224
+run_all: refusing: --ssh-port 2224 is not target b's SSH port 2223
+exit=3
+$ run_all.sh --target c --ssh-port 2223
+run_all: refusing: --ssh-port 2223 is not target c's SSH port 2224
+exit=3
+$ run_all.sh --target a --ssh-port 2222
+run_all: refusing: unknown target 'a' (b or c; target A is not run by this script)
+exit=3
+$ run_all.sh --target b --ssh-port 2223 --http-port 9092
+run_all: refusing: --http-port 9092 is not target b's HTTP port 9091
+exit=3
+$ run_all.sh --target b --ssh-port 22x3
+run_all: refusing: assert the SSH port with --ssh-port N (target b uses 2223)
+exit=3
+$ run_all.sh --target b --ssh-port 2223 --owner
+run_all: option --owner needs a value
+exit=2
+$ run_all.sh --bogus
+run_all: unknown option '--bogus'
+exit=2
+$ (scratch copy of the tree whose target-b.env says QNX_TELEMETRY_PORT=9092) run_all.sh --target b --ssh-port 2223 --http-port 9091
+run_all: refusing: <scratch>/fz-envtest/tools/qemu/target-b.env gives '2223|9092|~/qnx-targets/qemu-aarch64le-b|qnx-cockpit-b', target table says '2223|9091|~/qnx-targets/qemu-aarch64le-b|qnx-cockpit-b'
+exit=3
