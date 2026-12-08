@@ -160,9 +160,13 @@ run_target() { # SUITE: /data/telltale/SUITE.sh on the target as root
   { hdr "$s"; ssh_t "sh /data/telltale/$s.sh" 2>&1; rc=$?; echo "### exit=$rc"; } >"$f"
   rc=$(tail -n 1 "$f" | sed -n 's/^### exit=//p')
   ok=1; [ "$rc" = 0 ] && ! grep -q '^FAIL' "$f" && ok=0
-  last=$(grep -E '^PASS' "$f" | tail -n 1 | cut -c1-110)
+  # Evidence: the count of PASS lines and the last one; a suite without PASS
+  # lines (run_c5 is a timing study) is quoted by its last output line.
+  np=$(grep -c '^PASS' "$f")
+  if [ "$np" -gt 0 ]; then last="$np PASS lines, last: $(grep '^PASS' "$f" | tail -n 1 | cut -c1-100)"
+  else last="last line: $(grep -v '^###' "$f" | tail -n 1 | cut -c1-100)"; fi
   [ "$ok" = 0 ] || last=$(grep -m1 '^FAIL' "$f" | cut -c1-110)
-  record "$s" "$ok" $(( $(date +%s) - t0 )) "exit=$rc | ${last:-no PASS line}"
+  record "$s" "$ok" $(( $(date +%s) - t0 )) "exit=$rc | $last"
 }
 
 run_target run_ai
