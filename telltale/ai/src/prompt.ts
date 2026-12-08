@@ -68,7 +68,7 @@ export function normalizeTemplate(template: string): string {
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201c\u201d]/g, '"')
     .replace(/[\u2010-\u2015\u2212]/g, '-')
-    .replace(/[\t\r\n\u00a0\u2000-\u200a\u202f]+/g, ' ')
+    .replace(/[ \t\r\n\u00a0\u2000-\u200a\u202f]+/g, ' ')
     .replace(/^ +| +$/g, '');
 }
 

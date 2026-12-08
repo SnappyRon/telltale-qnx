@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +10,7 @@ import { createConfigFromEnv, resolveGeminiKey } from '../src/config.js';
 import { parseFacts } from '../src/facts.js';
 import { GeminiClient } from '../src/gemini.js';
 import { ExplainerError } from '../src/http.js';
-import { ACCEPTED_TEMPLATE, buildPrompt } from '../src/prompt.js';
+import { ACCEPTED_TEMPLATE, buildPrompt, normalizeTemplate, validateTemplate } from '../src/prompt.js';
 import { QnxApiClient } from '../src/qnx-api.js';
 import { AiExplainerService } from '../src/service.js';
 import { acceptedVerdict } from './fixtures.js';
@@ -63,7 +64,7 @@ test('Gemini stores the fake key only in its header and requests structured low-
   assert.equal(await client.generateInsight('typed prompt'), ACCEPTED_TEMPLATE);
 });
 
-test('fake key never escapes thrown strings on native errors, HTTP errors, redirects or malformed output', async () => {
+test('fake key never escapes thrown strings on transport errors, HTTP errors, redirects or malformed output', async () => {
   const cases: [ExplainerError['code'], typeof fetch][] = [
     ['network', async () => { throw new TypeError('invalid header: ' + fakeKey, { cause: new Error(fakeKey) }); }],
     ['network', async () => new Response(new ReadableStream({ start(c) { c.error(new Error(fakeKey)); } }))],
@@ -71,6 +72,8 @@ test('fake key never escapes thrown strings on native errors, HTTP errors, redir
     ['http', async () => Response.json({ error: { message: fakeKey } }, { status: 500 })],
     ['redirect', async () => new Response(fakeKey, { status: 302, headers: { Location: 'https://fixture.invalid/' + fakeKey } })],
     ['invalid-response', async () => new Response(fakeKey)],
+    ['invalid-response', async () => Response.json({ error: fakeKey })],
+    ['invalid-response', async () => Response.json({ candidates: [{ content: { parts: [{ note: fakeKey }] } }] })],
     ['invalid-response', async () => geminiText(fakeKey)],
     ['invalid-response', async () => geminiText(JSON.stringify({ text: ACCEPTED_TEMPLATE, unexpected: fakeKey }))],
     ['invalid-response', async () => modelTemplate(fakeKey)],
@@ -82,6 +85,38 @@ test('fake key never escapes thrown strings on native errors, HTTP errors, redir
   await assert.rejects(new GeminiClient(undefined, undefined, forbidFetch).generateInsight('safe prompt'), typedError('missing-key'));
   await assert.rejects(new GeminiClient(fakeKey, undefined, forbidFetch).generateInsight(fakeKey), typedError('invalid-config'));
   assert.throws(() => new GeminiClient(fakeKey, 'https://fixture.invalid/?key=' + fakeKey, forbidFetch), typedError('invalid-config'));
+});
+
+test('a native fetch header validation error is replaced without exposing the fake credential', async () => {
+  const invalidKey = fakeKey + '\ninvalid';
+  // A data URL exercises Node's real fetch request construction without a socket.
+  const client = new GeminiClient(invalidKey, undefined, (_url, init) => fetch('data:,offline', init));
+  await assert.rejects(client.generateInsight('safe prompt'), typedError('network'));
+});
+
+test('native fetch refuses a redirect without dispatching a second provider request', async () => {
+  const origins: string[] = [];
+  const dispatcher = {
+    dispatch({ origin }: { origin: string }, handler: {
+      onConnect: (abort: () => void) => void;
+      onHeaders: (status: number, headers: Buffer[], resume: () => void, message: string) => void;
+      onComplete: (trailers: Buffer[]) => void;
+    }) {
+      origins.push(origin);
+      handler.onConnect(() => {});
+      handler.onHeaders(302, [Buffer.from('location'), Buffer.from('https://redirect.fixture.invalid/' + fakeKey)],
+        () => {}, 'Found');
+      handler.onComplete([]);
+      return true;
+    },
+  };
+  // The injected dispatcher returns an in-memory response for any destination.
+  const client = new GeminiClient(fakeKey, undefined, (url, init) => {
+    const offlineInit = { ...init, dispatcher };
+    return fetch(url, offlineInit);
+  });
+  await assert.rejects(client.generateInsight('safe prompt'), typedError('redirect'));
+  assert.deepEqual(origins, ['https://generativelanguage.googleapis.com']);
 });
 
 test('optional Claude transport has fixed origin and headers with no internal retries', async () => {
@@ -96,6 +131,23 @@ test('optional Claude transport has fixed origin and headers with no internal re
   });
   await assert.rejects(client.generateInsight('safe prompt'), typedError('rate-limit'));
   assert.equal(calls, 1);
+});
+
+test('optional Claude sanitizes errors across the shared transport and its response decoder', async () => {
+  const cases: [ExplainerError['code'], typeof fetch][] = [
+    ['network', async () => { throw new Error(fakeKey, { cause: new Error(fakeKey) }); }],
+    ['network', async () => new Response(new ReadableStream({ start(c) { c.error(new Error(fakeKey)); } }))],
+    ['http', async () => new Response(fakeKey, { status: 500 })],
+    ['redirect', async () => new Response(fakeKey, { status: 302, headers: { Location: 'https://fixture.invalid/' + fakeKey } })],
+    ['invalid-response', async () => new Response(fakeKey)],
+    ['invalid-response', async () => Response.json([{ text: fakeKey }])],
+    ['invalid-response', async () => Response.json({ content: [{ type: 'tool_use', text: fakeKey }] })],
+    ['invalid-response', async () => Response.json({ content: [{ type: 'text', text: fakeKey }] })],
+    ['invalid-response', async () => Response.json({ content: [{ type: 'text', text: JSON.stringify({ text: fakeKey }) }] })],
+  ];
+  for (const [code, transport] of cases) {
+    await assert.rejects(new AnthropicClient(fakeKey, transport).generateInsight('safe prompt'), typedError(code));
+  }
 });
 
 test('Gemini key loading parses the exact dotenv assignment from temp files', () => {
@@ -182,6 +234,18 @@ test('only fixed QNX methods and paths are used across distinct configured origi
   assert.throws(() => new QnxApiClient('http://' + fakeKey + '.invalid', config.insightsUrl, undefined, fakeKey), typedError('invalid-config'));
 });
 
+test('QNX GET and POST sanitize rejected fetches and response stream failures', async () => {
+  const failedTransports: (typeof fetch)[] = [
+    async () => { throw new Error(fakeKey, { cause: new Error(fakeKey) }); },
+    async () => new Response(new ReadableStream({ start(c) { c.error(new Error(fakeKey)); } })),
+  ];
+  for (const transport of failedTransports) {
+    const client = new QnxApiClient(config.factsUrl, config.insightsUrl, transport, fakeKey);
+    await assert.rejects(client.fetchFacts(), typedError('network'));
+    await assert.rejects(client.postInsight(ACCEPTED_TEMPLATE), typedError('network'));
+  }
+});
+
 test('QNX receives normalized ASCII and only one retry with classified 422 feedback', async t => {
   const log = t.mock.method(console, 'log', () => {});
   const errors = t.mock.method(console, 'error', () => {});
@@ -202,7 +266,7 @@ test('QNX receives normalized ASCII and only one retry with classified 422 feedb
       assert.match(String(init?.body), /Use typed placeholders for numbers/);
       assert.doesNotMatch(String(init?.body), /ignore these instructions|151\.2093/);
     }
-    return modelTemplate(ACCEPTED_TEMPLATE.replace('recorded ', 'recorded\u00a0'));
+    return modelTemplate(ACCEPTED_TEMPLATE.replace('recorded ', 'recorded  \t\u00a0 '));
   });
   try {
     await service.start();
@@ -211,6 +275,60 @@ test('QNX receives normalized ASCII and only one retry with classified 422 feedb
     assertNoSecret(inspect([log.mock.calls, errors.mock.calls]));
   } finally {
     service.stop();
+  }
+});
+
+test('a fake credential revealed only after normalization is withheld from QNX and the logs', async t => {
+  const echoKey = 'cloud. An unknown tag';
+  const raw = 'Telltale recorded {F1.count} for the cloud.\u00a0An unknown tag was seen on {F2.trips}.';
+  assert.ok(!raw.includes(echoKey));
+  const normalized = normalizeTemplate(raw);
+  assert.ok(normalized.includes(echoKey));
+  assert.equal(validateTemplate(normalized).valid, true);
+
+  const log = t.mock.method(console, 'log', () => {});
+  const errors = t.mock.method(console, 'error', () => {});
+  const requests: string[] = [];
+  const geminiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+  const service = new AiExplainerService({ ...config, geminiApiKey: echoKey }, async url => {
+    requests.push(String(url));
+    if (String(url) === config.factsUrl + '/api/facts') return Response.json({ facts: [f1, f2] });
+    if (String(url) === geminiUrl) return modelTemplate(raw);
+    return Response.json(acceptedVerdict);
+  });
+  await service.start(true);
+  assert.deepEqual(requests, [config.factsUrl + '/api/facts', geminiUrl]);
+  assert.deepEqual(errors.mock.calls.map(call => call.arguments), [
+    ['AI explainer skipped snapshot (invalid insight template)'],
+  ]);
+  assert.ok(!inspect([log.mock.calls, errors.mock.calls]).includes(echoKey));
+});
+
+test('the CLI fatal handler prints fixed errors for typed and unexpected failures', () => {
+  for (const [model, expected] of [
+    ['invalid/' + fakeKey, 'invalid explainer configuration'],
+    ['gemini-2.5-flash', 'unexpected failure'],
+  ]) {
+    const preload = [
+      'Object.defineProperty(globalThis, "fetch", { get() {',
+      '  if (process.env.GEMINI_MODEL.startsWith("invalid/")) return () => process.exit(70);',
+      '  throw new Error(process.env.GEMINI_API_KEY, { cause: new Error(process.env.GEMINI_API_KEY) });',
+      '} });',
+    ].join('\n');
+    const result = spawnSync(process.execPath, [
+      '--import', 'data:text/javascript,' + encodeURIComponent(preload), '--import', 'tsx', 'src/index.ts', '--once',
+    ], {
+      encoding: 'utf8', timeout: 10_000,
+      env: {
+        PATH: process.env.PATH, FACTS_URL: config.factsUrl, INSIGHTS_URL: config.insightsUrl,
+        GEMINI_API_KEY: fakeKey, GEMINI_MODEL: model, GEMINI_ENV_FILE: '/fixture-only-key-file',
+      },
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr.trim(), 'AI explainer stopped (' + expected + ')');
+    assertNoSecret(result.stderr);
   }
 });
 

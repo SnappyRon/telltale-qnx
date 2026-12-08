@@ -217,3 +217,78 @@ The prompt and local validator use a 400-character cap before QNX expands placeh
 > telltale-ai@0.1.0 typecheck
 > tsc --noEmit
 ```
+
+## D10 r5
+
+The explainer collapses ordinary and mixed whitespace before the 400-character cap. The synthetic-key regressions exercise native fetch validation and redirects, provider decoding, QNX transport failures, a post-normalization echo, and CLI fatal logging. The tests used local fixtures and in-memory transports. No real credential file, external API or QNX target was used.
+
+`env -u GEMINI_API_KEY -u ANTHROPIC_API_KEY GEMINI_ENV_FILE=/fixture-only-key-file npm --offline test` exited 0.
+
+```text
+> telltale-ai@0.1.0 test
+> node --import tsx --test test/*.test.ts
+
+✔ Gemini stores the fake key only in its header and requests structured low-temperature JSON (11.129833ms)
+✔ fake key never escapes thrown strings on transport errors, HTTP errors, redirects or malformed output (3.915667ms)
+✔ a native fetch header validation error is replaced without exposing the fake credential (0.920916ms)
+✔ native fetch refuses a redirect without dispatching a second provider request (2.14875ms)
+✔ optional Claude transport has fixed origin and headers with no internal retries (0.26775ms)
+✔ optional Claude sanitizes errors across the shared transport and its response decoder (2.070916ms)
+✔ Gemini key loading parses the exact dotenv assignment from temp files (1.140833ms)
+✔ projected fact prompt excludes untrusted strings, timestamps, UIDs and receipt IDs (4.113583ms)
+✔ malformed typed counts or enum values prevent any outbound provider request (1.655ms)
+✔ only fixed QNX methods and paths are used across distinct configured origins, without redirects (1.247542ms)
+✔ QNX GET and POST sanitize rejected fetches and response stream failures (0.320708ms)
+✔ QNX receives normalized ASCII and only one retry with classified 422 feedback (2.238125ms)
+✔ a fake credential revealed only after normalization is withheld from QNX and the logs (0.271583ms)
+✔ the CLI fatal handler prints fixed errors for typed and unexpected failures (101.846792ms)
+✔ typed idle, malformed/echoed output, and invalid referee verdicts end the snapshot safely (1.551667ms)
+✔ canonical snapshot cache suppresses equivalent and previously processed facts (0.41075ms)
+✔ one-shot mode makes only one provider call even when QNX supplies retry feedback (0.178084ms)
+✔ only typed F1 subset counts are listed as provider facts (0.05925ms)
+✔ the four mock fixtures cover a valid template, wrong number, unknown fact, and coordinates (1.184542ms)
+✔ AI_MOCK=1 CLI is offline, skips credential reads, and reports one accepted and three rejected (90.014958ms)
+✔ live fixture mode checks the strict POST body and logs independent 200 and 422 fixture verdicts (7.473333ms)
+✔ a live acceptance needs the insight contract and a negative fixture needs classified reason evidence (2.119208ms)
+✔ valid template with typed placeholders (no units after) passes (0.640833ms)
+✔ template with raw digits fails (0.109ms)
+✔ template with number words fails (referee bypass) (0.131375ms)
+✔ template with "two" fails (0.185792ms)
+✔ template with "fifty" fails (0.058375ms)
+✔ template with deny-list prefix "stalked" fails (0.082833ms)
+✔ template with deny-list prefix "proves" fails (0.04525ms)
+✔ template with deny-list word "guarantee" fails (0.038042ms)
+✔ template with deny-list word "always" fails (0.13425ms)
+✔ template with deny-list word "never" fails (0.071334ms)
+✔ template with coordinate-like pattern fails (0.049667ms)
+✔ template with no fact reference fails (0.038875ms)
+✔ the prompt and local validator enforce an inclusive 400-character template cap (0.372625ms)
+✔ the prompt and local validator require an opening capital and a final period (0.0545ms)
+✔ valid template with F2 and F3 placeholders passes (0.029291ms)
+✔ template with fact-based receipt citation [#{F1.seq_from}] passes (0.026583ms)
+✔ template with number word in middle of word passes (e.g., "someone") (0.023959ms)
+✔ template with "tracking" (deny-list exact) fails (0.026125ms)
+✔ template with "surveillance" (deny-list exact) fails (0.01825ms)
+✔ template with "criminal" (deny-list prefix) fails (0.024792ms)
+✔ template with "all trackers" (deny-list exact phrase) fails (0.017333ms)
+✔ normalization replaces common punctuation and spaces, then rejects remaining Unicode (0.113875ms)
+✔ normalization collapses ordinary and mixed whitespace before the template cap (0.258667ms)
+✔ the prompt and valid mock use the R4 control and every prose word is in vocab.h (30.571833ms)
+✔ each R4 detect.c rejection format has a specific safe feedback code (9.723792ms)
+ℹ tests 47
+ℹ suites 0
+ℹ pass 47
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 292.869459
+```
+
+`env -u GEMINI_API_KEY -u ANTHROPIC_API_KEY GEMINI_ENV_FILE=/fixture-only-key-file npm --offline run typecheck` exited 0.
+
+```text
+> telltale-ai@0.1.0 typecheck
+> tsc --noEmit
+
+```

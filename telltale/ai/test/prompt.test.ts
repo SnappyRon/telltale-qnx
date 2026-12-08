@@ -160,3 +160,13 @@ test('normalization replaces common punctuation and spaces, then rejects remaini
   assert.equal(validateTemplate(text).valid, true);
   assert.equal(validateTemplate(normalizeTemplate('the car ★ {F1.count}')).valid, false);
 });
+
+test('normalization collapses ordinary and mixed whitespace before the template cap', () => {
+  const padded = '   ' + ACCEPTED_TEMPLATE
+    .replace('recorded ', 'recorded' + ' '.repeat(400))
+    .replace('for the cloud', 'for  \t\u00a0  the cloud') + '   ';
+  assert.ok(padded.length > 400);
+  const normalized = normalizeTemplate(padded);
+  assert.equal(normalized, ACCEPTED_TEMPLATE);
+  assert.equal(validateTemplate(normalized).valid, true);
+});
