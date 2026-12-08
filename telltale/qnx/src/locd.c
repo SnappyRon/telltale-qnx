@@ -15,12 +15,14 @@ struct location_ocb;
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include <string.h>
 #include <sys/procmgr.h>
 #include <sys/stat.h>
 #include <sys/syspage.h>
 #include <signal.h>
 #include <unistd.h>
+#include <sys/slog.h>
 
 enum client { NAV, CLOUD, INSURER, SOS, UNKNOWN };
 static const char *const client_name[] = {
@@ -351,11 +353,32 @@ static int change_mode(enum tt_mode next)
 
 /* ---- C1: pending loosening, in-car confirm, cancel, expiry ---- */
 
-static void emit_mode_request(const char *status, enum tt_mode target, uint64_t seq, int64_t ts)
+/* Q-DQ: an "expired" event says why: "timeout" (15 s passed) or "restart"
+ * (the guardian that held it died; the new one voids it). */
+static void emit_mode_request(const char *status, enum tt_mode target, uint64_t seq, int64_t ts,
+                              const char *cause)
 {
-    tt_event(events_fd, "{\"type\":\"mode_request\",\"mode\":\"%s\",\"status\":\"%s\""
-             ",\"seq\":%" PRIu64 ",\"ts_ms\":%" PRId64 "}",
-             tt_mode_name[target], status, seq, ts);
+    if (cause != NULL)
+        tt_event(events_fd, "{\"type\":\"mode_request\",\"mode\":\"%s\",\"status\":\"%s\""
+                 ",\"seq\":%" PRIu64 ",\"ts_ms\":%" PRId64 ",\"cause\":\"%s\"}",
+                 tt_mode_name[target], status, seq, ts, cause); /* cause last: existing key order kept */
+    else
+        tt_event(events_fd, "{\"type\":\"mode_request\",\"mode\":\"%s\",\"status\":\"%s\""
+                 ",\"seq\":%" PRIu64 ",\"ts_ms\":%" PRId64 "}",
+                 tt_mode_name[target], status, seq, ts);
+}
+
+/* CONFIRM-WORKFLOW C-1 outcome lines in the system log (slogf, default
+ * buffer): what the console operator sees with slog2info. */
+static void slog_outcome(uint64_t seq, const char *what, const char *status)
+{
+    if (strcmp(status, "committed") == 0)
+        slogf(_SLOG_INFO, 0, "[Telltale] Request #%" PRIu64 " (%s) confirmed by the in-car control (uid %d)",
+              seq, what, TT_HMI);
+    else if (strcmp(status, "expired") == 0)
+        slogf(_SLOG_INFO, 0, "[Telltale] Request #%" PRIu64 " (%s) expired, nothing changed", seq, what);
+    else
+        slogf(_SLOG_INFO, 0, "[Telltale] Request #%" PRIu64 " (%s) %s, nothing changed", seq, what, status);
 }
 
 static int sign_request_outcome(const char *actor, const char *kind, const char *target,
@@ -405,7 +428,11 @@ static void end_pending(const char *status, const char *actor, const char *kind)
     pending.active = false;
     fprintf(stderr, "locd: mode request seq=%" PRIu64 " to %s %s\n",
             pending.seq, tt_mode_name[pending.target], status);
-    emit_mode_request(status, pending.target, pending.seq, now < 0 ? 0 : now);
+    char what[32];
+    snprintf(what, sizeof what, "switch to %s", tt_mode_name[pending.target]);
+    slog_outcome(pending.seq, what, status);
+    emit_mode_request(status, pending.target, pending.seq, now < 0 ? 0 : now,
+                      strcmp(status, "expired") == 0 ? "timeout" : NULL);
 }
 
 /* ---- G1-C6: an OBD unblock is a loosening too: held for the in-car confirm ---- */
@@ -430,6 +457,9 @@ static void end_obd_pending(const char *status, const char *actor, const char *k
     pending.obd = false;
     fprintf(stderr, "locd: OBD unblock request seq=%" PRIu64 " for uid %u %s\n",
             pending.seq, pending.obd_uid, status);
+    char what[40];
+    snprintf(what, sizeof what, "unblock port device uid %u", pending.obd_uid);
+    slog_outcome(pending.seq, what, status); /* R3A-06 */
     emit_obd_request(status, pending.obd_uid, pending.seq, now < 0 ? 0 : now);
 }
 
@@ -452,6 +482,8 @@ static int request_obd_unblock(unsigned uid)
     };
     arm_pending_timer(TT_PENDING_MS);
     fprintf(stderr, "locd: holding OBD unblock of uid %u (seq=%" PRIu64 ") for in-car confirm\n", uid, seq);
+    slogf(_SLOG_INFO, 0, "[Telltale] Unblock port device (uid %u)? Request #%" PRIu64 ". Confirm from the in-car control: ttctl confirm (expires in 15 s)",
+            uid, seq);
     emit_obd_request("held", uid, seq, now);
     return EOK;
 }
@@ -478,6 +510,9 @@ static int confirm_obd(int64_t now)
         return err;
     }
     fprintf(stderr, "locd: OBD unblock of uid %u committed by uid %d\n", held.obd_uid, TT_HMI);
+    char what[40];
+    snprintf(what, sizeof what, "unblock port device uid %u", held.obd_uid);
+    slog_outcome(held.seq, what, "committed"); /* R3A-06 */
     emit_obd_request("committed", held.obd_uid, held.seq, now);
     return EOK;
 }
@@ -510,7 +545,9 @@ static int request_loosening(enum tt_mode target)
     arm_pending_timer(TT_PENDING_MS);
     fprintf(stderr, "locd: holding mode request seq=%" PRIu64 " to %s for in-car confirm\n",
             seq, tt_mode_name[target]);
-    emit_mode_request("held", target, seq, now);
+    slogf(_SLOG_INFO, 0, "[Telltale] Turn tracking back on (%s)? Request #%" PRIu64 ". Confirm from the in-car control: ttctl confirm (expires in 15 s)",
+            tt_mode_name[target], seq);
+    emit_mode_request("held", target, seq, now, NULL);
     return EOK;
 }
 
@@ -585,7 +622,10 @@ static int confirm_pending(uint64_t seq)
     }
     fprintf(stderr, "locd: mode request seq=%" PRIu64 " to %s committed by uid %d\n",
             held.seq, tt_mode_name[held.target], TT_HMI);
-    emit_mode_request("committed", held.target, held.seq, now);
+    char what[32];
+    snprintf(what, sizeof what, "switch to %s", tt_mode_name[held.target]);
+    slog_outcome(held.seq, what, "committed"); /* R3A-06 */
+    emit_mode_request("committed", held.target, held.seq, now, NULL);
     return EOK;
 }
 
@@ -1824,8 +1864,12 @@ static int run(int ready_fd)
         perror("open Telltale event log");
         return EXIT_FAILURE;
     }
-    if (request_voided)
-        emit_mode_request("expired", voided_target, voided_seq, voided_ts);
+    if (request_voided) {
+        char what[32];
+        snprintf(what, sizeof what, "switch to %s", tt_mode_name[voided_target]);
+        slog_outcome(voided_seq, what, "expired");
+        emit_mode_request("expired", voided_target, voided_seq, voided_ts, "restart");
+    }
 
     cycles_per_sec = SYSPAGE_ENTRY(qtime)->cycles_per_sec;
     if (cycles_per_sec == 0) {

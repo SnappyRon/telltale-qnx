@@ -429,5 +429,5 @@ export function rulesTemplates(snap: FactsSnapshot): Array<string | null> {
  * discovery it posts this template through the same referee, as the explainer would on QNX.
  */
 export const MOCK_EXPLAINER_TEMPLATE =
-  "Your car's location reached the cloud while it was parked overnight: {F1.count} across " +
+  "Your car's location reached the cloud overnight: {F1.count} across " +
   '{F1.nights}, between {F1.window_start_h} and {F1.window_end_h}, from receipt [#{F1.seq_from}].';

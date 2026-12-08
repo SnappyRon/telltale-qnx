@@ -236,3 +236,17 @@ export function PinIcon({ size = 13, className }: IconProps) {
     </svg>
   );
 }
+
+/** DQ W5: kernel-verified uid badge (replaces the platform 🛡 emoji, which is third-party glyph art). */
+export function ShieldIcon({ size = 12, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path
+        d="M12 3l7 2.8v5.4c0 4.3-2.9 8.1-7 9.8-4.1-1.7-7-5.5-7-9.8V5.8L12 3Z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

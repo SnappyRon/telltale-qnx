@@ -10,6 +10,7 @@ import {
   verifyLedger,
 } from './api';
 import { DriverView } from './components/DriverView';
+import { STRIP_WINDOW_MS, type StripEvent } from './components/EventStrip';
 import { type MockConsoleResult, MockConsoleStrip } from './components/MockConsole';
 import { type DashboardView, TopBar } from './components/TopBar';
 import {
@@ -18,6 +19,7 @@ import {
   type XrayRestartInfo,
   XrayView,
 } from './components/XrayView';
+import { LINK_LOST_REASON, LINK_LOST_REASON_ID } from './format';
 import { type ConnectionStatus, TelltaleSSEClient } from './sse';
 import type {
   ClientFlow,
@@ -34,6 +36,66 @@ import type {
   TelltaleState,
 } from './types';
 import { BAD_AI_ANSWER_TEMPLATE, historyHasSynthetic } from './types';
+import { RESTART_EXPIRY_NOTICE, TIMEOUT_EXPIRY_NOTICE, expiredBeforeTimeout } from './requests';
+
+const CONTROL_LABEL: Record<ControlAction | 'bad_ai_answer' | 'mock_confirm' | 'verify', string> = {
+  unfollow_on: 'Unfollow',
+  unfollow_discreet: 'Discreet',
+  unfollow_off: 'Sharing',
+  cancel_request: 'Cancel request',
+  crash: 'Crash pulse',
+  kill_guardian: 'Kill guardian',
+  cloud_noncompliant_on: 'Retry cloud',
+  obd_block: 'Block port device',
+  obd_unblock: 'Unblock port device',
+  tamper_demo: 'Tamper test',
+  reset_demo: 'Reset',
+  bad_ai_answer: 'Try a bad AI answer',
+  mock_confirm: 'In-car confirm (mock)',
+  verify: 'Verify Chain',
+};
+
+/** DQ X2 (Architect NEW-1): a failed control is never silent. Names the control and the HTTP status. */
+function failureNotice(control: keyof typeof CONTROL_LABEL, err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  const http = /HTTP (\d{3})/.exec(msg);
+  const status = http ? `HTTP ${http[1]}` : /refused:/.test(msg) ? msg : 'no response';
+  return `Couldn't reach QNX: ${CONTROL_LABEL[control]} not applied (${status}). Nothing changed.`;
+}
+
+/** DQ-2 SHOULD 1: which SSE events become a strip mark, and where. */
+function stripMarkFor(type: SSEEventType, ev: Record<string, unknown>): Omit<StripEvent, 'id' | 't'> | null {
+  const client = String(ev.client ?? '');
+  const offCar = client === 'cloud' || client === 'insurer' || client === 'sos';
+  switch (type) {
+    case 'disclosure':
+      return offCar
+        ? { row: client as StripEvent['row'], kind: 'sent', label: `sent #${String(ev.seq ?? '?')} · ${String(ev.precision ?? '')}` }
+        : null;
+    case 'refusal':
+      if (offCar) return { row: client as StripEvent['row'], kind: 'refused', label: `refused (${String(ev.reason ?? '')})` };
+      if (ev.reason === 'not-in-car') return { row: 'car', kind: 'request', label: `confirm refused: ${client}` };
+      return null;
+    case 'mode':
+      return { row: 'car', kind: 'mode', label: `mode: ${String(ev.mode ?? '')}` };
+    case 'mode_request':
+      return { row: 'car', kind: 'request', label: `request #${String(ev.seq ?? '?')}: ${String(ev.status ?? '')}` };
+    case 'obd_request':
+      return { row: 'car', kind: 'request', label: `port unblock #${String(ev.seq ?? '?')}: ${String(ev.status ?? '')}` };
+    case 'guardian_restart':
+      return { row: 'car', kind: 'restart', label: `guardian restarted (pid ${String(ev.pid ?? '?')})` };
+    case 'crash':
+      return { row: 'sos', kind: 'crash', label: 'crash pulse' };
+    default:
+      return null;
+  }
+}
+
+/** A short, calm notice (CONFIRM-WORKFLOW W-3): shown in the hero's second line, never over a headline. */
+export interface AppNotice {
+  text: string;
+  tsMs: number;
+}
 
 /** The latest verdict the QNX referee gave against an AI answer (shown live in the X-ray). */
 export interface RefereeRejection {
@@ -80,6 +142,12 @@ export function App() {
   const [state, setState] = useState<TelltaleState | null>(null);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [liveVerify, setLiveVerify] = useState<LedgerVerifyResult | null>(null);
+  // DQ W2: the last GET /api/ledger/verify failed (no result), so the Receipts lamp says "Unknown".
+  const [verifyError, setVerifyError] = useState(false);
+  const [verifiedHeadSeq, setVerifiedHeadSeq] = useState<number | null>(null);
+  const ledgerHeadRef = useRef<number | null>(null);
+  const verifyTimerRef = useRef<number | null>(null);
+  const lastVerifyAttemptMsRef = useRef(0);
   const [tamperVerify, setTamperVerify] = useState<LedgerVerifyResult | null>(null);
   // G2-D2: local times of the X-ray's "moments" (tamper test, crash) so the newest one wins the headline.
   const [tamperAtMs, setTamperAtMs] = useState<number | null>(null);
@@ -90,11 +158,21 @@ export function App() {
   const [rejectedTotal, setRejectedTotal] = useState(0);
   const [obdUnblockPending, setObdUnblockPending] = useState<ObdUnblockPending | null>(null);
   // CONFIRM-WORKFLOW W-3/W-4: a short, calm notice (no countdown, no nag); clears itself.
-  const [notice, setNotice] = useState<{ text: string; tsMs: number } | null>(null);
+  const [notice, setNotice] = useState<AppNotice | null>(null);
+  // DQ-2 SHOULD 1: real SSE events of the last 60 s for the Screen's event strip.
+  const [stripEvents, setStripEvents] = useState<StripEvent[]>([]);
+  const stripSeqRef = useRef(0);
+  // DQ W3 (ARCH-04): name the cause when a held request ends because locd restarted.
+  const lastPendingRef = useRef<{ seq: number; since_ts_ms: number } | null>(null);
+  const lastRestartLocalMsRef = useRef(0);
+  const lastExpiryNoticeMsRef = useRef(0);
   const [mockConsoleResult, setMockConsoleResult] = useState<MockConsoleResult | null>(null);
   const [confirmRefusal, setConfirmRefusal] = useState<{ client: string; tsMs: number } | null>(null);
   const [historySynthetic, setHistorySynthetic] = useState<boolean>(false);
-  const [_sseStatus, setSseStatus] = useState<ConnectionStatus>('connecting');
+  const [sseStatus, setSseStatus] = useState<ConnectionStatus>('connecting');
+  // DQ W1: browser time of the last successful GET /api/state (freshness of everything on screen).
+  const [lastStateOkMs, setLastStateOkMs] = useState<number | null>(null);
+  const sseRef = useRef<TelltaleSSEClient | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [busyAction, setBusyAction] = useState<ControlAction | 'bad_ai_answer' | null>(null);
@@ -119,8 +197,22 @@ export function App() {
     atMs: null,
   });
 
+  // DQ-3b 3: when the mode last changed (from SSE or a poll), so a stale AI rejection yields to it.
+  const [modeChangedAtMs, setModeChangedAtMs] = useState<number | null>(null);
+  const prevModeRef = useRef<PrivacyMode | null>(null);
+  const currentMode = state?.mode ?? null;
+  useEffect(() => {
+    if (currentMode === null) return;
+    if (prevModeRef.current !== null && prevModeRef.current !== currentMode) setModeChangedAtMs(Date.now());
+    prevModeRef.current = currentMode;
+  }, [currentMode]);
+
   const stateRef = useRef<TelltaleState | null>(null);
   stateRef.current = state;
+  if (state?.pending) lastPendingRef.current = state.pending;
+  const liveVerifyRef = useRef<LedgerVerifyResult | null>(null);
+  liveVerifyRef.current = liveVerify;
+  ledgerHeadRef.current = ledger.length > 0 ? ledger[ledger.length - 1].seq : null;
   const obdUnblockPendingRef = useRef<ObdUnblockPending | null>(null);
   obdUnblockPendingRef.current = obdUnblockPending;
   const ledgerFetchTimerRef = useRef<number | null>(null);
@@ -136,6 +228,22 @@ export function App() {
       setInsights(i.insights);
     } catch {
       // Older targets without D7 (or a transient hiccup): keep the last known facts and insights.
+    }
+  }, []);
+
+  // DQ W2: the only path that may turn the Receipts lamp to "Verified" is a successful live verify.
+  const refreshVerify = useCallback(async () => {
+    lastVerifyAttemptMsRef.current = Date.now();
+    // DQ X3: the newest receipt this screen had when the check started ("as of #n").
+    const headAtRequest = ledgerHeadRef.current;
+    try {
+      const v = await verifyLedger();
+      setLiveVerify(v);
+      setVerifiedHeadSeq(headAtRequest);
+      setVerifyError(false);
+    } catch {
+      setLiveVerify(null);
+      setVerifyError(true);
     }
   }, []);
 
@@ -165,6 +273,17 @@ export function App() {
   const lastResetSeqRef = useRef<number | null>(null);
   const lastHeadSeqRef = useRef<number | null>(null);
 
+  // DQ X3: one debounced live verify (at most one per 2 s). Its result records the newest receipt
+  // on screen when it was requested, so the verify box can say "as of #n".
+  const scheduleVerify = useCallback(() => {
+    if (sseRef.current === null || verifyTimerRef.current !== null) return;
+    const wait = Math.max(1_500, 2_000 - (Date.now() - lastVerifyAttemptMsRef.current));
+    verifyTimerRef.current = window.setTimeout(() => {
+      verifyTimerRef.current = null;
+      void refreshVerify();
+    }, wait);
+  }, [refreshVerify]);
+
   const syncLedger = useCallback(async () => {
     try {
       const res = await fetchLedger();
@@ -178,11 +297,13 @@ export function App() {
         clearTransientMoments();
       }
       lastResetSeqRef.current = resetSeq;
+      // DQ X3: a new receipt re-checks the live chain (debounced; at most one verify per 2 s).
+      if (seen && headSeq > (lastHeadSeqRef.current as number)) scheduleVerify();
       lastHeadSeqRef.current = headSeq;
     } catch {
       // Keep last known entries on transient poll hiccup.
     }
-  }, [clearTransientMoments]);
+  }, [clearTransientMoments, scheduleVerify]);
 
   const scheduleLedgerSync = useCallback(() => {
     if (ledgerFetchTimerRef.current !== null) return;
@@ -206,6 +327,13 @@ export function App() {
       }
       setState(nextState);
       setApiError(null);
+      setLastStateOkMs(Date.now());
+      // DQ W2: no verify result yet (it failed or is pending): retry, at most every 5 s.
+      if (!liveVerifyRef.current && Date.now() - lastVerifyAttemptMsRef.current > 5_000) {
+        void refreshVerify();
+      }
+      // DQ W1: the hub answers again; don't wait out the SSE backoff to resume the event stream.
+      sseRef.current?.reconnectNow();
       if (includeHistory) {
         const hist = await fetchHistory(168);
         setHistorySynthetic(historyHasSynthetic(hist));
@@ -213,7 +341,7 @@ export function App() {
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'Unable to reach Telltale API');
     }
-  }, [clearTransientMoments, syncLedger]);
+  }, [clearTransientMoments, syncLedger, refreshVerify]);
 
   useEffect(() => {
     let active = true;
@@ -225,14 +353,14 @@ export function App() {
         if (!active) return;
         setState(st);
         setApiError(null);
+        setLastStateOkMs(Date.now());
 
         const led = await fetchLedger();
         if (!active) return;
         setLedger(led.entries);
 
-        const ver = await verifyLedger();
+        await refreshVerify();
         if (!active) return;
-        setLiveVerify(ver);
 
         const hist = await fetchHistory(168);
         if (!active) return;
@@ -250,9 +378,19 @@ export function App() {
     const handleSSEEvent = <K extends SSEEventType>(
       type: K,
       payload: SSEEventMap[K],
+      eventId?: string,
     ) => {
       const eventLocalNow = Date.now();
       setNowMs(eventLocalNow);
+
+      // DQ-2 SHOULD 1: one strip mark per real event (no synthetic filler, no simulator device chatter).
+      const mark = stripMarkFor(type, payload as unknown as Record<string, unknown>);
+      if (mark) {
+        const id = eventId && eventId.length > 0 ? eventId : `local-${++stripSeqRef.current}`;
+        setStripEvents((prev) =>
+          [...prev.filter((e) => eventLocalNow - e.t <= STRIP_WINDOW_MS && e.id !== id), { id, t: eventLocalNow, ...mark }].slice(-400),
+        );
+      }
 
       switch (type) {
         case 'disclosure': {
@@ -360,8 +498,20 @@ export function App() {
             }
             return { ...prev, pending: undefined };
           });
+          if (ev.status === 'held') lastPendingRef.current = { seq: ev.seq, since_ts_ms: ev.ts_ms };
           if (ev.status === 'expired') {
-            setNotice({ text: 'Request expired. Nothing changed.', tsMs: Date.now() });
+            const held = lastPendingRef.current;
+            const early = held !== null && held.seq === ev.seq && expiredBeforeTimeout(held.since_ts_ms, ev.ts_ms);
+            const restartRecent = Date.now() - lastRestartLocalMsRef.current < 2_000;
+            setNotice({ text: early || restartRecent ? RESTART_EXPIRY_NOTICE : TIMEOUT_EXPIRY_NOTICE, tsMs: Date.now() });
+            lastExpiryNoticeMsRef.current = Date.now();
+          }
+          if (ev.status === 'committed') {
+            // DQ W12 (UIUX-08, ruling 11): QNX's committed event, not the click's 200, closes the request.
+            setNotice({
+              text: `Confirmed by the in-car control. ${ev.mode === 'discreet' ? 'Discreet' : 'Sharing'} resumed.`,
+              tsMs: Date.now(),
+            });
           }
           if (ev.status === 'held') setMockConsoleResult(null);
           void syncStateAndHistory(false);
@@ -400,6 +550,11 @@ export function App() {
         case 'guardian_restart': {
           const ev = payload as SSEEventMap['guardian_restart'];
           const prevPid = stateRef.current?.guardian.pid ?? null;
+          lastRestartLocalMsRef.current = eventLocalNow;
+          // The restarted locd may sign and announce the expiry just before tt_super reports the restart.
+          if (eventLocalNow - lastExpiryNoticeMsRef.current < 2_000) {
+            setNotice((n) => (n && n.text === TIMEOUT_EXPIRY_NOTICE ? { ...n, text: RESTART_EXPIRY_NOTICE } : n));
+          }
           const nextMode: PrivacyMode =
             typeof ev.mode_restored === 'string'
               ? ev.mode_restored
@@ -458,9 +613,7 @@ export function App() {
           scheduleD7Sync();
           if (type === 'fact' && (payload as SSEEventMap['fact']).id === 'F1') {
             // F1 moves only when signed receipts are added: refresh the live chain check with it.
-            void verifyLedger()
-              .then((v) => setLiveVerify(v))
-              .catch(() => undefined);
+            void refreshVerify();
           }
           break;
         }
@@ -472,8 +625,13 @@ export function App() {
           } else {
             setObdUnblockPending(null);
           }
+          if (ev.status === 'committed') {
+            setNotice({ text: 'Confirmed by the in-car control. Port device unblocked.', tsMs: Date.now() });
+          }
           if (ev.status === 'expired') {
-            setNotice({ text: 'Request expired. Nothing changed.', tsMs: Date.now() });
+            const held = obdUnblockPendingRef.current;
+            const early = held !== null && held.seq === ev.seq && expiredBeforeTimeout(held.sinceMs, ev.ts_ms);
+            setNotice({ text: early ? RESTART_EXPIRY_NOTICE : TIMEOUT_EXPIRY_NOTICE, tsMs: Date.now() });
           }
           void syncStateAndHistory(false);
           scheduleLedgerSync();
@@ -489,7 +647,9 @@ export function App() {
             setTamperVerify(ev);
             setTamperAtMs(Date.now());
           } else {
-            setLiveVerify(ev);
+            // DQ X3: an OK event says nothing about which receipt it covers; re-check through the
+            // debounced live verify instead of showing the event's count.
+            scheduleVerify();
           }
           void syncLedger();
           break;
@@ -504,8 +664,10 @@ export function App() {
         void syncStateAndHistory(true);
         void syncLedger();
         void syncD7();
+        void refreshVerify();
       },
     });
+    sseRef.current = sse;
     sse.connect();
 
     const statePoll = window.setInterval(() => {
@@ -519,16 +681,23 @@ export function App() {
     return () => {
       active = false;
       sse.close();
+      sseRef.current = null;
       window.clearInterval(statePoll);
       window.clearInterval(uiTick);
       if (ledgerFetchTimerRef.current !== null) {
         window.clearTimeout(ledgerFetchTimerRef.current);
+        ledgerFetchTimerRef.current = null;
       }
       if (d7FetchTimerRef.current !== null) {
         window.clearTimeout(d7FetchTimerRef.current);
+        d7FetchTimerRef.current = null;
+      }
+      if (verifyTimerRef.current !== null) {
+        window.clearTimeout(verifyTimerRef.current);
+        verifyTimerRef.current = null;
       }
     };
-  }, [scheduleLedgerSync, scheduleD7Sync, syncD7, syncLedger, syncStateAndHistory]);
+  }, [scheduleLedgerSync, scheduleD7Sync, syncD7, syncLedger, syncStateAndHistory, refreshVerify, scheduleVerify]);
 
   // Keyboard shortcut 'X' switches between Driver and QNX X-ray views on the same moment.
   useEffect(() => {
@@ -551,7 +720,12 @@ export function App() {
     async (action: ControlAction) => {
       setBusyAction(action);
       try {
-        const res = await sendControl(action);
+        const res = await sendControl(action, () =>
+          setNotice({ text: `No response from QNX for ${CONTROL_LABEL[action]}; retrying…`, tsMs: Date.now() }),
+        );
+        if (res.ok === false && !res.pending) {
+          throw new Error(`refused: ${res.error ?? 'no reason given'}`);
+        }
         if (action === 'tamper_demo' && res.verifyResult) {
           setTamperVerify(res.verifyResult);
           setTamperAtMs(Date.now());
@@ -577,11 +751,10 @@ export function App() {
           setConfirmRefusal(null);
           const st = await fetchState();
           const led = await fetchLedger();
-          const ver = await verifyLedger();
           const hist = await fetchHistory(168);
           setState(st);
           setLedger(led.entries);
-          setLiveVerify(ver);
+          await refreshVerify();
             setHistorySynthetic(historyHasSynthetic(hist));
           await syncD7();
           return;
@@ -596,15 +769,15 @@ export function App() {
         const otherHeld =
           action === 'obd_unblock' ? Boolean(stateRef.current?.pending) : obdUnblockPendingRef.current !== null;
         if (isLoosening && otherHeld) {
-          setNotice({ text: 'Another request is waiting for the in-car button.', tsMs: Date.now() });
+          setNotice({ text: 'Another request is waiting for the in-car control.', tsMs: Date.now() });
         } else {
-          setApiError(err instanceof Error ? err.message : `Control failed: ${action}`);
+          setNotice({ text: failureNotice(action, err), tsMs: Date.now() });
         }
       } finally {
         setBusyAction(null);
       }
     },
-    [syncD7, syncLedger, syncStateAndHistory],
+    [syncD7, syncLedger, syncStateAndHistory, refreshVerify],
   );
 
   // "Try a bad AI answer" (X-ray demo control): post a hallucinated template to the QNX referee.
@@ -612,14 +785,16 @@ export function App() {
     setBusyAction('bad_ai_answer');
     try {
       lastLocalRejectionMsRef.current = Date.now();
-      const res = await postInsight(BAD_AI_ANSWER_TEMPLATE);
+      const res = await postInsight(BAD_AI_ANSWER_TEMPLATE, () =>
+        setNotice({ text: `No response from QNX for ${CONTROL_LABEL.bad_ai_answer}; retrying…`, tsMs: Date.now() }),
+      );
       if (!res.accepted) {
         lastLocalRejectionMsRef.current = Date.now();
         setLastRejection({ text: BAD_AI_ANSWER_TEMPLATE, reasons: res.reasons, tsMs: Date.now(), count: 1, localMs: Date.now() });
       }
       await syncD7();
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : 'Insight request failed');
+      setNotice({ text: failureNotice('bad_ai_answer', err), tsMs: Date.now() });
     } finally {
       setBusyAction(null);
     }
@@ -635,6 +810,7 @@ export function App() {
           headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Telltale-Driver': '1' },
           body: JSON.stringify({ uid }),
         });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const body = (await res.json()) as { ok: boolean; refused?: boolean; error?: string; committed?: string };
         setMockConsoleResult(
           body.ok
@@ -645,7 +821,7 @@ export function App() {
         await syncLedger();
         await syncD7();
       } catch (err) {
-        setApiError(err instanceof Error ? err.message : 'Mock console request failed');
+        setNotice({ text: failureNotice('mock_confirm', err), tsMs: Date.now() });
       } finally {
         setBusyAction(null);
       }
@@ -663,14 +839,13 @@ export function App() {
   const handleManualVerify = useCallback(async () => {
     try {
       const led = await fetchLedger();
-      const ver = await verifyLedger();
       setLedger(led.entries);
-      setLiveVerify(ver);
+      await refreshVerify();
       setTamperVerify(null);
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : 'Ledger verification failed');
+      setNotice({ text: failureNotice('verify', err), tsMs: Date.now() });
     }
-  }, []);
+  }, [refreshVerify]);
 
 
   if (!state) {
@@ -686,22 +861,32 @@ export function App() {
 
   const guardianRestartRecent =
     restartInfo.atMs !== null && nowMs - restartInfo.atMs < 60_000;
+  // DQ W1 (ARCH-01): no OK /api/state for more than 3 s, or the event stream is reconnecting.
+  const linkLost =
+    sseStatus === 'reconnecting' || (lastStateOkMs !== null && nowMs - lastStateOkMs > 3_000);
 
   return (
-    <div class="cockpit-shell ll-shell" data-mode={state.mode} data-view={view}>
+    <div
+      class={`cockpit-shell ll-shell ${linkLost ? 'is-link-lost' : ''}`}
+      data-mode={state.mode}
+      data-view={view}
+      data-link={linkLost ? 'lost' : 'ok'}
+      data-sse={sseStatus}
+      data-last-state-ms={lastStateOkMs ?? ''}
+    >
+      {linkLost && (
+        <span id={LINK_LOST_REASON_ID} class="ll-visually-hidden">{LINK_LOST_REASON}</span>
+      )}
       <TopBar
         state={state}
         view={view}
         onViewChange={setView}
         liveVerify={liveVerify}
+        verifyError={verifyError}
         guardianRestartRecent={guardianRestartRecent}
+        linkLost={linkLost}
+        lastDataMs={lastStateOkMs}
       />
-
-      {notice && (
-        <div key={notice.tsMs} class="ll-notice" role="status" data-testid="app-notice">
-          {notice.text}
-        </div>
-      )}
 
       <div key={view} class="ll-view-stage">
         {view === 'driver' ? (
@@ -709,36 +894,44 @@ export function App() {
             <DriverView
               state={state}
               ledger={ledger}
-              liveVerify={liveVerify}
+              liveVerify={linkLost ? null : liveVerify}
               facts={facts}
               insights={insights}
               historySynthetic={historySynthetic}
               obdUnblockPending={obdUnblockPending}
               lastEventTsByClient={lastEventTsByClient}
+              stripEvents={stripEvents}
+              nowMs={nowMs}
+              notice={notice}
+              linkLost={linkLost}
               busyAction={busyAction as ControlAction | null}
               onControl={handleControl}
+              mockConsole={
+                state.source === 'mock' && (state.pending || obdUnblockPending) && (
+                <MockConsoleStrip
+                  heldLabel={
+                    state.pending
+                      ? `turn ${state.pending.mode === 'sharing' ? 'sharing' : 'Discreet'} back on (request #${state.pending.seq})`
+                      : `unblock the port device${obdUnblockPending?.seq != null ? ` (request #${obdUnblockPending.seq})` : ''}`
+                  }
+                  result={mockConsoleResult}
+                  busy={busyAction !== null || linkLost}
+                  linkLost={linkLost}
+                  onConfirm={(uid) => void handleMockConfirm(uid)}
+                />
+                )
+              }
             />
-            {state.source === 'mock' && (state.pending || obdUnblockPending) && (
-              <MockConsoleStrip
-                heldLabel={
-                  state.pending
-                    ? `turn ${state.pending.mode === 'sharing' ? 'sharing' : 'Discreet'} back on (request #${state.pending.seq})`
-                    : `unblock the port device${obdUnblockPending?.seq != null ? ` (request #${obdUnblockPending.seq})` : ''}`
-                }
-                result={mockConsoleResult}
-                busy={busyAction !== null}
-                onConfirm={(uid) => void handleMockConfirm(uid)}
-              />
-            )}
             <footer class="ll-footer">
-              <span class="ll-footer-primary">
-                BLE, OBD and GNSS are simulated · QEMU timings are emulated · Values are
-                illustrative · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF
-                DULT
+              {/* DQ W5: the footer depends on the source; "illustrative" only for mock data. */}
+              <span class="ll-footer-primary" data-testid="screen-footer-source">
+                {state.source === 'qnx'
+                  ? 'Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS'
+                  : 'Mock data: values are illustrative · BLE, OBD and GNSS are simulated'}
+                {/* DQ X5: patent numbers live in the X-ray footer only */}
               </span>
               <span class="ll-footer-hint" data-testid="screen-footer-note">
-                Screen: the driver's display or phone (simulated in a browser) · Press X for the QNX
-                X-ray
+                Screen: the car's centre display (simulated in a browser) · Press X for the QNX X-ray
               </span>
             </footer>
           </>
@@ -746,7 +939,8 @@ export function App() {
           <XrayView
             state={state}
             ledger={ledger}
-            liveVerify={liveVerify}
+            liveVerify={linkLost ? null : liveVerify}
+            verifiedHeadSeq={verifiedHeadSeq}
             tamperVerify={tamperVerify}
             facts={facts}
             insights={insights}
@@ -761,10 +955,13 @@ export function App() {
             crashInfo={crashInfo}
             restartInfo={restartInfo}
             guardianRestartRecent={guardianRestartRecent}
+            linkLost={linkLost}
             lastEventTsByClient={lastEventTsByClient}
             lastDisclosureByClient={lastDisclosureByClient}
             recentCloudRefusalTimestamps={recentCloudRefusals}
+            modeChangedAtMs={modeChangedAtMs}
             nowMs={nowMs}
+            notice={notice}
             busyAction={busyAction as ControlAction | null}
             onControl={handleControl}
             onVerify={handleManualVerify}

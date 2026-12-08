@@ -17,6 +17,12 @@ Only one runtime library (`preact`, ~4 KB gzipped) is bundled into the static da
 | `Barlow Condensed` (`barlow-condensed-600.woff2`) | Latin subset | SIL OFL 1.1 | https://github.com/jpt/barlow |
 | `JetBrains Mono` (`jetbrains-mono-400.woff2`, weights 400–700) | Latin subset | SIL OFL 1.1 | https://github.com/JetBrains/JetBrainsMono |
 
+**Font licences shipped with the fonts (DQ W13):** the full SIL Open Font License 1.1 text, with each family's copyright line, is in `public/fonts/` and is copied by the build into `dist/fonts/`, next to the font files that `tt_httpd` serves:
+- `fonts/OFL-Barlow.txt` covers Barlow and Barlow Condensed (Copyright 2017 The Barlow Project Authors);
+- `fonts/OFL-JetBrainsMono.txt` covers JetBrains Mono (Copyright 2020 The JetBrains Mono Project Authors).
+
+The fonts are unmodified upstream Latin subsets and keep their Reserved Font Names.
+
 ### Preact License Notice
 
 ```text

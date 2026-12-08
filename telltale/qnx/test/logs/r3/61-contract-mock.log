@@ -1,0 +1,114 @@
+### contract mock PORT=9196 git d209e58 2026-12-07T15:54:31Z
+Loading schemas...
+  ✓ state.schema.json
+  ✓ disclosure.schema.json
+  ✓ refusal.schema.json
+  ✓ mode.schema.json
+  ✓ mode_request.schema.json
+  ✓ crash.schema.json
+  ✓ guardian_restart.schema.json
+  ✓ obd.schema.json
+  ✓ ble.schema.json
+  ✓ ledger_verify.schema.json
+  ✓ ledger.schema.json
+  ✓ ledger-verify.schema.json
+  ✓ control-request.schema.json
+  ✓ control-response.schema.json
+  ✓ history.schema.json
+  ✓ facts.schema.json
+  ✓ insights.schema.json
+  ✓ insight-request.schema.json
+  ✓ insight-response.schema.json
+  ✓ fact.schema.json
+  ✓ insight.schema.json
+  ✓ obd_request.schema.json
+
+Starting mock server on port 9196 ...
+
+Testing GET /api/state...
+  ✓ Valid
+
+Testing GET /api/ledger...
+  ✓ Valid
+
+Testing GET /api/ledger/verify...
+  ✓ Valid
+
+Testing GET /api/history...
+  ✓ Valid
+[telltale-mock] explainer insight rejected {"accepted":false,"reasons":["word 'parked' is not in the allowed vocabulary"]}
+
+Testing GET /api/facts...
+  ✓ Valid
+
+Testing GET /api/insights...
+  ✓ Valid
+
+Testing POST /api/insights (accepted)...
+  ✓ Valid
+
+Testing POST /api/insights (rejected)...
+  ✓ Valid
+
+Testing POST /api/control...
+  Testing action: unfollow_on...
+    ✓ Valid response
+  Testing action: unfollow_off...
+    ✓ Valid response
+  Testing action: cancel_request...
+    ✓ Valid response
+  Testing action: unfollow_discreet...
+    ✓ Valid response
+  Testing action: cancel_request...
+    ✓ Valid response
+  Testing action: crash...
+    ✓ Valid response
+  Testing action: kill_guardian...
+    ✓ Valid response
+  Testing action: cloud_noncompliant_on...
+    ✓ Valid response
+  Testing action: obd_block...
+    ✓ Valid response
+  Testing action: obd_unblock...
+    ✓ Valid response
+  Testing action: tamper_demo...
+    ✓ Valid response
+  Testing action: reset_demo...
+    ✓ Valid response
+
+Testing AI refusal event contract compliance...
+  ✓ Valid refusal
+
+Testing SSE /api/events for 20s...
+[telltale-mock] explainer insight rejected {"accepted":false,"reasons":["word 'parked' is not in the allowed vocabulary"]}
+  Received 62 events
+  SSE events: 62 passed, 0 failed
+
+=== CONTRACT VALIDATION SUMMARY ===
+  ✓ GET /api/state
+  ✓ GET /api/ledger
+  ✓ GET /api/ledger/verify
+  ✓ GET /api/history
+  ✓ GET /api/facts
+  ✓ GET /api/insights
+  ✓ POST /api/insights (accepted)
+  ✓ POST /api/insights (rejected)
+  ✓ POST /api/control (unfollow_on)
+  ✓ POST /api/control (unfollow_off)
+  ✓ POST /api/control (cancel_request)
+  ✓ POST /api/control (unfollow_discreet)
+  ✓ POST /api/control (cancel_request)
+  ✓ POST /api/control (crash)
+  ✓ POST /api/control (kill_guardian)
+  ✓ POST /api/control (cloud_noncompliant_on)
+  ✓ POST /api/control (obd_block)
+  ✓ POST /api/control (obd_unblock)
+  ✓ POST /api/control (tamper_demo)
+  ✓ POST /api/control (reset_demo)
+  ✓ POST /api/insights (ai-refusal)
+  ✓ SSE /api/events
+
+Total: 22 passed, 0 failed
+
+Results written to /Users/ronalbert/Personal Projects/QNX-hackathon-worktrees/r2/telltale/contract/README.md
+### exit=0

@@ -25,7 +25,7 @@ function sleep(ms: number): Promise<void> {
  * GET requests retry on network/connection errors or 5xx responses.
  * POST requests retry ONLY on a connection error thrown before any HTTP response is received.
  */
-async function fetchWithRetry(url: string, init: RequestInit): Promise<Response> {
+async function fetchWithRetry(url: string, init: RequestInit, onRetry?: () => void): Promise<Response> {
   const method = (init.method ?? 'GET').toUpperCase();
   const isGet = method === 'GET' || method === 'HEAD';
   let lastError: unknown;
@@ -40,6 +40,8 @@ async function fetchWithRetry(url: string, init: RequestInit): Promise<Response>
       return res;
     } catch (err) {
       lastError = err;
+      // DQ X2: tell the caller at once (it shows "no response, retrying") instead of after the backoff.
+      if (attempt === 0) onRetry?.();
       if (attempt + 1 < MAX_FETCH_ATTEMPTS) {
         await sleep(RETRY_BACKOFF_MS[attempt] ?? 500);
         continue;
@@ -49,14 +51,14 @@ async function fetchWithRetry(url: string, init: RequestInit): Promise<Response>
   throw lastError instanceof Error ? lastError : new Error(`Network error fetching ${url}`);
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+async function requestJson<T>(path: string, init?: RequestInit, onRetry?: () => void): Promise<T> {
   const res = await fetchWithRetry(`${API_BASE}${path}`, {
     ...init,
     headers: {
       Accept: 'application/json',
       ...(init?.headers ?? {}),
     },
-  });
+  }, onRetry);
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} for ${path}`);
   }
@@ -93,7 +95,7 @@ export function fetchInsights(): Promise<InsightsResponse> {
  * POST /api/insights: an AI wording template goes to the QNX referee. 200 = accepted, 422 = rejected
  * with reasons. Same G0-04 headers as /api/control. Never retried after a response (it is a write).
  */
-export async function postInsight(text: string): Promise<InsightPostResponse> {
+export async function postInsight(text: string, onRetry?: () => void): Promise<InsightPostResponse> {
   const res = await fetchWithRetry(`${API_BASE}/insights`, {
     method: 'POST',
     headers: {
@@ -102,7 +104,7 @@ export async function postInsight(text: string): Promise<InsightPostResponse> {
       'X-Telltale-Driver': '1',
     },
     body: JSON.stringify({ text }),
-  });
+  }, onRetry);
   if (res.status !== 200 && res.status !== 422) {
     throw new Error(`HTTP ${res.status} for /insights`);
   }
@@ -120,7 +122,7 @@ export function isLedgerVerifyPayload(
   );
 }
 
-export async function sendControl(action: ControlAction): Promise<{
+export async function sendControl(action: ControlAction, onRetry?: () => void): Promise<{
   ok: boolean;
   pending?: boolean;
   verifyResult?: LedgerVerifyResult;
@@ -133,7 +135,7 @@ export async function sendControl(action: ControlAction): Promise<{
       'X-Telltale-Driver': '1',
     },
     body: JSON.stringify({ action }),
-  });
+  }, onRetry);
 
   // Handle all §4 tamper_demo response shapes cleanly (direct ledger_verify object, nested verify, or {ok:true}).
   if (isLedgerVerifyPayload(raw)) {

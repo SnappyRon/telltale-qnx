@@ -251,7 +251,11 @@ static void apply_proof_line(const char *line, size_t len, struct tt_proof *proo
         unsigned long long count = strtoull(colon + 1, &end, 10);
         if (errno == 0 && *end == '\0')
             proof->refused += (uint64_t)count;
-    } else if (strcmp(client, "cloud") == 0) {
+    } else if (strcmp(client, "cloud") == 0 && strncmp(data, "syn@", 4) != 0) {
+        /* Replay must match locd's live count (read_location: a real CLOUD
+         * read while has_unfollow). The guardian's seeded synthetic week
+         * (locd seed path, data "syn@<sim_ts>:<lat>,<lon>") is history written
+         * by the car itself, not a disclosure, so it is never counted. */
         ++proof->cloud_disclosures;
     }
 }
