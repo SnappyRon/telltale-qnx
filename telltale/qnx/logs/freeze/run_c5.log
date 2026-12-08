@@ -1,0 +1,66 @@
+### suite=run_c5 git=8e6510a (dirty files: 0) QNX_SSH_PORT=2223 QNX_TELEMETRY_PORT=9091 target=/Users/ronalbert/qnx-targets/qemu-aarch64le-b 2026-12-08T00:55:03Z
+Telltale G1-02 / C5-lite: guardian restart vs HTTP flood (EMULATED: QEMU TCG, A/B only)
+QNX qnx-cockpit-b 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
+tt_super threads (pid tid name prio state):
+530231316   1 data/telltale/tt_super                                                            30f RECEIVE       
+530231316   2 data/telltale/tt_super                                                            10o RECEIVE       
+===== IDLE =====
+trial  1: restart_ms=146
+trial  2: restart_ms=33
+trial  3: restart_ms=65
+trial  4: restart_ms=67
+trial  5: restart_ms=54
+trial  6: restart_ms=35
+trial  7: restart_ms=44
+trial  8: restart_ms=37
+trial  9: restart_ms=55
+trial 10: restart_ms=52
+idle             restart_ms n=10 min=33 median=53.0 p95=146 max=146
+===== HTTP FLOOD (2 x /api/ledger/verify, 1 x POST crash, 1 x /api/state loops at OTHER 10) =====
+tt_super threads under the flood (pid tid name prio state), sampled 5 times:
+      5 530231316   1 data/telltale/tt_super                                                            30f RECEIVE       
+      5 530231316   2 data/telltale/tt_super                                                            10o RECEIVE       
+locd dispatch thread under the flood:
+580911142   1 data/telltale/locd                                                                10f RECEIVE       
+trial  1: restart_ms=38
+trial  2: restart_ms=39
+trial  3: restart_ms=40
+trial  4: restart_ms=54
+trial  5: restart_ms=39
+trial  6: restart_ms=41
+trial  7: restart_ms=53
+trial  8: restart_ms=46
+trial  9: restart_ms=44
+trial 10: restart_ms=54
+http_flood       restart_ms n=10 min=38 median=42.5 p95=54 max=54
+===== WEB REQUEST IN FLIGHT AT THE DEATH: TT_SUP_CRASH (crashd retries while locd is gone) =====
+trial  1: restart_ms=39
+trial  2: restart_ms=70
+trial  3: restart_ms=73
+trial  4: restart_ms=77
+trial  5: restart_ms=79
+trial  6: restart_ms=80
+trial  7: restart_ms=77
+trial  8: restart_ms=64
+trial  9: restart_ms=41
+trial 10: restart_ms=41
+crash_in_flight  restart_ms n=10 min=39 median=71.5 p95=80 max=80
+===== WEB REQUEST IN FLIGHT AT THE DEATH: TT_SUP_VERIFY_LEDGER (full chain verify) =====
+trial  1: restart_ms=40
+trial  2: restart_ms=65
+trial  3: restart_ms=73
+trial  4: restart_ms=69
+trial  5: restart_ms=56
+trial  6: restart_ms=50
+trial  7: restart_ms=75
+trial  8: restart_ms=68
+trial  9: restart_ms=81
+trial 10: restart_ms=68
+verify_in_flight restart_ms n=10 min=40 median=68.0 p95=81 max=81
+===== SUMMARY (emulated, QEMU TCG, A/B only) =====
+idle             restart_ms n=10 min=33 median=53.0 p95=146 max=146
+http_flood       restart_ms n=10 min=38 median=42.5 p95=54 max=54
+crash_in_flight  restart_ms n=10 min=39 median=71.5 p95=80 max=80
+verify_in_flight restart_ms n=10 min=40 median=68.0 p95=81 max=81
+C5 study complete.
+### exit=0

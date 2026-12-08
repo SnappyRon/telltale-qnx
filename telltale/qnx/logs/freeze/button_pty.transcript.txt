@@ -1,0 +1,489 @@
+
+## 00:59:31.305Z start; target ssh args: -p 2223 -i /Users/ronalbert/.ssh/qnx_qemu_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/Users/ronalbert/qnx-targets/qemu-aarch64le-b/output/ssh_known_hosts -o ConnectTimeout=5 -o LogLevel=ERROR root@localhost; Screen requests to http://localhost:9091
+
+## 00:59:31.309Z start; target ssh args: -p 2223 -i /Users/ronalbert/.ssh/qnx_qemu_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/Users/ronalbert/qnx-targets/qemu-aarch64le-b/output/ssh_known_hosts -o ConnectTimeout=5 -o LogLevel=ERROR root@localhost; Screen requests to http://localhost:9091
+
+## 00:59:31.323Z Screen POST /api/control unfollow_on -> {"ok":true}
+
+## 00:59:31.323Z Screen POST /api/control unfollow_on -> {"ok":true}
+
+## 00:59:31.546Z qnx# /data/telltale/ttctl as 200 /data/telltale/ttctl cancel 2>/dev/null; head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=unfollow
+
+## 00:59:31.546Z qnx# /data/telltale/ttctl as 200 /data/telltale/ttctl cancel 2>/dev/null; head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=unfollow
+spawn ssh -tt -p 2223 -i /Users/ronalbert/.ssh/qnx_qemu_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/Users/ronalbert/qnx-targets/qemu-aarch64le-b/output/ssh_known_hosts -o ConnectTimeout=5 -o LogLevel=ERROR root@localhost /data/telltale/tt_button
+tt_button: in-car control (uid 205, /dev/location-confirm). Ctrl-C to stop.
+Waiting for a request to turn tracking back on...
+
+## 00:59:31.922Z qnx# pidin -F '%a %U %W %Y %n' | grep tt_button
+602161177        205        205        205 data/telltale/tt_button                                                         
+
+## 00:59:31.922Z qnx# pidin -F '%a %U %W %Y %n' | grep tt_button
+602161177        205        205        205 data/telltale/tt_button                                                         
+
+## 00:59:31.922Z B1
+
+## 00:59:31.922Z B1
+
+## 00:59:31.940Z Screen POST /api/control unfollow_off -> {"ok":true,"pending":true}
+
+## 00:59:31.940Z Screen POST /api/control unfollow_off -> {"ok":true,"pending":true}
+
+Turn tracking back on (Sharing)? Request #1362  [y/N]  (15 s) 
+## 00:59:32.252Z B1 prompt for request #1362 after 330 ms (from before the POST)
+
+## 00:59:32.252Z B1 prompt for request #1362 after 330 ms (from before the POST)
+y
+Confirmed request #1362: tracking is back on (Sharing).
+Waiting for a request to turn tracking back on...
+
+## 00:59:32.483Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=sharing
+
+## 00:59:32.483Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=sharing
+
+## 00:59:32.708Z qnx# /data/telltale/ttctl as 200 cat /dev/location-ledger | tail -n 8 | cut -d'|' -f1,3-5
+1357|cloud|exact|syn@1796680800000:-33.869560,151.206870
+1358|insurer|speed|34km/h
+1359|guardian|refused|cloud:1
+1360|driver|mode|unfollow
+1361|insurer|speed|31km/h
+1362|driver|mode-request|sharing
+1363|in-car|mode-confirm|sharing:1362
+1364|driver|mode|sharing
+
+## 00:59:32.708Z qnx# /data/telltale/ttctl as 200 cat /dev/location-ledger | tail -n 8 | cut -d'|' -f1,3-5
+1357|cloud|exact|syn@1796680800000:-33.869560,151.206870
+1358|insurer|speed|34km/h
+1359|guardian|refused|cloud:1
+1360|driver|mode|unfollow
+1361|insurer|speed|31km/h
+1362|driver|mode-request|sharing
+1363|in-car|mode-confirm|sharing:1362
+1364|driver|mode|sharing
+
+## 00:59:32.708Z VERDICT B1 PASS: prompt in 330 ms (<= 1000), confirmed, mode=sharing, receipts driver|mode-request -> in-car|mode-confirm -> driver|mode
+
+## 00:59:32.708Z VERDICT B1 PASS: prompt in 330 ms (<= 1000), confirmed, mode=sharing, receipts driver|mode-request -> in-car|mode-confirm -> driver|mode
+
+## 00:59:32.708Z B2a
+
+## 00:59:32.708Z B2a
+
+## 00:59:32.723Z Screen POST /api/control unfollow_on -> {"ok":true}
+
+## 00:59:32.723Z Screen POST /api/control unfollow_on -> {"ok":true}
+
+## 00:59:32.740Z Screen POST /api/control unfollow_discreet -> {"ok":true,"pending":true}
+
+## 00:59:32.740Z Screen POST /api/control unfollow_discreet -> {"ok":true,"pending":true}
+
+Turn tracking back on (Discreet)? Request #1366  [y/N]  (15 s) n
+Not confirmed. Nothing changes; request #1366 expires on its own in 15 s.
+Waiting for a request to turn tracking back on...
+
+## 00:59:32.997Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=unfollow
+
+## 00:59:32.997Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=unfollow
+
+## 00:59:48.984Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=unfollow
+
+## 00:59:48.985Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=unfollow
+
+## 00:59:49.186Z qnx# /data/telltale/ttctl as 200 cat /dev/location-ledger | tail -n 3 | cut -d'|' -f1,3-5
+1366|driver|mode-request|discreet
+1367|insurer|speed|29km/h
+1368|guardian|mode-expired|discreet:1366
+
+## 00:59:49.187Z qnx# /data/telltale/ttctl as 200 cat /dev/location-ledger | tail -n 3 | cut -d'|' -f1,3-5
+1366|driver|mode-request|discreet
+1367|insurer|speed|29km/h
+1368|guardian|mode-expired|discreet:1366
+
+## 00:59:49.187Z VERDICT B2a PASS: N -> not confirmed; mode=unfollow right after, mode=unfollow after 16 s; guardian|mode-expired for #1366
+
+## 00:59:49.187Z VERDICT B2a PASS: N -> not confirmed; mode=unfollow right after, mode=unfollow after 16 s; guardian|mode-expired for #1366
+
+## 00:59:49.187Z B2b
+
+## 00:59:49.187Z B2b
+
+## 00:59:49.205Z Screen POST /api/control unfollow_off -> {"ok":true,"pending":true}
+
+## 00:59:49.205Z Screen POST /api/control unfollow_off -> {"ok":true,"pending":true}
+
+Turn tracking back on (Sharing)? Request #1369  [y/N]  (15 s) 
+Request #1369 expired. Nothing changed.
+Waiting for a request to turn tracking back on...
+
+## 01:00:04.524Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=unfollow
+
+## 01:00:04.524Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=unfollow
+
+## 01:00:04.718Z qnx# /data/telltale/ttctl as 200 cat /dev/location-ledger | tail -n 2 | cut -d'|' -f1,3-5
+1370|insurer|speed|46km/h
+1371|guardian|mode-expired|sharing:1369
+
+## 01:00:04.718Z qnx# /data/telltale/ttctl as 200 cat /dev/location-ledger | tail -n 2 | cut -d'|' -f1,3-5
+1370|insurer|speed|46km/h
+1371|guardian|mode-expired|sharing:1369
+
+## 01:00:04.718Z VERDICT B2b PASS: no answer -> 'expired' 14756 ms after the prompt; mode=unfollow; guardian|mode-expired
+
+## 01:00:04.718Z VERDICT B2b PASS: no answer -> 'expired' 14756 ms after the prompt; mode=unfollow; guardian|mode-expired
+
+## 01:00:04.718Z B2c typed-ahead
+
+## 01:00:04.718Z B2c typed-ahead
+
+## 01:00:06.244Z Screen POST /api/control unfollow_off -> {"ok":true,"pending":true}
+
+## 01:00:06.244Z Screen POST /api/control unfollow_off -> {"ok":true,"pending":true}
+
+Turn tracking back on (Sharing)? Request #1372  [y/N]  (15 s) 
+Request #1372 expired. Nothing changed.
+Waiting for a request to turn tracking back on...
+
+## 01:00:21.570Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=unfollow
+
+## 01:00:21.570Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=unfollow
+
+## 01:00:21.570Z VERDICT B2c PASS: a 'y' typed 1.5 s before the request did not confirm it; it expired; mode=unfollow
+
+## 01:00:21.570Z VERDICT B2c PASS: a 'y' typed 1.5 s before the request did not confirm it; it expired; mode=unfollow
+
+## 01:00:21.570Z B3
+
+## 01:00:21.570Z B3
+
+## 01:00:21.584Z Screen POST /api/control obd_block -> {"ok":true}
+
+## 01:00:21.584Z Screen POST /api/control obd_block -> {"ok":true}
+
+## 01:00:21.754Z qnx# cat /dev/obd | grep dongle
+{"device":"unknown-dongle","uid":271,"requests":35,"last_pid":"gps","status":"blocked"}
+
+## 01:00:21.754Z qnx# cat /dev/obd | grep dongle
+{"device":"unknown-dongle","uid":271,"requests":35,"last_pid":"gps","status":"blocked"}
+
+## 01:00:21.771Z Screen POST /api/control obd_unblock -> {"ok":true,"pending":true}
+
+## 01:00:21.771Z Screen POST /api/control obd_unblock -> {"ok":true,"pending":true}
+
+Unblock the port device? Request #1374  [y/N]  (15 s) 
+## 01:00:22.027Z qnx# cat /dev/obd | grep dongle
+{"device":"unknown-dongle","uid":271,"requests":35,"last_pid":"gps","status":"blocked"}
+
+## 01:00:22.027Z qnx# cat /dev/obd | grep dongle
+{"device":"unknown-dongle","uid":271,"requests":35,"last_pid":"gps","status":"blocked"}
+y
+Confirmed request #1374: the port device is unblocked.
+
+## 01:00:22.804Z qnx# cat /dev/obd | grep dongle
+{"device":"unknown-dongle","uid":271,"requests":35,"last_pid":"gps","status":"flagged"}
+
+## 01:00:22.804Z qnx# cat /dev/obd | grep dongle
+{"device":"unknown-dongle","uid":271,"requests":35,"last_pid":"gps","status":"flagged"}
+
+## 01:00:23.009Z qnx# /data/telltale/ttctl as 200 cat /dev/location-ledger | tail -n 3 | cut -d'|' -f1,3-5
+1373|guardian|mode-expired|sharing:1372
+1374|driver|obd-unblock-request|uid-271
+1375|in-car|obd-unblock-confirm|uid-271:1374
+
+## 01:00:23.009Z qnx# /data/telltale/ttctl as 200 cat /dev/location-ledger | tail -n 3 | cut -d'|' -f1,3-5
+1373|guardian|mode-expired|sharing:1372
+1374|driver|obd-unblock-request|uid-271
+1375|in-car|obd-unblock-confirm|uid-271:1374
+
+## 01:00:23.009Z VERDICT B3 PASS: held while prompting (blocked), y -> confirmed, dongle flagged, in-car|obd-unblock-confirm
+
+## 01:00:23.009Z VERDICT B3 PASS: held while prompting (blocked), y -> confirmed, dongle flagged, in-car|obd-unblock-confirm
+
+## 01:00:23.009Z B4
+
+## 01:00:23.009Z B4
+
+## 01:00:23.026Z Screen POST /api/control unfollow_off -> {"ok":true,"pending":true}
+
+## 01:00:23.026Z Screen POST /api/control unfollow_off -> {"ok":true,"pending":true}
+Waiting for a request to turn tracking back on...
+
+Turn tracking back on (Sharing)? Request #1376  [y/N]  (15 s) 
+## 01:00:23.070Z Screen POST /api/control unfollow_discreet -> {"ok":true,"pending":true}
+
+## 01:00:23.070Z Screen POST /api/control unfollow_discreet -> {"ok":true,"pending":true}
+y
+That request is no longer pending (expired, cancelled or replaced). Nothing changed.
+Waiting for a request to turn tracking back on...
+
+Turn tracking back on (Discreet)? Request #1378  [y/N]  (15 s) n
+Not confirmed. Nothing changes; request #1378 expires on its own in 15 s.
+Waiting for a request to turn tracking back on...
+
+## 01:00:23.276Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=unfollow
+
+## 01:00:23.276Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=unfollow
+
+## 01:00:23.471Z qnx# /data/telltale/ttctl as 200 cat /dev/location-ledger | tail -n 4 | cut -d'|' -f1,3-5
+1375|in-car|obd-unblock-confirm|uid-271:1374
+1376|driver|mode-request|sharing
+1377|driver|mode-cancel|sharing:1376
+1378|driver|mode-request|discreet
+
+## 01:00:23.471Z qnx# /data/telltale/ttctl as 200 cat /dev/location-ledger | tail -n 4 | cut -d'|' -f1,3-5
+1375|in-car|obd-unblock-confirm|uid-271:1374
+1376|driver|mode-request|sharing
+1377|driver|mode-cancel|sharing:1376
+1378|driver|mode-request|discreet
+
+## 01:00:23.487Z Screen POST /api/control cancel_request -> {"ok":true}
+
+## 01:00:23.487Z Screen POST /api/control cancel_request -> {"ok":true}
+
+## 01:00:23.487Z VERDICT B4 PASS: prompted #1376, Screen superseded it with #1378, y -> 'no longer pending' (ESTALE), no confirm receipt, mode=unfollow, then prompted #1378
+
+## 01:00:23.487Z VERDICT B4 PASS: prompted #1376, Screen superseded it with #1378, y -> 'no longer pending' (ESTALE), no confirm receipt, mode=unfollow, then prompted #1378
+
+## 01:00:23.487Z B6a
+
+## 01:00:23.487Z B6a
+
+## 01:00:23.721Z qnx# pidin -F '%a %n' | awk '$2 ~ /tt_super$/ {print $1}' | head -n 1
+530231316
+
+## 01:00:23.721Z qnx# pidin -F '%a %n' | awk '$2 ~ /tt_super$/ {print $1}' | head -n 1
+530231316
+
+## 01:00:23.892Z qnx# pidin -F '%a %n' | awk '$2 ~ /telltale\/locd$/ {print $1}'
+601727011
+
+## 01:00:23.892Z qnx# pidin -F '%a %n' | awk '$2 ~ /telltale\/locd$/ {print $1}'
+601727011
+
+## 01:00:26.077Z qnx# kill -STOP 530231316 && kill -9 601727011 && sleep 2 && kill -CONT 530231316 && echo supervisor-resumed
+supervisor-resumed
+
+## 01:00:26.077Z qnx# kill -STOP 530231316 && kill -9 601727011 && sleep 2 && kill -CONT 530231316 && echo supervisor-resumed
+supervisor-resumed
+tt_button: guardian not reachable (No such file or directory); still waiting.
+tt_button: guardian is back; waiting for a request.
+
+## 01:00:26.873Z qnx# pidin -F '%a %n' | awk '$2 ~ /telltale\/locd$/ {print $1}'
+603033635
+
+## 01:00:26.873Z qnx# pidin -F '%a %n' | awk '$2 ~ /telltale\/locd$/ {print $1}'
+603033635
+
+## 01:00:26.891Z Screen POST /api/control unfollow_off -> {"ok":true,"pending":true}
+
+## 01:00:26.891Z Screen POST /api/control unfollow_off -> {"ok":true,"pending":true}
+
+Turn tracking back on (Sharing)? Request #1381  [y/N]  (15 s) y
+Confirmed request #1381: tracking is back on (Sharing).
+Waiting for a request to turn tracking back on...
+
+## 01:00:27.336Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=sharing
+
+## 01:00:27.336Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=sharing
+
+## 01:00:27.336Z VERDICT B6a PASS: locd 601727011 killed (supervisor paused 2 s) -> 'not reachable', 'back' with locd 603033635, next request confirmed, mode=sharing
+
+## 01:00:27.336Z VERDICT B6a PASS: locd 601727011 killed (supervisor paused 2 s) -> 'not reachable', 'back' with locd 603033635, next request confirmed, mode=sharing
+
+## 01:00:27.336Z B6b
+
+## 01:00:27.336Z B6b
+
+## 01:00:27.351Z Screen POST /api/control unfollow_on -> {"ok":true}
+
+## 01:00:27.351Z Screen POST /api/control unfollow_on -> {"ok":true}
+
+## 01:00:27.367Z Screen POST /api/control unfollow_off -> {"ok":true,"pending":true}
+
+## 01:00:27.367Z Screen POST /api/control unfollow_off -> {"ok":true,"pending":true}
+
+Turn tracking back on (Sharing)? Request #1386  [y/N]  (15 s) 
+## 01:00:27.776Z Screen POST /api/control kill_guardian -> {"ok":true}
+
+## 01:00:27.776Z Screen POST /api/control kill_guardian -> {"ok":true}
+y
+That request is no longer pending (expired, cancelled or replaced). Nothing changed.
+Waiting for a request to turn tracking back on...
+
+## 01:00:28.014Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=unfollow
+
+## 01:00:28.014Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=unfollow
+
+## 01:00:28.212Z qnx# /data/telltale/ttctl as 200 cat /dev/location-ledger | tail -n 3 | cut -d'|' -f1,3-5
+1385|driver|mode|unfollow
+1386|driver|mode-request|sharing
+1387|guardian|mode-expired|sharing:1386
+
+## 01:00:28.212Z qnx# /data/telltale/ttctl as 200 cat /dev/location-ledger | tail -n 3 | cut -d'|' -f1,3-5
+1385|driver|mode|unfollow
+1386|driver|mode-request|sharing
+1387|guardian|mode-expired|sharing:1386
+
+## 01:00:28.229Z Screen POST /api/control unfollow_off -> {"ok":true,"pending":true}
+
+## 01:00:28.229Z Screen POST /api/control unfollow_off -> {"ok":true,"pending":true}
+
+Turn tracking back on (Sharing)? Request #1388  [y/N]  (15 s) y
+Confirmed request #1388: tracking is back on (Sharing).
+Waiting for a request to turn tracking back on...
+
+## 01:00:28.326Z VERDICT B6b PASS: prompt #1386 open, guardian killed+restarted -> locd signed mode-expired, y -> 'no longer pending', mode=unfollow; next request #1388 confirmed
+
+## 01:00:28.326Z VERDICT B6b PASS: prompt #1386 open, guardian killed+restarted -> locd signed mode-expired, y -> 'no longer pending', mode=unfollow; next request #1388 confirmed
+
+## 01:00:28.326Z TB-02 keys
+
+## 01:00:28.326Z TB-02 keys
+
+## 01:00:28.340Z Screen POST /api/control unfollow_on -> {"ok":true}
+
+## 01:00:28.340Z Screen POST /api/control unfollow_on -> {"ok":true}
+
+## 01:00:30.223Z qnx# pidin -F '%a %n %J' | grep tt_button
+602161177 data/telltale/tt_button                                                          NANOSLEEP     
+
+## 01:00:30.223Z qnx# pidin -F '%a %n %J' | grep tt_button
+602161177 data/telltale/tt_button                                                          NANOSLEEP     
+
+## 01:00:30.241Z Screen POST /api/control unfollow_off -> {"ok":true,"pending":true}
+
+## 01:00:30.241Z Screen POST /api/control unfollow_off -> {"ok":true,"pending":true}
+
+Turn tracking back on (Sharing)? Request #1394  [y/N]  (15 s) n
+Not confirmed. Nothing changes; request #1394 expires on its own in 15 s.
+Waiting for a request to turn tracking back on...
+
+## 01:00:30.543Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=unfollow
+
+## 01:00:30.543Z qnx# head -n 1 /dev/location-ctl | cut -d' ' -f1
+mode=unfollow
+
+## 01:00:30.559Z Screen POST /api/control cancel_request -> {"ok":true}
+
+## 01:00:30.559Z Screen POST /api/control cancel_request -> {"ok":true}
+
+## 01:00:30.559Z VERDICT TB02-keys PASS: Ctrl-\ then Ctrl-Z: no quit, no stop (pidin: 602161177 data/telltale/tt_button                                                          NANOSLEEP); still answers (#1394, n), nothing confirmed, mode=unfollow
+
+## 01:00:30.559Z VERDICT TB02-keys PASS: Ctrl-\ then Ctrl-Z: no quit, no stop (pidin: 602161177 data/telltale/tt_button                                                          NANOSLEEP); still answers (#1394, n), nothing confirmed, mode=unfollow
+
+## 01:00:30.559Z Ctrl-C
+
+## 01:00:30.559Z Ctrl-C
+
+## 01:00:30.572Z Screen POST /api/control unfollow_on -> {"ok":true}
+
+## 01:00:30.572Z Screen POST /api/control unfollow_on -> {"ok":true}
+
+tt_button: stopped. Nothing was confirmed on exit.
+
+## 01:00:30.580Z VERDICT CTRL-C PASS: clean exit, wait status: 72880 exp6 0 255
+
+## 01:00:30.580Z VERDICT CTRL-C PASS: clean exit, wait status: 72880 exp6 0 255
+
+## 01:00:30.748Z qnx# pidin -F '%a %n' | grep -c tt_button
+ERR: 0
+child process exited abnormally
+
+## 01:00:30.748Z qnx# pidin -F '%a %n' | grep -c tt_button
+ERR: 0
+child process exited abnormally
+
+## 01:00:30.749Z TB-02 SIGTSTP
+
+## 01:00:30.749Z TB-02 SIGTSTP
+spawn ssh -tt -p 2223 -i /Users/ronalbert/.ssh/qnx_qemu_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/Users/ronalbert/qnx-targets/qemu-aarch64le-b/output/ssh_known_hosts -o ConnectTimeout=5 -o LogLevel=ERROR root@localhost /data/telltale/tt_button; echo rc=$?; stty -a | grep -E 'icanon|echo'
+tt_button: in-car control (uid 205, /dev/location-confirm). Ctrl-C to stop.
+Waiting for a request to turn tracking back on...
+
+## 01:00:31.792Z qnx# kill -TSTP $(pidin -F '%a %n' | awk '$2 ~ /tt_button$/ {print $1}')
+
+
+## 01:00:31.792Z qnx# kill -TSTP $(pidin -F '%a %n' | awk '$2 ~ /tt_button$/ {print $1}')
+
+
+tt_button: stopped. Nothing was confirmed on exit.
+rc=0
+-parenb -parodd -parstk -cstopb -inpck +hupcl +cread -clocal +isig +icanon
++iexten +echo +echoe -echok +echoke -echonl +echoctl -noflsh -flusho -ignbrk
+
+## 01:00:31.810Z VERDICT TB02-TSTP PASS: kill -TSTP: clean stop line, rc=0, terminal restored (+icanon=1 +echo=1)
+
+## 01:00:31.810Z VERDICT TB02-TSTP PASS: kill -TSTP: clean stop line, rc=0, terminal restored (+icanon=1 +echo=1)
+
+## 01:00:31.810Z TB-02 SIGQUIT
+
+## 01:00:31.810Z TB-02 SIGQUIT
+spawn ssh -tt -p 2223 -i /Users/ronalbert/.ssh/qnx_qemu_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/Users/ronalbert/qnx-targets/qemu-aarch64le-b/output/ssh_known_hosts -o ConnectTimeout=5 -o LogLevel=ERROR root@localhost /data/telltale/tt_button; echo rc=$?; stty -a | grep -E 'icanon|echo'
+tt_button: in-car control (uid 205, /dev/location-confirm). Ctrl-C to stop.
+Waiting for a request to turn tracking back on...
+
+## 01:00:32.865Z qnx# kill -QUIT $(pidin -F '%a %n' | awk '$2 ~ /tt_button$/ {print $1}')
+
+
+## 01:00:32.865Z qnx# kill -QUIT $(pidin -F '%a %n' | awk '$2 ~ /tt_button$/ {print $1}')
+
+
+tt_button: stopped. Nothing was confirmed on exit.
+rc=0
+-parenb -parodd -parstk -cstopb -inpck +hupcl +cread -clocal +isig +icanon
++iexten +echo +echoe -echok +echoke -echonl +echoctl -noflsh -flusho -ignbrk
+
+## 01:00:32.883Z VERDICT TB02-QUIT PASS: kill -QUIT: clean stop line, rc=0, terminal restored (+icanon=1 +echo=1)
+
+## 01:00:32.883Z VERDICT TB02-QUIT PASS: kill -QUIT: clean stop line, rc=0, terminal restored (+icanon=1 +echo=1)
+
+## 01:00:32.883Z TB-02 SIGTERM
+
+## 01:00:32.883Z TB-02 SIGTERM
+spawn ssh -tt -p 2223 -i /Users/ronalbert/.ssh/qnx_qemu_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/Users/ronalbert/qnx-targets/qemu-aarch64le-b/output/ssh_known_hosts -o ConnectTimeout=5 -o LogLevel=ERROR root@localhost /data/telltale/tt_button; echo rc=$?; stty -a | grep -E 'icanon|echo'
+tt_button: in-car control (uid 205, /dev/location-confirm). Ctrl-C to stop.
+Waiting for a request to turn tracking back on...
+
+## 01:00:33.937Z qnx# kill -TERM $(pidin -F '%a %n' | awk '$2 ~ /tt_button$/ {print $1}')
+
+
+## 01:00:33.937Z qnx# kill -TERM $(pidin -F '%a %n' | awk '$2 ~ /tt_button$/ {print $1}')
+
+
+tt_button: stopped. Nothing was confirmed on exit.
+rc=0
+-parenb -parodd -parstk -cstopb -inpck +hupcl +cread -clocal +isig +icanon
++iexten +echo +echoe -echok +echoke -echonl +echoctl -noflsh -flusho -ignbrk
+
+## 01:00:33.956Z VERDICT TB02-TERM PASS: kill -TERM: clean stop line, rc=0, terminal restored (+icanon=1 +echo=1)
+
+## 01:00:33.956Z VERDICT TB02-TERM PASS: kill -TERM: clean stop line, rc=0, terminal restored (+icanon=1 +echo=1)
+
+## 01:00:34.126Z qnx# pidin -F '%a %n' | grep -c tt_button
+ERR: 0
+child process exited abnormally
+
+## 01:00:34.126Z qnx# pidin -F '%a %n' | grep -c tt_button
+ERR: 0
+child process exited abnormally
+
+## 01:00:34.126Z DONE fails=0
+
+## 01:00:34.126Z DONE fails=0

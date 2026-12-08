@@ -1,0 +1,20 @@
+run_all: git 8b6c790 (dirty files under telltale/ tools/: 0), env /Users/ronalbert/Personal Projects/QNX-hackathon/tools/qemu/target-b.env
+run_all: target QNX_SSH_PORT=2223 QNX_TELEMETRY_PORT=9091 dir=/Users/ronalbert/qnx-targets/qemu-aarch64le-b lock owner=tt-qnx-principal-claude
+setup build: exit 0, 0 diagnostics
+setup archive: archived to /data/telltale/archive-freeze-1796690427:
+setup deploy: Telltale running in QNX (locd + tt_httpd :9090 ready).; target checksums match the build
+deployed web build (page chip at http://localhost:9091/): 8b6c790
+PASS run_ai (30 s) exit=0 | PASS A13
+PASS r4_probe_codex (2 s) exit=0 | accepted=0 rejected=31 (expect 0/31)
+PASS run_r3fix (35 s) exit=0 | PASS Q-DQ-ble-days
+PASS run_g1_actions (13 s) exit=0 | PASS G1-04
+PASS run_c1 (164 s) exit=0 | PASS 4: BLE unknown-1 flagged across trips, known items quiet, /dev/ble protected
+PASS run_c5 (249 s) exit=0 | no PASS line
+PASS run_m2 (15 s) exit=0 | PASS B4
+PASS run_proof (3 s) exit=0 | PASS PROOF-REPLAY: seeded synthetic week not counted after a locd restart; the Sharing read stays outside the 
+PASS button_pty (62 s) exit=0 | VERDICT PASS=13 FAIL=0 (expect 13/0) | DONE fails=0
+PASS contract_live (11 s) exit=0 | Total: 23 passed, 0 failed
+deployed web build after the suites: 8b6c790
+run_all: ALL PASS (git 8b6c790, web 8b6c790)
+lock released 2026-12-08T00:50:15Z -> /Users/ronalbert/qnx-targets/lock-archive/
+run_all exit=0
