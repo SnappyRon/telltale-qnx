@@ -47,7 +47,7 @@
 
 ### Scene 2 — Discovery & Under-the-Hood X-ray (0:20–0:40 · 20 s)
 
-- **On screen:** Show the three detections on **Screen** after checking the seeded synthetic-week and simulator state. Press **`X`** to switch to **QNX X-ray** on the same live moment (header stays pixel-identical).
+- **On screen:** Show the three detections on **Screen** after checking the seeded synthetic-week and simulator state. The cloud-receipt summary reads **`Telltale recorded N signed receipts for the cloud [service] on N nights (from receipt #N).`** (or `(receipts #a to #b)` for the QNX rule summary — never `"The cloud received/read …"`). Press **`X`** to switch to **QNX X-ray** on the same live moment (header stays pixel-identical).
 - **Action:** Highlight `locd` (dispatch base `FIFO 25`), the separate `tt_client` roles (`nav` UID 210, `cloud` UID 220, `insurer` UID 230, `sos` UID 240), `/dev/obd`, and `/dev/ble`. Click **Block uid 271** on `/dev/obd` and show its updated status.
 - **Narration:**
   > "The separate demo client processes open `/dev/location`. The guardian asks QNX for each caller's effective UID. The OBD gateway uses kernel credentials too. Here we block the simulated unknown dongle, UID 271, and check its new status."
@@ -76,7 +76,7 @@
 
 ### Scene 5 — Microkernel Crash Isolation & Fail-Closed Restart (1:30–1:50 · 20 s)
 
-- **On screen:** Press **`X`** to **QNX X-ray** → click **Kill guardian** (`kill_guardian`). Show the old and new guardian PIDs, restored mode, and observed emulated downtime labelled `death detected → guardian ready (emulated)` on the cyan 4-step card, while the cloud remains refused.
+- **On screen:** Press **`X`** to **QNX X-ray** → click **Kill guardian** (`kill_guardian`). Show the old and new guardian PIDs, restored mode, and observed emulated downtime on the cyan 4-step card (`Killed pid <old>` → `Respawned pid <new>` → `Mode reloaded unfollow` → `Serving <N> ms (emulated)`), while the cloud remains refused.
 - **Narration:**
   > "We send SIGKILL to the user-space guardian. The FIFO-30 supervisor receives a process-death pulse and starts a replacement. The guardian loads its saved mode and reconciles it against the verified receipt ledger before serving. In this take it returns in Unfollow."
 - **QNX feature proved:** `tt_super` FIFO 30 handles process-death notifications (`procmgr_event_notify`). `locd` reloads saved mode and reconciles it with the verified ledger before serving.
@@ -89,8 +89,8 @@
 
 - **On screen:** Split screen: Left **Screen** (then **`X`** to **QNX X-ray**); Right QEMU QNX console (`In-car confirm control (QNX console)`).
 - **Action & timing:**
-  - `1:50` — Click **Sharing** and show the held request on **Screen** (`Still cut off while your request waits`, static 15-second expiry note, no countdown).
-  - `1:53` — Run `/data/telltale/ttctl as 200 /data/telltale/ttctl confirm` in the second shell and show its refusal (`EACCES`). Press **`X`** to show the held gate and refusal in **QNX X-ray**.
+  - `1:50` — Click **Sharing** and show the held request on **Screen** (`Still cut off while waiting`, static 15-second expiry note, no countdown).
+  - `1:53` — Run `/data/telltale/ttctl as 200 /data/telltale/ttctl confirm` in the second shell and show its refusal (`Refused: only the in-car control identity (uid 205) may confirm. Nothing changed.`, exit 3 / `EACCES`). Press **`X`** to show the held gate and refusal in **QNX X-ray**.
   - `1:57` — Confirm the held request using the root console's `/data/telltale/ttctl confirm` or answer `y` in `tt_button` running as UID 205.
   - `1:58` — Show the observed Sharing commit, the `Confirmed by the in-car control` notice, and the matching signed receipts (`in-car · mode-confirm` and `driver · mode · sharing`).
 - **Narration:**
@@ -111,13 +111,13 @@
 
 ### Scene 8 — QNX-Refereed AI Explainer (2:24–2:42 · 18 s)
 
-- **On screen:** In **QNX X-ray**, select **Try a bad AI answer** and show the live `422` rejection and its referee reason. `GET /api/facts` returns structured facts without raw GPS coordinates. `POST /api/insights` submits candidate wording to the QNX referee.
+- **On screen:** In **QNX X-ray**, select **Try a bad AI answer** and show the live `422` rejection and its referee reason. `GET /api/facts` returns structured facts without raw GPS coordinates. `POST /api/insights` submits candidate wording to the QNX referee. Both the deterministic QNX rule summary and any accepted AI cloud-receipt sentence use the R4 receipt-level form **`Telltale recorded N signed receipts for the cloud [service] on N nights (from receipt #N).`** (or `(receipts #a to #b)`) — never `"The cloud received/read …"`.
 - **Narration (exact approved claim wording):**
   > "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown."
 - **Conditional branch (DQ-1 ruling 8):**
-  - **Default (fallback):** If any DQ-1 ruling 8 condition is missing (until Q-DQ lands on the recording target, default to this branch), end the AI beat after the live rejection (and show the deterministic QNX rule wording).
-  - **Optional accepted AI:** If all three ruling 8 conditions hold on the recording target (insight read back with `source: "ai"`, LIVE chip in the same frame, and Q-DQ landed), show the accepted insight alongside the LIVE chip in the same frame. Credit Google Gemini API in plain text only if it supplied that accepted insight. Keep AI Studio and logos out of frame, and use a separately verified data disclosure.
-- **QNX feature proved:** Live bad-answer rejection. `tt_detect` checks wording as UID 290 against a compiled ASCII vocabulary allow-list on `/dev/detect-verify` and uses a separate key-holding ledger verifier at UID 291.
+  - **Default (fallback):** If any DQ-1 ruling 8 condition is missing on the recording target, end the AI beat after the live rejection (and show the deterministic QNX rule wording: `Rule-based summary (synthetic demo week): Telltale recorded N signed receipts for the cloud service on N nights between midnight and 5 am (receipts #a to #b).`).
+  - **Optional accepted AI:** If all three ruling 8 conditions hold on the recording target (insight read back with `source: "ai"` using the R4 wording `Telltale recorded N signed receipts for the cloud on N nights (from receipt #N).`, `LIVE · QNX · web <hash>` chip in the same frame, and `tt/r4` / Q-DQ deployed on that target), show the accepted insight alongside the LIVE chip in the same frame. Credit Google Gemini API in plain text only if it supplied that accepted insight. Keep AI Studio and logos out of frame, and use a separately verified data disclosure.
+- **QNX feature proved:** Live bad-answer rejection. `tt_detect` checks wording as UID 290 against a compiled ASCII vocabulary allow-list and positive clause grammar (`g_check()`) on `/dev/detect-verify` (requiring receipt-level phrasing `Telltale recorded … for the cloud …` and rejecting `"The cloud received/read …"`), and uses a separate key-holding ledger verifier at UID 291.
 
 ---
 
