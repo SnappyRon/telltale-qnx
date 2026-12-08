@@ -1,0 +1,13 @@
+### suite=sh /tmp/audit_probe2.sh git 13c92c4 target C (ssh 2224) 2026-12-08T10:31:56Z
+facts: {"facts":[{"id":"F1","kind":"overnight_polling","client":"cloud","count":84,"nights":7,"window_start_h":0,"window_end_h":5,"first_ts_ms":1796131200000,"last_ts_ms":1796657520000,"seq_from":337,"seq_to":438,"synthetic":true,"mixed":false,"count_synthetic":84,"count_live":0,"chain_verified":true,"source":"ledger","evidence":"signed-receipts"},{"id":"F2","kind":"ble_following","tag":"unknown-1","trips":12,"days":4,"source":"ble","evidence":"simulator-counter"},{"id":"F3","kind":"obd_location_requests","device":"unknown-dongle","uid":271,"requests":19,"status":"flagged","source":"obd","evidence":"simulator-counter"}]}
+REJECTED pad only (control)       len=381 HTTP 422 {"accepted":false,"reasons":["insight too long for the grammar (more than 320 tokens, R4A-01)"]}
+REJECTED pad 10 dots double       len=127 HTTP 422 {"accepted":false,"reasons":["more than 3 punctuation marks in a row (R4A-06)","only one of {F1.count}/{F1.count_live}/{F1.count_synthetic} per insight (G2)","clause 1 does not match an allowed value pattern (subject verb value window citation)","clause 2 is empty or punctuation only (R4A-06)","clause 12 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED pad double count         len=437 HTTP 422 {"accepted":false,"reasons":["insight too long for the grammar (more than 320 tokens, R4A-01)"]}
+REJECTED pad rate split           len=394 HTTP 422 {"accepted":false,"reasons":["insight too long for the grammar (more than 320 tokens, R4A-01)"]}
+REJECTED pad free prose           len=415 HTTP 422 {"accepted":false,"reasons":["insight too long for the grammar (more than 320 tokens, R4A-01)"]}
+REJECTED pad F3 to cloud          len=415 HTTP 422 {"accepted":false,"reasons":["insight too long for the grammar (more than 320 tokens, R4A-01)"]}
+REJECTED pad range                len=440 HTTP 422 {"accepted":false,"reasons":["insight too long for the grammar (more than 320 tokens, R4A-01)"]}
+REJECTED pad window reversed      len=462 HTTP 422 {"accepted":false,"reasons":["insight too long for the grammar (more than 320 tokens, R4A-01)"]}
+REJECTED pad F2 misattrib         len=419 HTTP 422 {"accepted":false,"reasons":["insight too long for the grammar (more than 320 tokens, R4A-01)"]}
+probe2 done
+### exit=0 (1 s)

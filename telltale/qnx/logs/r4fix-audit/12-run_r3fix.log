@@ -1,0 +1,66 @@
+### suite=cd /data/telltale && ./run_r3fix.sh git 13c92c4 target C (ssh 2224) 2026-12-08T10:32:31Z
+R3-FIX on-target checks
+QNX qnx-cockpit-c 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
+CPU:AARCH64 Release:8.0.0  FreeMem:333MB/512MB BootTime:Dec 07 14:59:29 UTC 2026
+Tue Dec  8 10:32:31 GMT 2026
+===== R3A-07: ttctl refusal text for a wrong uid (refused at open) =====
+ttctl as 200 ttctl confirm -> rc=3 stderr: Refused: only the in-car control identity (uid 205) may confirm. Nothing changed.
+ttctl as 220 ttctl confirm -> rc=3 stderr: Refused: only the in-car control identity (uid 205) may confirm. Nothing changed.
+PASS R3A-07
+===== R3A-06: slog outcome lines (mode: confirmed, expired, cancelled) =====
+POST /api/control unfollow_on -> HTTP 200 {"ok":true}
+POST /api/control unfollow_off -> HTTP 200 {"ok":true,"pending":true}
+slog2info: Dec 08 10:32:31.855                 locd.167841809                 slog      0  [Telltale] Turn tracking back on (sharing)? Request #455. Confirm from the in-car control: ttctl confirm (expires in 15 s)
+in-car confirm: switch to sharing (request seq=455, 14865 ms left)
+committed: mode=sharing
+slog2info: Dec 08 10:32:31.994                 locd.167841809                 slog      0  [Telltale] Request #455 (switch to sharing) confirmed by the in-car control (uid 205)
+POST /api/control unfollow_on -> HTTP 200 {"ok":true}
+POST /api/control unfollow_off -> HTTP 200 {"ok":true,"pending":true}
+POST /api/control unfollow_on -> HTTP 200 {"ok":true}
+slog2info: Dec 08 10:32:32.290                 locd.167841809                 slog      0  [Telltale] Request #459 (switch to sharing) cancelled, nothing changed
+POST /api/control unfollow_off -> HTTP 200 {"ok":true,"pending":true}
+waiting 16 s for request #461 to expire
+slog2info: Dec 08 10:32:47.414                 locd.167841809                 slog      0  [Telltale] Request #461 (switch to sharing) expired, nothing changed
+===== Q-DQ: mode_request expired carries cause=timeout =====
+{"type":"mode_request","mode":"sharing","status":"held","seq":461,"ts_ms":1796725952402}
+{"type":"mode_request","mode":"sharing","status":"expired","seq":461,"ts_ms":1796725967408,"cause":"timeout"}
+PASS R3A-06-mode
+PASS Q-DQ-cause-timeout
+===== Q-DQ: a request voided by a guardian restart carries cause=restart =====
+POST /api/control unfollow_off -> HTTP 200 {"ok":true,"pending":true}
+POST /api/control kill_guardian -> HTTP 200 {"ok":true}
+{"type":"mode_request","mode":"sharing","status":"held","seq":464,"ts_ms":1796725968685}
+{"type":"mode_request","mode":"sharing","status":"expired","seq":464,"ts_ms":1796725968823,"cause":"restart"}
+slog2info: Dec 08 10:32:48.831                 locd.191901713                 slog*     0  [Telltale] Request #464 (switch to sharing) expired, nothing changed
+PASS Q-DQ-cause-restart
+===== R3A-06: slog outcome lines (OBD unblock: confirmed, expired) + 409 wording =====
+POST /api/control obd_block -> HTTP 200 {"ok":true}
+POST /api/control obd_unblock -> HTTP 200 {"ok":true,"pending":true}
+slog2info: Dec 08 10:32:49.170                 locd.191901713                 slog      0  [Telltale] Unblock port device (uid 271)? Request #466. Confirm from the in-car control: ttctl confirm (expires in 15 s)
+POST /api/control unfollow_off -> HTTP 409 {"error":"busy","message":"Another request is waiting for the in-car control."}
+in-car confirm: switch to OBD unblock (request seq=466, 14812 ms left)
+committed: OBD unblock
+slog2info: Dec 08 10:32:49.360                 locd.191901713                 slog      0  [Telltale] Request #466 (unblock port device uid 271) confirmed by the in-car control (uid 205)
+POST /api/control obd_block -> HTTP 200 {"ok":true}
+POST /api/control obd_unblock -> HTTP 200 {"ok":true,"pending":true}
+waiting 16 s for OBD request #468 to expire
+slog2info: Dec 08 10:33:04.544                 locd.191901713                 slog      0  [Telltale] Request #468 (unblock port device uid 271) expired, nothing changed
+{"device":"unknown-dongle","uid":271,"requests":26,"last_pid":"gps","status":"blocked"}
+PASS R3A-06-obd
+===== Q-DQ: last_crash in /api/state =====
+"last_crash":null,"proof":{"since_seq":458,"since_ts_ms":1796725952139,"refused":0,"cloud_disclosures":0,"verified":true
+POST /api/control crash -> HTTP 200 {"ok":true}
+after a crash: "last_crash":{"latency_us":155,"e2e_latency_us":367,"ts_ms":1796725985829}
+{"type":"crash","latency_us":155,"ts_ms":1796725985829}
+{"type":"crash","latency_us":155,"e2e_latency_us":367,"ts_ms":1796725985828}
+PASS Q-DQ-last-crash
+POST /api/control reset_demo -> HTTP 200 {"ok":true,"pending":true}
+===== Q-DQ: BLE days believable relative to uptime =====
+monotonic_ms=70416061 uptime_s=70416
+{"tag":"driver-phone","trips_seen":18,"days":4,"known":true,"status":"known"}
+{"tag":"key-fob","trips_seen":18,"days":4,"known":true,"status":"known"}
+{"tag":"unknown-1","trips_seen":14,"days":4,"known":false,"status":"flagged"}
+BLE max days=4; system uptime_s=70416 (CLOCK_MONOTONIC); bound 4 + ceil(uptime/24h) = 5
+PASS Q-DQ-ble-days
+R3-FIX on-target checks complete.
+### exit=0 (35 s)

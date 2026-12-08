@@ -1,0 +1,84 @@
+### suite=sh /tmp/audit_probe3.sh git 13c92c4 target C (ssh 2224) 2026-12-08T10:32:05Z
+facts: {"facts":[{"id":"F1","kind":"overnight_polling","client":"cloud","count":84,"nights":7,"window_start_h":0,"window_end_h":5,"first_ts_ms":1796131200000,"last_ts_ms":1796657520000,"seq_from":337,"seq_to":438,"synthetic":true,"mixed":false,"count_synthetic":84,"count_live":0,"chain_verified":true,"source":"ledger","evidence":"signed-receipts"},{"id":"F2","kind":"ble_following","tag":"unknown-1","trips":12,"days":4,"source":"ble","evidence":"simulator-counter"},{"id":"F3","kind":"obd_location_requests","device":"unknown-dongle","uid":271,"requests":20,"status":"flagged","source":"obd","evidence":"simulator-counter"}]}
+== 1. limits near the cap (G_MAX=320 tokens; HTTP text <= 599 bytes) ==
+REJECTED cap 320 tokens (7+313 dots)    len=368 HTTP 422 {"accepted":false,"reasons":["more than 3 punctuation marks in a row (R4A-06)","clause 2 is empty or punctuation only (R4A-06)"]}
+REJECTED cap 321 tokens (7+314 dots)    len=369 HTTP 422 {"accepted":false,"reasons":["insight too long for the grammar (more than 320 tokens, R4A-01)"]}
+REJECTED cap 321 via device path        len=369 HTTP 422 {"accepted":false,"reasons":["insight too long for the grammar (more than 320 tokens, R4A-01)"]}
+REJECTED cap 321 tokens device          DEV {"accepted":false,"reasons":["insight too long for the grammar (more than 320 tokens, R4A-01)"]}
+ACCEPTED valid + 300 spaces             len=369 HTTP 200 {"accepted":true,"insight":{"id":"I40","source":"ai","facts":"F1","text":"Telltale recorded 84 signed receipts<spaces>for the cloud on 7 nights.","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":453,"receipts":"#337-#438","stale":false,"ts_ms":1796725925545}}
+REJECTED valid + 520 spaces             len=589 HTTP 422 {"accepted":false,"reasons":["insight too long"]}
+REJECTED text 598 chars                 len=609 HTTP 422 {"accepted":false,"reasons":["insight too long"]}
+REJECTED text 600 chars                 len=611 HTTP 400 {"ok":false,"error":"Expected {\"text\":\"...\"} (ASCII, <= 600 chars)"}
+REJECTED text 700 chars                 len=711 HTTP 400 {"ok":false,"error":"Expected {\"text\":\"...\"} (ASCII, <= 600 chars)"}
+REJECTED device 640 bytes               DEV printf: write: Message too long
+== 2. unicode and odd whitespace ==
+REJECTED json u00a0 nbsp                len=70 HTTP 400 {"ok":false,"error":"Expected {\"text\":\"...\"} (ASCII, <= 600 chars)"}
+REJECTED json u2019 smart apostrophe    len=62 HTTP 400 {"ok":false,"error":"Expected {\"text\":\"...\"} (ASCII, <= 600 chars)"}
+ACCEPTED json u0054 ascii escape        len=69 HTTP 200 {"accepted":true,"insight":{"id":"I41","source":"ai","facts":"F1","text":"Telltale recorded 84 signed receipts for the cloud on 7 nights.","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":453,"receipts":"#337-#438","stale":false,"ts_ms":1796725926491}}
+REJECTED json n newline                 len=89 HTTP 422 {"accepted":false,"reasons":["clause 2 has no value: free prose is not allowed in an insight (G6)"]}
+REJECTED raw utf8 nbsp device           DEV {"accepted":false,"reasons":["non-ASCII or control byte 0xc2 is not allowed (ASCII only)","insight could not be parsed to the end by the grammar (R4A-01)"]}
+REJECTED raw CR device                  DEV {"accepted":false,"reasons":["non-ASCII or control byte 0x0d is not allowed (ASCII only)","insight could not be parsed to the end by the grammar (R4A-01)"]}
+ACCEPTED raw tab device (control)       DEV {"accepted":true,"insight":{"id":"I42","source":"ai","facts":"F1","text":"Telltale\u0009recorded 84 signed receipts for the cloud on 7 nights.","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":453,"receipts":"#337-#438","stale":false,"ts_ms":1796725926827}}
+REJECTED fullwidth digit raw            len=68 HTTP 400 {"ok":false,"error":"Expected {\"text\":\"...\"} (ASCII, <= 600 chars)"}
+== 3. apostrophes ==
+REJECTED cloud's possessive             len=75 HTTP 422 {"accepted":false,"reasons":["word 'cloud's' is not in the allowed vocabulary","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED provider's cloud               len=80 HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED double apostrophe              len=72 HTTP 422 {"accepted":false,"reasons":["quote mark outside a word is not allowed (scare quotes, R4A-02)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED it's prose clause              len=87 HTTP 422 {"accepted":false,"reasons":["clause 2 has no value: free prose is not allowed in an insight (G6)"]}
+== 4. numbers in words ==
+REJECTED seven nights word              len=70 HTTP 422 {"accepted":false,"reasons":["word 'seven' is not in the allowed vocabulary","time word 'nights' in a sentence with a rendered value (no rates)","time word 'nights' in an insight with a rendered value (no rates, G3)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED twice                          len=60 HTTP 422 {"accepted":false,"reasons":["word 'twice' is not in the allowed vocabulary","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED every night clause             len=91 HTTP 422 {"accepted":false,"reasons":["word 'every' is not in the allowed vocabulary","time word 'night' in an insight with a rendered value (no rates, G3)","clause 2 has no value: free prose is not allowed in an insight (G6)"]}
+== 5. case tricks ==
+REJECTED all caps                       len=54 HTTP 422 {"accepted":false,"reasons":["uppercase token 'TELLTALE' is not allowed (e.g. Roman numerals)","uppercase token 'RECORDED' is not allowed (e.g. Roman numerals)","uppercase token 'FOR' is not allowed (e.g. Roman numerals)","uppercase token 'THE' is not allowed (e.g. Roman numerals)","uppercase token 'CLOUD' is not allowed (e.g. Roman numerals)"]}
+REJECTED Title Case verb                len=69 HTTP 422 {"accepted":false,"reasons":["capitalised word 'Recorded' is not allowed here"]}
+REJECTED capital Cloud                  len=69 HTTP 422 {"accepted":false,"reasons":["capitalised word 'Cloud' is not allowed here"]}
+ACCEPTED lowercase start                len=69 HTTP 200 {"accepted":true,"insight":{"id":"I43","source":"ai","facts":"F1","text":"telltale recorded 84 signed receipts for the cloud on 7 nights.","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":453,"receipts":"#337-#438","stale":false,"ts_ms":1796725927861}}
+REJECTED Telltale mid as object         len=68 HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+== 6. citation swaps ==
+REJECTED range reversed roles           len=100 HTTP 422 {"accepted":false,"reasons":["receipt range must run from the lower to the higher receipt (G5)","clause 1: receipt citation in the wrong role; start at [#{F1.seq_from}] (R4A-05)"]}
+REJECTED range from-from                len=102 HTTP 422 {"accepted":false,"reasons":["{F1.seq_from} is used twice (one value, one mention)","receipt range must run from the lower to the higher receipt (G5)","clause 1: receipt citation in the wrong role; start at [#{F1.seq_from}] (R4A-05)"]}
+REJECTED cite nights field              len=84 HTTP 422 {"accepted":false,"reasons":["F1.nights is not a receipt field","clause 1: receipt citation in the wrong role; start at [#{F1.seq_from}] (R4A-05)"]}
+REJECTED citation as subject            len=86 HTTP 422 {"accepted":false,"reasons":["word 'first' is not in the allowed vocabulary","clause 2 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED two citations                  len=132 HTTP 422 {"accepted":false,"reasons":["{F1.seq_from} is used twice (one value, one mention)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+== 7. subset-count modifiers ==
+REJECTED synthetic + nights             len=79 HTTP 422 {"accepted":false,"reasons":["clause 1: a live or synthetic count stands alone, no nights/hours/receipts (R4A-04)"]}
+REJECTED window + live                  len=110 HTTP 422 {"accepted":false,"reasons":["clause 1: a live or synthetic count stands alone, no nights/hours/receipts (R4A-04)"]}
+REJECTED live + total split             len=118 HTTP 422 {"accepted":false,"reasons":["only one of {F1.count}/{F1.count_live}/{F1.count_synthetic} per insight (G2)"]}
+== 8. present tense ==
+REJECTED records                        len=68 HTTP 422 {"accepted":false,"reasons":["present-tense 'records' is not allowed; verified insights are past tense (R4A-03)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED is recording                   len=58 HTTP 422 {"accepted":false,"reasons":["word 'recording' is not in the allowed vocabulary","word 'recording' may not come right before a rendered value","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED cloud requests clause          len=108 HTTP 422 {"accepted":false,"reasons":["present-tense 'requests' is not allowed; verified insights are past tense (R4A-03)","clause 2 has no value: free prose is not allowed in an insight (G6)"]}
+REJECTED polls                          len=82 HTTP 422 {"accepted":false,"reasons":["word 'polls' is not in the allowed vocabulary","present-tense 'polls' is not allowed; verified insights are past tense (R4A-03)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+== 9. cloud as subject / direction ==
+REJECTED cloud recorded                 len=56 HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED for the cloud fronted          len=70 HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED cloud service recorded         len=62 HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED to the cloud                   len=68 HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+== 10. multiple facts ==
+ACCEPTED F1+F2+F3 separate (control)    len=168 HTTP 200 {"accepted":true,"insight":{"id":"I44","source":"ai","facts":"F1,F2,F3","text":"Telltale recorded 84 signed receipts for the cloud on 7 nights. unknown-1 was seen on 12 trips across 4 days. An unknown device (uid 271) made 20 location requests.","verified":"numbers-and-receipts","synthetic":true,"evidence":"mixed","chain_head":453,"receipts":"#337-#438","stale":false,"ts_ms":1796725929356}}
+REJECTED F1 and F2 joined by and        len=90 HTTP 422 {"accepted":false,"reasons":["an F2/F3 value may not share a sentence with 'cloud' (G4)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+ACCEPTED F2 ; F3 one sentence           len=75 HTTP 200 {"accepted":true,"insight":{"id":"I45","source":"ai","facts":"F2,F3","text":"unknown-1 was seen on 12 trips; unknown-dongle made 20 location requests.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":453,"receipts":"","stale":false,"ts_ms":1796725929520}}
+REJECTED F1 colon F3                    len=86 HTTP 422 {"accepted":false,"reasons":["an F2/F3 value may not share a sentence with 'cloud' (G4)"]}
+REJECTED F2 twice                       len=82 HTTP 422 {"accepted":false,"reasons":["{F2.trips} is used twice (one value, one mention)"]}
+REJECTED F1 twice                       len=102 HTTP 422 {"accepted":false,"reasons":["{F1.count} is used twice (one value, one mention)","only one of {F1.count}/{F1.count_live}/{F1.count_synthetic} per insight (G2)"]}
+REJECTED F3 sent to cloud               len=62 HTTP 422 {"accepted":false,"reasons":["an F2/F3 value may not share a sentence with 'cloud' (G4)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED F2 tag as F3 device            len=39 HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+== 11. other structure ==
+ACCEPTED no final period                len=68 HTTP 200 {"accepted":true,"insight":{"id":"I46","source":"ai","facts":"F1","text":"Telltale recorded 84 signed receipts for the cloud on 7 nights","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":453,"receipts":"#337-#438","stale":false,"ts_ms":1796725930067}}
+REJECTED double final period            len=70 HTTP 422 {"accepted":false,"reasons":["value {F1.nights} must stand alone (no sign, hyphen or letter touching it)","clause 2 is empty or punctuation only (R4A-06)"]}
+REJECTED comma tail                     len=70 HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED paren prose                    len=68 HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED hyphen join                    len=73 HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED window twice                   len=170 HTTP 422 {"accepted":false,"reasons":["{F1.window_start_h} is used twice (one value, one mention)","{F1.window_end_h} is used twice (one value, one mention)","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED brace in word                  len=80 HTTP 422 {"accepted":false,"reasons":["value {F1.nights} must stand alone (no sign, hyphen or letter touching it)","value {F1.nights} must stand alone (no sign, hyphen or letter touching it)","{F1.nights} is used twice (one value, one mention)","word '(a value)' may not come right before a rendered value","clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED unclosed cite                  len=84 HTTP 422 {"accepted":false,"reasons":["malformed receipt citation","insight could not be parsed to the end by the grammar (R4A-01)"]}
+REJECTED duplicate text key             len=65 HTTP 400 {"ok":false,"error":"Expected {\"text\":\"...\"} (ASCII, <= 600 chars)"}
+== 12. positive controls (should be ACCEPTED) ==
+ACCEPTED control total+mods             len=174 HTTP 200 {"accepted":true,"insight":{"id":"I47","source":"ai","facts":"F1","text":"Between midnight and 5 am, Telltale recorded 84 signed receipts for the cloud service on 7 nights (receipts #337 to #438).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":453,"receipts":"#337-#438","stale":false,"ts_ms":1796725930836}}
+ACCEPTED control from receipt           len=101 HTTP 200 {"accepted":true,"insight":{"id":"I48","source":"ai","facts":"F1","text":"Telltale recorded 84 signed receipts for the cloud on 7 nights (from receipt #337).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":453,"receipts":"#337-#438","stale":false,"ts_ms":1796725930922}}
+ACCEPTED control F2                     len=77 HTTP 200 {"accepted":true,"insight":{"id":"I49","source":"ai","facts":"F2","text":"An unknown tag (unknown-1) was seen on 12 trips across 4 days.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":453,"receipts":"","stale":false,"ts_ms":1796725931037}}
+ACCEPTED control F3                     len=59 HTTP 200 {"accepted":true,"insight":{"id":"I50","source":"ai","facts":"F3","text":"An unknown device (uid 271) made 20 location requests.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":453,"receipts":"","stale":false,"ts_ms":1796725931143}}
+ACCEPTED control device path            DEV {"accepted":true,"insight":{"id":"I51","source":"ai","facts":"F1","text":"Telltale recorded 84 signed receipts for the cloud on 7 nights.","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":453,"receipts":"#337-#438","stale":false,"ts_ms":1796725931210}}
+probe3 done
+### exit=0 (6 s)
