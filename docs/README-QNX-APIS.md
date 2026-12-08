@@ -85,6 +85,7 @@ Local device and IPC gates use kernel-supplied credentials. Effective UID 200 id
 | API | Classification | File | Function(s) | What It Does in Telltale |
 | :--- | :--- | :--- | :--- | :--- |
 | `procmgr_event_notify()` (`PROCMGR_EVENT_PROCESS_DEATH`) | QNX-specific | `telltale/qnx/src/tt_super.c` | `arm_death_pulses()` | Registers a QNX kernel process-death pulse. The supervisor reaps children and decides when to respawn them. A first death is eligible for immediate respawn, repeated rapid deaths back off, and a bounded receive timeout also wakes the loop. |
+| `slogf()` | QNX-specific | `telltale/qnx/src/locd.c` | `slog_outcome()`, `request_obd_unblock()`, `request_loosening()` | Native QNX system logging (`_SLOG_INFO`) for in-car confirmation prompts and outcomes. |
 | `fork()` / `execv()` / `waitpid()` | Plain POSIX | `telltale/qnx/src/tt_super.c`<br>`telltale/qnx/src/detect.c` | `spawn_child()`, `exec_child()`, `reap_children()`<br>`main()` (forks key-holding verifier at uid 291) | Spawns and reaps the 13 supervised Telltale processes in `tt_super`, and separates the HMAC key-holding verifier from the parser in `tt_detect`. |
 | `kill()` | Plain POSIX | `telltale/qnx/src/tt_super.c` | `handle_super_msg()`, `stop_children()` | `tt_super.c:handle_super_msg()` signals `locd` with `SIGKILL` for the guardian-kill demo; `stop_children()` sends `SIGTERM` during shutdown. Signal delivery and process-death notification are separate steps. |
 | `fork()` / `pipe()` / `close()` | Plain POSIX | `telltale/qnx/src/detect.c` | `main()` | `detect.c:main()` sets up private request and response pipes for its forked verifier. The verifier holds the ledger key under UID 291; the parser uses UID 290. |
@@ -119,7 +120,7 @@ Telltale assigns `SCHED_FIFO` priorities in `telltale/qnx/include/telltale.h`: `
 
 To keep this inventory accurate to the code on this branch:
 
-- **`slog` / `slogf` / `slog2`**: Not used; daemons log to `stderr` or append-only log files (`/data/telltale/detect.log`, `/data/telltale/events.jsonl`).
+- **`slog2_register()`**: Not used (`locd.c` uses `slogf()` from `<sys/slog.h>` for confirmation prompts and outcomes; other daemons log to `stderr` or append-only log files).
 - **`devctl()`**: Not used; custom control operations use `_IO_MSG` (`locd.c:msg_device`, `clients.c:report_sos_e2e`) and text writes to `/dev/location-ctl`, `/dev/location-confirm`, `/dev/obd`, and `/dev/detect-verify`.
 - **`pthread_setschedparam()`**: Not called directly; thread priorities are set via `pthread_attr_setsched*()` at creation and process priorities via `sched_setscheduler()`.
 - **HMAC-SHA256 receipt signing (`telltale/qnx/src/ledger.c`)**: Implemented in plain C (linked with `qnx_core/src/sha256.c`), not a QNX OS API, so it is omitted from the QNX API tables above.

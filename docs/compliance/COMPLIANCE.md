@@ -14,19 +14,19 @@ Legend: ✅ satisfied (with evidence) · 🟡 in progress · ⏳ due later · �
 | A2 | Not resident in a prohibited/OFAC-sanctioned country | ✅ | Operator resides in the Philippines (not in the rules' list or comprehensively sanctioned), confirmed Dec 4 |
 | A3 | Not an employee/agent/family of BlackBerry, QNX, Devpost or a judge | ✅ | Operator confirmed none, Dec 4 |
 | A4 | No financial or preferential support or commercial license from the sponsor (§4) | ✅ | Free non-commercial QNX Everywhere SDP license only |
-| A5 | One submission; registered on Devpost ("Join hackathon") | ✅ | Operator confirmed registered, Dec 4 |
+| A5 | One submission; registered on Devpost ("Join hackathon") | ✅ | Operator confirmed registration and plans one submission in Automotive & Mobility (the official rules allow multiple distinct submissions; one submission is a project choice) |
 
 ## B. Project requirements (§4)
 
 | # | Requirement | Status | Evidence / action |
 |---|---|---|---|
-| B1 | Working software that runs on QNX 8.0 (QEMU allowed) | 🟡 | `telltale/qnx/` runs on QNX 8.0 aarch64le in QEMU; spike proven in `playground/telltale/RESULTS.md` |
+| B1 | Working software that runs on QNX 8.0 (QEMU allowed) | 🟡 | `telltale/qnx/` runs on QNX 8.0 aarch64le in QEMU; target B test runs recorded in `telltale/qnx/test/R4_RESULTS.md` and `telltale/qnx/test/logs/r4fix/10-run_ai.log` (early spike in `playground/telltale/RESULTS.md`); final release/recording-target check pending |
 | B2 | Category: **Automotive & Mobility** (software-defined vehicle) | ✅ | Decided Dec 4 |
 | B3 | Installs and runs consistently, and **functions as depicted** in the video and text | ⏳ | Final QA rehearsal from a clean clone on Dec 12; video recorded only from the real build |
-| B4 | New work created Nov 2 – Dec 15, 2026 | ✅ | Repo created Dec 2, 2026; all commits dated in the window |
-| B5 | Third-party SDKs/APIs/data used only as their terms allow | 🟡 | Optional AI explainer uses the Google Gemini API (free tier); only fixed labels and counts are sent, and QNX checks every sentence against a fixed vocabulary before it is shown; npm deps are MIT/BSD/Apache/ISC and self-hosted fonts are SIL OFL 1.1 (list in `telltale/web/THIRD_PARTY_NOTICES.md`); **all location, BLE and OBD data is synthetic**; no scraped data |
-| B6 | Original work, solely owned, no IP violation (§4 IP, §7) | ✅ (AI use confirmed OK by QNX, Dec 5; keep the disclosure) | No copied code beyond licensed deps; original SVG art; no brand logos. **AI-assisted development: see ❓E1** |
-| B7 | Open-source use builds upon and enhances, and complies with licenses | 🟡 | Track in `THIRD_PARTY_NOTICES.md` |
+| B4 | New work created Nov 2 – Dec 15, 2026 | ✅ | This repository's Git history shows commits dated Dec 2–8, 2026 within the submission window (the official rules also permit significant in-window updates to older projects) |
+| B5 | Third-party SDKs/APIs/data used only as their terms allow | 🟡 | Optional AI explainer via the Google Gemini API (free tier) is planned/pending the authorized live check; only fixed labels and counts are sent in the planned integration, and free-tier prompts may be used by the provider. QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown. npm deps are MIT/BSD/Apache/ISC and self-hosted fonts are SIL OFL 1.1 (listed in `telltale/web/THIRD_PARTY_NOTICES.md`); **all location, BLE and OBD data is synthetic**; no scraped data |
+| B6 | Original work, solely owned, no IP violation (§4 IP, §7) | ✅ (AI use confirmed OK by QNX, Dec 5; keep the disclosure) | Telltale application and artwork are project originals. Third-party code, tooling adaptations, dependencies and fonts are identified with their licenses; no brand logos. **AI-assisted development: see ✅E1** |
+| B7 | Open-source use builds upon and enhances, and complies with licenses | 🟡 | Tracked in `telltale/web/THIRD_PARTY_NOTICES.md` and the QEMU script acknowledgement in root `README.md` |
 | B8 | No malicious code (§7) | ✅ | The "non-compliant app", "tracker dongle" and "tamper demo" are benign simulations inside our own processes, labelled as such |
 
 ## C. Submission requirements (§4)
@@ -34,11 +34,11 @@ Legend: ✅ satisfied (with evidence) · 🟡 in progress · ⏳ due later · �
 | # | Requirement | Status | Evidence / action |
 |---|---|---|---|
 | C1 | Public GitHub repo with all source, assets and instructions | ⏳ | Make `SnappyRon/qnx-self-healing-cockpit` public before submitting (consider renaming to `telltale`) |
-| C2 | OSI license **detected in the GitHub About section** | ✅ | MIT `LICENSE` at the root; verify the About panel shows "MIT" once public |
+| C2 | OSI license **detected in the GitHub About section** | 🟡 | Root MIT `LICENSE` is checked in; verify the GitHub About panel shows "MIT" once public |
 | C3 | Repo **shows it genuinely builds/runs on QNX 8.0** (not just named) | 🟡 | Makefile using `qcc -Vgcc_ntoaarch64le`, QNX headers/APIs, a test script with real on-target output |
 | C4 | Build and run instructions: **QNX version, target, toolchain** | ⏳ | README: QNX SDP 8.0, QEMU aarch64le (TCG) via mkqnximage, qcc/gcc_ntoaarch64le, host macOS + Linux container |
 | C5 | Text description of features and functionality | ⏳ | Devpost write-up (Dec 12–13) |
-| C6 | **Evidence of QNX use:** identify files, functions and output | ⏳ | README table: file → function → QNX API (resmgr_attach, iofunc_client_info_ext, name_attach/MsgSendPulse, ClockCycles, procmgr_ability, spawn…) |
+| C6 | **Evidence of QNX use:** identify files, functions and output | 🟡 | Root `README.md` table maps file:function → QNX API (`resmgr_attach`, `iofunc_client_info_ext`, `name_attach`/`MsgSendPulsePtr`, `slogf`, `ClockCycles`, `procmgr_ability`, supervision via `tt_super.c:arm_death_pulses()` and native process-death notification, POSIX `fork`/`execv` for launching children); target output in `telltale/qnx/test/R4_RESULTS.md`; carry QNX inventory into Devpost description |
 | C7 | Video **under 3 min**, public on YouTube, **shows it running on the target** | ⏳ | Show the QEMU QNX console (`pidin`, `ls /dev/location*`) alongside the dashboard |
 | C8 | Video has **no third-party trademarks** and no copyrighted music/material | ⏳ | No car-brand names or logos, no "AirTag"/Apple, no news-site logos or screenshots. Say "a carmaker" and "Bluetooth tracker tags". Music: none or royalty-free with a licence saved |
 | C9 | English | ✅ | |
@@ -53,15 +53,15 @@ Legend: ✅ satisfied (with evidence) · 🟡 in progress · ⏳ due later · �
 |---|---|---|
 | Stage 1 (fits theme, uses required SDK) | SDV privacy/safety on QNX 8.0 | On-target video and source |
 | Technological implementation | Resource managers, kernel-verified identity, pulses at FIFO priority, supervision, signed ledger | Test results in the repo; real output |
-| Design | A complete product experience: X-ray, phone view, controls, receipts, discreet alerts | Polished dashboard; coherent story |
-| Potential impact | Real problem (NYT 2023, state laws CA/LA/NY); **why a real-time foundation**: SOS release that preempts everything, fail-closed restart, kernel-enforced isolation | Measured (emulated) crash-release latency, restart test |
-| Innovation & AI creativity | The car proves what left it (ledger); AI detective over the ledger, BLE and OBD logs; non-obvious use of resource managers | Working AI explanations (Claude API) with the rules fallback |
+| Design | A complete product experience: X-ray, Screen view, controls, receipts, discreet alerts | Polished dashboard; coherent story |
+| Potential impact | Real problem (NYT 2023, state laws CA/LA/NY); **why a real-time foundation**: fixed-priority crash IPC and measured emulated SOS release, fail-closed restart, kernel-enforced isolation | Measured (emulated) crash-release latency, restart test |
+| Innovation & AI creativity | The guardian signs records of disclosure leases and summarizes refusals; AI detective over the ledger, BLE and OBD logs; non-obvious use of resource managers | Optional Google Gemini API after the approved live check, with a QNX rules fallback |
 | Bonus: QNX-specific tech | Native message passing, resource managers, microkernel restart, real-time priorities, ability controls | README QNX-API table |
 
 ## E. Open questions, escalated to the Operator
 
 | # | Question | Why it matters | Captain's recommendation |
 |---|---|---|---|
-| ✅E1 | **RESOLVED Dec 5:** Devpost/QNX replied that AI use is OK, and recommend disclosing it (`clarification-reply.md`). Action: a clear AI-disclosure section in the README and the Devpost text. *History:* **AI-assisted development.** **Clarification email SENT by the Operator to support@devpost.com on Dec 4, 2026 (awaiting a reply; save it as `clarification-reply.md`).** The rules don't mention AI coding tools. They allow "technical assistance" if the submission is "the Entrant's ideas and creativity" and the Entrant "owns all rights" (§4 IP). Prize verification checks "the role of the potential winner in the creation" (§8) | Ambiguity, and §11 says entrants "must submit a written request for clarification" | (1) The Operator sends a short written clarification request to Devpost support (draft provided). (2) Disclose AI assistance honestly in the README. (3) The Operator keeps directing the product decisions and must be able to explain the design. |
+| ✅E1 | **RESOLVED Dec 5:** Devpost/QNX replied that AI use is OK, and recommend disclosing it (`clarification-reply.md`). Action: keep the clear AI-disclosure section in the README and Devpost text, and include approved plain-text Google Gemini API Devpost copy with the free-tier prompt-use note (pending the live check). *Dated history (Dec 4, 2026):* Operator emailed Devpost support for written clarification under §11; reply received Dec 5 and saved as `clarification-reply.md`. | Ambiguity under §4 IP / §8 prize verification / §11 | (1) Disclose AI assistance honestly in the README and Devpost text. (2) Keep the Operator directing product decisions and able to explain the design. |
 | ✅E2 | Eligibility A1–A3, A5 | Resolved Dec 4 | Confirmed by the Operator |
 | ❓E3 | Naming real companies/products in the **text** description (e.g. citing the NYT story, OEM privacy modes, patents as prior art) | Trademark rule applies to the video explicitly; nominative citation in text is normally fine | Cite in the README/Devpost text as references only, with no logos; keep the video brand-free |

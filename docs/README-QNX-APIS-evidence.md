@@ -353,6 +353,10 @@ This file provides the exact `grep`-matched source lines from `telltale/qnx/src/
 
 - `procmgr_event_notify()`:
   - `telltale/qnx/src/tt_super.c` (`arm_death_pulses()`): `if (procmgr_event_notify(PROCMGR_EVENT_PROCESS_DEATH, &ev) == -1) {`
+- `slogf()`:
+  - `telltale/qnx/src/locd.c` (`slog_outcome()`): `slogf(_SLOG_INFO, 0, "[Telltale] Request #%" PRIu64 " (%s) confirmed by the in-car control (uid %d)",`
+  - `telltale/qnx/src/locd.c` (`request_obd_unblock()`): `slogf(_SLOG_INFO, 0, "[Telltale] Unblock port device (uid %u)? Request #%" PRIu64 ". Confirm from the in-car control: ttctl confirm (expires in 15 s)",`
+  - `telltale/qnx/src/locd.c` (`request_loosening()`): `slogf(_SLOG_INFO, 0, "[Telltale] Turn tracking back on (%s)? Request #%" PRIu64 ". Confirm from the in-car control: ttctl confirm (expires in 15 s)",`
 - `fork()` / `execv()` / `waitpid()` (Plain POSIX):
   - `telltale/qnx/src/tt_super.c` (`spawn_child()`): `pid_t pid = fork();`
   - `telltale/qnx/src/tt_super.c` (`exec_child()`): `execv(path, args);`
@@ -446,4 +450,4 @@ Changes made after `grep`-verifying every row against `telltale/qnx/src/` and `t
    - Added `telltale/qnx/src/detect.c` (`/dev/detect`, `/dev/detect-insights`, `/dev/detect-verify`, `ConnectClientInfo`, `iofunc_open_default`, `resmgr_*`, `dispatch_*`, `MsgReply`, `_RESMGR_NOREPLY`, `procmgr_ability` in both forked verifier child and parent parser).
    - Added `/dev/location-ctl` (`TT_CONTROL`), `_IO_MSG` / `_IOMGR_PRIVATE_BASE` (`sos_msg.h`, `clients.c:report_sos_e2e`, `locd.c:attach_devices`, `locd.c:msg_device`), `TimerTimeout`, `ThreadCtl(_NTO_TCTL_RUNMASK)`, `ConnectDetach`, `MsgInfo`, `MsgRegisterEvent`, `SIGEV_MAKE_UPDATEABLE`, `SYSPAGE_ENTRY(qtime)->cycles_per_sec`, `pulse_attach`, `message_attach`, `message_connect`, `iofunc_unblock_default`, `iofunc_close_ocb_default`, `iofunc_client_info_ext`, `iofunc_client_info_ext_free`, `ClientInfoExtFree`, `resmgr_msgget`, and `c5_probe.c:start_web_client()` / `m2_probe.c:probe_b5_ipc()` / `tt_button.c` / `ai_probe.c` entries.
 5. **Verified absence of unused APIs**:
-   - Confirmed via `grep` that `slog`/`slogf`/`slog2`, `devctl`, and `pthread_setschedparam` do not appear anywhere in `telltale/qnx/src/` or `telltale/qnx/include/`.
+   - Confirmed via `grep` that `slog2_register()`, `devctl()`, and `pthread_setschedparam()` do not appear anywhere in `telltale/qnx/src/` or `telltale/qnx/include/` (`slogf()` is used in `locd.c` and is included in the QNX API tables).
