@@ -1915,18 +1915,18 @@ static void handle_ai_get(struct http_conn *c, enum job_kind kind, int64_t now_m
 
 /* Decodes the top-level "text" string of {"text":"..."} (JSON escapes \" \\ \/
  * \n \t \r and \u00XX). Any other key is ignored. Returns false if absent. */
+/* R3F-06 (Codex-1): the body must be exactly {"text":"<ASCII string>"} with
+ * optional whitespace: no other keys, no trailing data, no second "text". */
 static bool parse_insight_text(const char *body, size_t len, char *out, size_t cap)
 {
     const char *end = body + len;
-    const char *k = NULL;
-    for (const char *p = body; p + 7 <= end; ++p)
-        if (memcmp(p, "\"text\"", 6) == 0) {
-            k = p + 6;
-            break;
-        }
-    if (k == NULL)
+    const char *k = skip_ws(body, end);
+    if (k >= end || *k != '{')
         return false;
-    k = skip_ws(k, end);
+    k = skip_ws(k + 1, end);
+    if (end - k < 6 || memcmp(k, "\"text\"", 6) != 0)
+        return false;
+    k = skip_ws(k + 6, end);
     if (k >= end || *k != ':')
         return false;
     k = skip_ws(k + 1, end);
@@ -1939,6 +1939,9 @@ static bool parse_insight_text(const char *body, size_t len, char *out, size_t c
         unsigned char ch = (unsigned char)*p;
         if (ch == '"') {
             out[o] = '\0';
+            const char *t = skip_ws(p + 1, end);
+            if (t >= end || *t != '}' || skip_ws(t + 1, end) != end)
+                return false; /* exactly one key, then the closing brace */
             return o > 0;
         }
         if (ch < 0x20 || ch >= 0x7f)

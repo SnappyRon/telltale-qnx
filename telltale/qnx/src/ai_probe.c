@@ -2,6 +2,7 @@
  *
  *   tt_ai_probe shift <delta_ms>   move CLOCK_REALTIME by delta_ms
  *   tt_ai_probe local              print the car-local time (UTC+11)
+ *   tt_ai_probe uptime             print system uptime (CLOCK_MONOTONIC)
  *
  * The AI suite uses it to create a LIVE overnight cloud receipt (shift to
  * 00:30 local, let the cloud client read, shift back) and to re-seed on
@@ -26,8 +27,16 @@ int main(int argc, char **argv)
                (long long)ms_of_day, (long long)(ms_of_day / 3600000), (long long)(ms_of_day / 60000 % 60));
         return 0;
     }
+    if (argc == 2 && strcmp(argv[1], "uptime") == 0) {
+        /* R3r2-04: system uptime on the clock ble_sim uses (CLOCK_MONOTONIC). */
+        int64_t up = tt_ms(CLOCK_MONOTONIC);
+        if (up < 0)
+            return 1;
+        printf("monotonic_ms=%lld uptime_s=%lld\n", (long long)up, (long long)(up / 1000));
+        return 0;
+    }
     if (argc != 3 || strcmp(argv[1], "shift") != 0) {
-        fprintf(stderr, "usage: tt_ai_probe shift <delta_ms> | local\n");
+        fprintf(stderr, "usage: tt_ai_probe shift <delta_ms> | local | uptime\n");
         return 2;
     }
     char *end;

@@ -1,0 +1,58 @@
+### deploy of f0f1369 to target C 2026-12-08T00:38:11Z
+QNX_SSH_PORT=2224 QNX_TELEMETRY_PORT=9092
+
+> telltale-web@0.1.0 build
+> tsc --noEmit && vite build
+
+vite v6.4.6 building for production...
+transforming...
+
+./fonts/barlow-400.woff2 referenced in ./fonts/barlow-400.woff2 didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+./fonts/barlow-600.woff2 referenced in ./fonts/barlow-600.woff2 didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+./fonts/barlow-700.woff2 referenced in ./fonts/barlow-700.woff2 didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+./fonts/barlow-condensed-600.woff2 referenced in ./fonts/barlow-condensed-600.woff2 didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+./fonts/jetbrains-mono-400.woff2 referenced in ./fonts/jetbrains-mono-400.woff2 didn't resolve at build time, it will remain unchanged to be resolved at runtime
+✓ 21 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html  175.12 kB │ gzip: 43.08 kB
+✓ built in 150ms
+mode=unfollow sos_released=0 fix=0 lat=0.000000 lon=0.000000 kmh=0 trip=0 ignition=0
+navigation served=0 refused=0
+cloud served=0 refused=1
+insurer served=0 refused=0
+sos served=0 refused=0
+proof since_seq=0 refused=1 cloud_disclosures=0 verified=1
+proof_meta since_ts_ms=1796690293609
+Telltale running in QNX (locd + tt_httpd :9090 ready).
+### deploy exit=0
+### deployed checksums (target):
+3018756907 71064 locd
+2082592636 93584 tt_detect
+1114368895 69792 tt_httpd
+3448443550 53112 tt_super
+4257004123 33544 ttctl
+1968537419 25192 ble_sim
+3719729620 24104 tt_button
+1187999831 19008 tt_ai_probe
+2322581336 46923 run_ai.sh
+244687242 6278 run_r3fix.sh
+46796527 5390 run_proof.sh
+199099108 3593 r4_probe_codex.sh
+### build checksums (Mac):
+3018756907 71064 locd
+2082592636 93584 tt_detect
+1114368895 69792 tt_httpd
+3448443550 53112 tt_super
+4257004123 33544 ttctl
+1968537419 25192 ble_sim
+3719729620 24104 tt_button
+1187999831 19008 tt_ai_probe
+2322581336 46923 run_ai.sh
+244687242 6278 run_r3fix.sh
+46796527 5390 run_proof.sh
+199099108 3593 r4_probe_codex.sh

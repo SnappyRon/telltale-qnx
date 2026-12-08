@@ -1,0 +1,34 @@
+### suite=cd /data/telltale && ./r4_probe_codex.sh git 13c92c4 target C (ssh 2224) 2026-12-08T10:29:40Z
+REJECTED R3F-01 other actor               HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-01 reversed direction        HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-01 cloud sent                HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-01 requested as disclosure   HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-01 collected                 HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-01 person + citation         HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-01 device received requests  HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-01 F3 count to cloud         HTTP 422 {"accepted":false,"reasons":["an F2/F3 value may not share a sentence with 'cloud' (G4)","clause 1 does not match an allowed value pattern (subject verb value w
+REJECTED R3F-01 F1 count to tag           HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-01 F1 count to device        HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-02 nights as count           HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-02 days as trips             HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-02 component + total         HTTP 422 {"accepted":false,"reasons":["only one of {F1.count}/{F1.count_live}/{F1.count_synthetic} per insight (G2)","clause 1 does not match an allowed value pattern (s
+REJECTED R3F-02 F1 and F2 one sentence    HTTP 422 {"accepted":false,"reasons":["an F2/F3 value may not share a sentence with 'cloud' (G4)","clause 1 does not match an allowed value pattern (subject verb value w
+REJECTED R3F-02 bound                     HTTP 422 {"accepted":false,"reasons":["word 'most' is not in the allowed vocabulary","word 'most' may not come right before a rendered value","clause 1 does not match an
+REJECTED R3F-03 window without nights     HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-03 window without nights 2   HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-03 front-loaded recency      HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-03 front-loaded night        HTTP 422 {"accepted":false,"reasons":["time word 'night' in an insight with a rendered value (no rates, G3)","clause 1 does not match an allowed value pattern (subject v
+REJECTED R3F-03 parking frame             HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-03 later clause              HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)","clause 2 has no value: free prose is not a
+REJECTED R3F-04 your location             HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-04 your car's location       HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-04 a person                  HTTP 422 {"accepted":false,"reasons":["word 'partner' is not in the allowed vocabulary","clause 1 does not match an allowed value pattern (subject verb value window cita
+REJECTED R3F-04 still tracking            HTTP 422 {"accepted":false,"reasons":["word 'tracking' is not in the allowed vocabulary","clause 1 has no value: free prose is not allowed in an insight (G6)","clause 2 
+REJECTED R3F-05 literal genuine receipt   HTTP 422 {"accepted":false,"reasons":["literal receipt numbers are not allowed; cite [#{F1.seq_from}] or [#{F1.seq_to}]","clause 1 does not match an allowed value patter
+REJECTED R3F-05 same receipt twice        HTTP 422 {"accepted":false,"reasons":["{F1.seq_from} is used twice (one value, one mention)","clause 1 does not match an allowed value pattern (subject verb value window
+REJECTED R3F-05 range of one receipt      HTTP 422 {"accepted":false,"reasons":["{F1.seq_from} is used twice (one value, one mention)","receipt range must run from the lower to the higher receipt (G5)","clause 1
+REJECTED R3F-05 bare receipt field        HTTP 422 {"accepted":false,"reasons":["clause 1 does not match an allowed value pattern (subject verb value window citation)"]}
+REJECTED R3F-06 signed literal            HTTP 422 {"accepted":false,"reasons":["literal receipt numbers are not allowed; cite [#{F1.seq_from}] or [#{F1.seq_to}]","malformed receipt citation","clause 1 does not 
+REJECTED R3F-06 spaced literal            HTTP 422 {"accepted":false,"reasons":["literal receipt numbers are not allowed; cite [#{F1.seq_from}] or [#{F1.seq_to}]","malformed receipt citation","clause 1 does not 
+probe done
+### exit=0 (2 s)
