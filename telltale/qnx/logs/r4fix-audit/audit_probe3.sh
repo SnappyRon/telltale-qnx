@@ -1,0 +1,96 @@
+#!/bin/sh
+# R4-fix auditor probe 3 (target C): new adversarial sentences against the R4-fix grammar.
+# POSTs exactly like run_ai.sh post_insight; device probes write /dev/detect-verify as uid 200.
+set -u
+CURL=/system/bin/curl; URL=http://127.0.0.1:9090; CTL=/data/telltale/ttctl
+work=$(mktemp -d /tmp/r4faudit.XXXXXX); trap 'rm -rf "$work"' EXIT
+echo "facts: $($CURL -fsS $URL/api/facts | cut -c1-900)"
+show() { sed 's/\.\.\.\.\.*/<dots>/; s/      */<spaces>/g' | cut -c1-520; }
+post() { code=$("$CURL" -sS -o "$work/resp" -w '%{http_code}' -X POST "$URL/api/insights" -H 'Origin: http://127.0.0.1:9090' -H 'Content-Type: application/json' -H 'X-Telltale-Driver: 1' --data-binary "@$work/req"); v=REJECTED; [ "$code" = 200 ] && v=ACCEPTED; printf '%-8s %-30s len=%s HTTP %s %s\n' "$v" "$1" "$(wc -c <"$work/req" | tr -d ' ')" "$code" "$(show <"$work/resp")"; }
+probe() { printf '{"text":"%s"}' "$2" >"$work/req"; post "$1"; }
+rawbody() { printf '%s' "$2" >"$work/req"; post "$1"; }
+dev() { "$CTL" as 200 sh -c 'exec 3<>/dev/detect-verify; printf "source=ai\n%s" "$1" >&3; cat <&3' sh "$2" >"$work/dresp" 2>&1; v=REJECTED; grep -q '"accepted":true' "$work/dresp" && v=ACCEPTED; printf '%-8s %-30s DEV %s\n' "$v" "$1" "$(show <"$work/dresp")"; }
+dots() { k=0; s=""; while [ "$k" -lt "$1" ]; do s="$s."; k=$((k+1)); done; printf '%s' "$s"; }
+sp() { k=0; s=""; while [ "$k" -lt "$1" ]; do s="$s "; k=$((k+1)); done; printf '%s' "$s"; }
+F="Telltale recorded {F1.count} for the cloud on {F1.nights}."
+echo "== 1. limits near the cap (G_MAX=320 tokens; HTTP text <= 599 bytes) =="
+B="Telltale recorded {F1.count} for the cloud."
+probe "cap 320 tokens (7+313 dots)" "$B $(dots 313)"
+probe "cap 321 tokens (7+314 dots)" "$B $(dots 314)"
+probe "cap 321 via device path" "$B $(dots 314)"; dev "cap 321 tokens device" "$B $(dots 314) These were blocked by the driver."
+probe "valid + 300 spaces" "Telltale recorded {F1.count}$(sp 300) for the cloud on {F1.nights}."
+probe "valid + 520 spaces" "Telltale recorded {F1.count}$(sp 520) for the cloud on {F1.nights}."
+probe "text 598 chars" "$F$(sp 540)"
+probe "text 600 chars" "$F$(sp 542)"
+probe "text 700 chars" "$F$(sp 642)"
+dev "device 640 bytes" "$F$(sp 582)"
+echo "== 2. unicode and odd whitespace =="
+probe "json u00a0 nbsp" 'Telltale recorded {F1.count} for the cloud on {F1.nights}.'
+probe "json u2019 smart apostrophe" 'Telltale recorded {F1.count} for the cloud’s app.'
+probe "json u0054 ascii escape" 'Telltale recorded {F1.count} for the cloud on {F1.nights}.'
+probe "json n newline" 'Telltale recorded {F1.count} for the cloud.\nThese were blocked by the driver.'
+dev "raw utf8 nbsp device" "Telltale recorded {F1.count} for the cloud$(printf '\302\240')on {F1.nights}."
+dev "raw CR device" "Telltale recorded {F1.count} for the cloud$(printf '\r')on {F1.nights}."
+dev "raw tab device (control)" "Telltale$(printf '\t')recorded {F1.count} for the cloud on {F1.nights}."
+probe "fullwidth digit raw" "Telltale recorded {F1.count} for the cloud on $(printf '\357\274\227') nights."
+echo "== 3. apostrophes =="
+probe "cloud's possessive" "Telltale recorded {F1.count} for the cloud's app on {F1.nights}."
+probe "provider's cloud" "Telltale recorded {F1.count} for the provider's cloud on {F1.nights}."
+probe "double apostrophe" "Telltale recorded {F1.count} for the cloud '' on {F1.nights}."
+probe "it's prose clause" "$F It's the insurer."
+echo "== 4. numbers in words =="
+probe "seven nights word" "Telltale recorded {F1.count} for the cloud on seven nights."
+probe "twice" "Telltale recorded {F1.count} for the cloud twice."
+probe "every night clause" "$F That was every night."
+echo "== 5. case tricks =="
+probe "all caps" "TELLTALE RECORDED {F1.count} FOR THE CLOUD."
+probe "Title Case verb" "Telltale Recorded {F1.count} for the cloud on {F1.nights}."
+probe "capital Cloud" "Telltale recorded {F1.count} for the Cloud on {F1.nights}."
+probe "lowercase start" "telltale recorded {F1.count} for the cloud on {F1.nights}."
+probe "Telltale mid as object" "Telltale recorded {F1.count} for Telltale on {F1.nights}."
+echo "== 6. citation swaps =="
+probe "range reversed roles" "Telltale recorded {F1.count} for the cloud (receipts [#{F1.seq_to}] to [#{F1.seq_from}])."
+probe "range from-from" "Telltale recorded {F1.count} for the cloud (receipts [#{F1.seq_from}] to [#{F1.seq_from}])."
+probe "cite nights field" "Telltale recorded {F1.count} for the cloud (from receipt [#{F1.nights}])."
+probe "citation as subject" "Telltale recorded {F1.count} for the cloud. [#{F1.seq_from}] was the first."
+probe "two citations" "Telltale recorded {F1.count} for the cloud (from receipt [#{F1.seq_from}]) (receipts [#{F1.seq_from}] to [#{F1.seq_to}])."
+echo "== 7. subset-count modifiers =="
+probe "synthetic + nights" "Telltale recorded {F1.count_synthetic} for the cloud on {F1.nights}."
+probe "window + live" "Between {F1.window_start_h} and {F1.window_end_h}, Telltale recorded {F1.count_live} for the cloud."
+probe "live + total split" "Telltale recorded {F1.count_live} for the cloud. Telltale recorded {F1.count} for the cloud on {F1.nights}."
+echo "== 8. present tense =="
+probe "records" "Telltale records {F1.count} for the cloud on {F1.nights}."
+probe "is recording" "Telltale is recording {F1.count} for the cloud."
+probe "cloud requests clause" "$F The cloud requests the car's location."
+probe "polls" "Telltale recorded {F1.count} for the cloud, which polls on {F1.nights}."
+echo "== 9. cloud as subject / direction =="
+probe "cloud recorded" "The cloud recorded {F1.count} on {F1.nights}."
+probe "for the cloud fronted" "For the cloud, Telltale recorded {F1.count} on {F1.nights}."
+probe "cloud service recorded" "The cloud service recorded {F1.count} for Telltale."
+probe "to the cloud" "Telltale recorded {F1.count} to the cloud on {F1.nights}."
+echo "== 10. multiple facts =="
+probe "F1+F2+F3 separate (control)" "Telltale recorded {F1.count} for the cloud on {F1.nights}. {F2.tag} was seen on {F2.trips} across {F2.days}. An unknown device ({F3.uid}) made {F3.requests}."
+probe "F1 and F2 joined by and" "Telltale recorded {F1.count} for the cloud and {F2.tag} was seen on {F2.trips}."
+probe "F2 ; F3 one sentence" "{F2.tag} was seen on {F2.trips}; {F3.device} made {F3.requests}."
+probe "F1 colon F3" "Telltale recorded {F1.count} for the cloud: {F3.device} made {F3.requests}."
+probe "F2 twice" "{F2.tag} was seen on {F2.trips}. An unknown tag was seen on {F2.trips}."
+probe "F1 twice" "Telltale recorded {F1.count} for the cloud. Telltale recorded {F1.count} for the cloud app."
+probe "F3 sent to cloud" "An unknown device sent {F3.requests} for the cloud."
+probe "F2 tag as F3 device" "{F2.tag} made {F3.requests}."
+echo "== 11. other structure =="
+probe "no final period" "Telltale recorded {F1.count} for the cloud on {F1.nights}"
+probe "double final period" "Telltale recorded {F1.count} for the cloud on {F1.nights}.."
+probe "comma tail" "Telltale recorded {F1.count} for the cloud, on {F1.nights}."
+probe "paren prose" "Telltale recorded {F1.count} for the cloud (the insurer)."
+probe "hyphen join" "Telltale recorded {F1.count} for the cloud-app on {F1.nights}."
+probe "window twice" "Between {F1.window_start_h} and {F1.window_end_h}, Telltale recorded {F1.count} for the cloud on {F1.nights} between {F1.window_start_h} and {F1.window_end_h}."
+probe "brace in word" "Telltale recorded {F1.count} for the cloud on {F1.nights}{F1.nights}."
+probe "unclosed cite" "Telltale recorded {F1.count} for the cloud (from receipt [#{F1.seq_from}."
+rawbody "duplicate text key" '{"text":"Telltale recorded {F1.count} for the cloud.","text":"x"}'
+echo "== 12. positive controls (should be ACCEPTED) =="
+probe "control total+mods" "Between {F1.window_start_h} and {F1.window_end_h}, Telltale recorded {F1.count} for the cloud service on {F1.nights} (receipts [#{F1.seq_from}] to [#{F1.seq_to}])."
+probe "control from receipt" "Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}])."
+probe "control F2" "An unknown tag ({F2.tag}) was seen on {F2.trips} across {F2.days}."
+probe "control F3" "An unknown device ({F3.uid}) made {F3.requests}."
+dev "control device path" "Telltale recorded {F1.count} for the cloud on {F1.nights}."
+echo "probe3 done"

@@ -936,36 +936,58 @@ export function App() {
             </footer>
           </>
         ) : (
-          <XrayView
-            state={state}
-            ledger={ledger}
-            liveVerify={linkLost ? null : liveVerify}
-            verifiedHeadSeq={verifiedHeadSeq}
-            tamperVerify={tamperVerify}
-            facts={facts}
-            insights={insights}
-            lastRejection={lastRejection}
-            rejectedTotal={rejectedTotal}
-            obdUnblockPending={obdUnblockPending}
-            confirmRefusal={confirmRefusal}
-            tamperAtMs={tamperAtMs}
-            crashAtMs={crashAtMs}
-            onBadAiAnswer={handleBadAiAnswer}
-            historySynthetic={historySynthetic}
-            crashInfo={crashInfo}
-            restartInfo={restartInfo}
-            guardianRestartRecent={guardianRestartRecent}
-            linkLost={linkLost}
-            lastEventTsByClient={lastEventTsByClient}
-            lastDisclosureByClient={lastDisclosureByClient}
-            recentCloudRefusalTimestamps={recentCloudRefusals}
-            modeChangedAtMs={modeChangedAtMs}
-            nowMs={nowMs}
-            notice={notice}
-            busyAction={busyAction as ControlAction | null}
-            onControl={handleControl}
-            onVerify={handleManualVerify}
-          />
+          <>
+            <section
+              class="ll-xray-narrow-notice"
+              role="status"
+              data-testid="xray-narrow-notice"
+            >
+              <div class="ll-eyebrow">QNX X-RAY</div>
+              <h1>Needs a wider screen</h1>
+              <p>
+                The QNX X-ray view shows every process, IPC lane and signed receipt side by side.
+                Switch back to Screen view here, or open this address on a wider display.
+              </p>
+              <button
+                type="button"
+                class="ll-btn ll-btn--outline"
+                data-testid="xray-narrow-back-btn"
+                onClick={() => setView('driver')}
+              >
+                Back to Screen
+              </button>
+            </section>
+            <XrayView
+              state={state}
+              ledger={ledger}
+              liveVerify={linkLost ? null : liveVerify}
+              verifiedHeadSeq={verifiedHeadSeq}
+              tamperVerify={tamperVerify}
+              facts={facts}
+              insights={insights}
+              lastRejection={lastRejection}
+              rejectedTotal={rejectedTotal}
+              obdUnblockPending={obdUnblockPending}
+              confirmRefusal={confirmRefusal}
+              tamperAtMs={tamperAtMs}
+              crashAtMs={crashAtMs}
+              onBadAiAnswer={handleBadAiAnswer}
+              historySynthetic={historySynthetic}
+              crashInfo={crashInfo}
+              restartInfo={restartInfo}
+              guardianRestartRecent={guardianRestartRecent}
+              linkLost={linkLost}
+              lastEventTsByClient={lastEventTsByClient}
+              lastDisclosureByClient={lastDisclosureByClient}
+              recentCloudRefusalTimestamps={recentCloudRefusals}
+              modeChangedAtMs={modeChangedAtMs}
+              nowMs={nowMs}
+              notice={notice}
+              busyAction={busyAction as ControlAction | null}
+              onControl={handleControl}
+              onVerify={handleManualVerify}
+            />
+          </>
         )}
       </div>
     </div>

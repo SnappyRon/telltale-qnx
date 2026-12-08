@@ -1,0 +1,21 @@
+### final state of C: archive audit runtime (probe insights) and restart fresh 2026-12-08T10:43:42Z
+Telltale stopped.
+unfollow
+
+archived to /data/telltale/archive-auditor-r4fix-final-1796726623
+--- after restart 2026-12-08T10:44:00Z ---
+15
+mode=unfollow sos_released=0 fix=1 lat=-33.869620 lon=151.208410 kmh=29 trip=2 ignition=1
+proof since_seq=0 refused=1 cloud_disclosures=0 verified=1
+proof_meta since_ts_ms=1796726623602
+1817670521 93592 /data/telltale/tt_detect
+3018756907 71064 /data/telltale/locd
+--- GET http://localhost:9092/api/state ---
+2:"mode":"unfollow"
+57:"last_crash":null
+61:"cloud_disclosures":0
+--- GET http://localhost:9092/api/insights ---
+{"insights":[{"id":"R2","source":"rules","facts":"F2","text":"Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag (unknown-1) was seen on 7 trips over 3 days.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":3,"receipts":"","stale":false,"ts_ms":1796726640156},{"id":"R3","source":"rules","facts":"F3","text":"Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid 271) made 2 location requests; status: flagged.","verified":"numbers-and-receipt
+
+AI insights (source ai): 0
+released 2026-12-08T10:44:05Z -> /Users/ronalbert/qnx-targets/lock-archive/C-auditor-r4fix-1796726645
