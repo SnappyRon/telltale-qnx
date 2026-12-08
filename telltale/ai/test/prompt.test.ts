@@ -2,11 +2,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { normalizeTemplate, validateTemplate } from '../src/prompt.js';
+import { ACCEPTED_TEMPLATE, buildPrompt, normalizeTemplate, validateTemplate } from '../src/prompt.js';
 
 test('valid template with typed placeholders (no units after) passes', () => {
-  const template = 'Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}])';
-  const result = validateTemplate(template);
+  const result = validateTemplate(ACCEPTED_TEMPLATE);
   assert.strictEqual(result.valid, true);
 });
 
@@ -87,24 +86,37 @@ test('template with no fact reference fails', () => {
   assert.ok(result.reason?.includes('cites no fact'));
 });
 
-test('template exceeding 600 chars fails', () => {
-  // Template with valid placeholders but too long
-  const template = 'Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}]).'.repeat(10);
-  const result = validateTemplate(template);
-  assert.strictEqual(result.valid, false);
-  assert.ok(result.reason?.includes('600') || result.reason?.includes('character'));
+test('the prompt and local validator enforce an inclusive 400-character template cap', () => {
+  assert.match(buildPrompt([]), /Use at most 400 characters in the template/);
+  const atLimit = ACCEPTED_TEMPLATE.replace(' ', ' '.repeat(401 - ACCEPTED_TEMPLATE.length));
+  assert.equal(atLimit.length, 400);
+  assert.equal(validateTemplate(atLimit).valid, true);
+  assert.deepEqual(validateTemplate(atLimit.replace(' ', '  ')), {
+    valid: false, reason: 'Template exceeds 400 characters',
+  });
+});
+
+test('the prompt and local validator require an opening capital and a final period', () => {
+  assert.match(buildPrompt([]), /Start with a capital letter and end with a period/);
+  for (const text of [
+    't' + ACCEPTED_TEMPLATE.slice(1),
+    ACCEPTED_TEMPLATE.slice(0, -1),
+    ACCEPTED_TEMPLATE.slice(0, -1) + '!',
+  ]) {
+    assert.deepEqual(validateTemplate(text), {
+      valid: false, reason: 'Template must start with a capital letter and end with a period',
+    });
+  }
 });
 
 test('valid template with F2 and F3 placeholders passes', () => {
-  const template = 'unknown tag seen {F2.trips} over {F2.days}. device made {F3.requests}';
+  const template = 'An unknown tag was seen on {F2.trips} across {F2.days}. An unknown device made {F3.requests}.';
   const result = validateTemplate(template);
   assert.strictEqual(result.valid, true);
 });
 
 test('template with fact-based receipt citation [#{F1.seq_from}] passes', () => {
-  // "initial" instead of "first" (ordinals are rejected as number words)
-  const template = 'Initial receipt [#{F1.seq_from}] confirms {F1.count}';
-  const result = validateTemplate(template);
+  const result = validateTemplate(ACCEPTED_TEMPLATE);
   assert.strictEqual(result.valid, true);
 });
 
@@ -143,8 +155,8 @@ test('template with "all trackers" (deny-list exact phrase) fails', () => {
   assert.ok(result.reason?.includes('deny-list'));
 });
 test('normalization replaces common punctuation and spaces, then rejects remaining Unicode', () => {
-  const text = normalizeTemplate("  the car’s location\u00a0{F1.count}  ");
-  assert.equal(text, "the car's location {F1.count}");
+  const text = normalizeTemplate("  The car’s location\u00a0{F1.count}.  ");
+  assert.equal(text, "The car's location {F1.count}.");
   assert.equal(validateTemplate(text).valid, true);
   assert.equal(validateTemplate(normalizeTemplate('the car ★ {F1.count}')).valid, false);
 });

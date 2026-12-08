@@ -23,6 +23,9 @@ const DENY_PREFIX_REGEX = new RegExp(`\\b(?:${DENY_PREFIXES.join('|')})\\w*\\b`,
 const DENY_EXACT_REGEX = new RegExp(`\\b(?:${DENY_EXACT.map(w => w.replace(' ', '\\s+')).join('|')})\\b`, 'i');
 
 
+// Leave room for the referee to expand placeholders into rendered values.
+const MAX_TEMPLATE_LENGTH = 400;
+
 // R4 control template from telltale/qnx/test/run_ai.sh.
 export const ACCEPTED_TEMPLATE = "Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}]).";
 
@@ -34,7 +37,8 @@ const SYSTEM_PROMPT = [
   'An F1 total count may include an hour window after the nights clause as between {F1.window_start_h} and {F1.window_end_h}. State the nights whenever a count has an hour window.',
   'The total count may end with one of these citations: (from receipt [#{F1.seq_from}]) or (receipts [#{F1.seq_from}] to [#{F1.seq_to}]). Use seq_from for a single citation and both placeholders in order for a range. Keep the word from in the single citation.',
   'F2 grammar: An unknown tag was seen on {F2.trips} across {F2.days}. Use was seen on or was detected on. F3 grammar: An unknown device made {F3.requests}.',
-  'Use simple ASCII words and punctuation. Keep text under 600 characters. Use past tense. Omit literal digits, number words, coordinates, hedging, negation, labels, and rates. Avoid quote marks, empty clauses and punctuation runs.',
+  'Use at most ' + MAX_TEMPLATE_LENGTH + ' characters in the template. Start with a capital letter and end with a period.',
+  'Use simple ASCII words and punctuation. Use past tense. Omit literal digits, number words, coordinates, hedging, negation, labels, and rates. Avoid quote marks, empty clauses and punctuation runs.',
   'Accepted example for F1 (use only if F1 is listed): ' + JSON.stringify({ text: ACCEPTED_TEMPLATE }),
 ].join('\n');
 
@@ -70,7 +74,12 @@ export function normalizeTemplate(template: string): string {
 
 export function validateTemplate(template: string): { valid: true } | { valid: false; reason: string } {
   if (/[^\x20-\x7e]/.test(template)) return { valid: false, reason: 'Template must be printable ASCII' };
-  if (template.length > 600) return { valid: false, reason: 'Template exceeds 600 characters' };
+  if (template.length > MAX_TEMPLATE_LENGTH) {
+    return { valid: false, reason: 'Template exceeds ' + MAX_TEMPLATE_LENGTH + ' characters' };
+  }
+  if (!/^[A-Z]/.test(template) || !template.endsWith('.')) {
+    return { valid: false, reason: 'Template must start with a capital letter and end with a period' };
+  }
   if (/-?\d+\.\d{3,}/.test(template)) return { valid: false, reason: 'Template contains coordinates' };
 
   const withoutFields = template

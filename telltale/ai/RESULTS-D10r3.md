@@ -150,3 +150,70 @@ The prompt and fixtures were aligned to `tt/r4` at `13c92c4`. The offline tests 
 ```
 
 The separate strict TypeScript check for the tests also exited 0.
+
+### R4B-03 and R4B-04 follow-up
+
+The prompt and local validator use a 400-character cap before QNX expands placeholders. Tests cover 400 and 401 characters, lowercase starts, and missing or incorrect final punctuation. Verification was offline.
+
+`env -u GEMINI_API_KEY -u ANTHROPIC_API_KEY npm --offline test` exited 0.
+
+```text
+> telltale-ai@0.1.0 test
+> node --import tsx --test test/*.test.ts
+
+✔ Gemini stores the fake key only in its header and requests structured low-temperature JSON (15.044708ms)
+✔ fake key never escapes thrown strings on native errors, HTTP errors, redirects or malformed output (3.647125ms)
+✔ optional Claude transport has fixed origin and headers with no internal retries (0.250042ms)
+✔ Gemini key loading parses the exact dotenv assignment from temp files (1.0635ms)
+✔ projected fact prompt excludes untrusted strings, timestamps, UIDs and receipt IDs (4.054125ms)
+✔ malformed typed counts or enum values prevent any outbound provider request (2.494917ms)
+✔ only fixed QNX methods and paths are used across distinct configured origins, without redirects (1.647333ms)
+✔ QNX receives normalized ASCII and only one retry with classified 422 feedback (1.778167ms)
+✔ typed idle, malformed/echoed output, and invalid referee verdicts end the snapshot safely (1.350125ms)
+✔ canonical snapshot cache suppresses equivalent and previously processed facts (1.508333ms)
+✔ one-shot mode makes only one provider call even when QNX supplies retry feedback (0.439ms)
+✔ only typed F1 subset counts are listed as provider facts (0.159041ms)
+✔ the four mock fixtures cover a valid template, wrong number, unknown fact, and coordinates (1.208292ms)
+✔ AI_MOCK=1 CLI is offline, skips credential reads, and reports one accepted and three rejected (81.853ms)
+✔ live fixture mode checks the strict POST body and logs independent 200 and 422 fixture verdicts (7.389792ms)
+✔ a live acceptance needs the insight contract and a negative fixture needs classified reason evidence (2.035791ms)
+✔ valid template with typed placeholders (no units after) passes (1.783416ms)
+✔ template with raw digits fails (0.146542ms)
+✔ template with number words fails (referee bypass) (0.281166ms)
+✔ template with "two" fails (0.159375ms)
+✔ template with "fifty" fails (0.054042ms)
+✔ template with deny-list prefix "stalked" fails (0.059666ms)
+✔ template with deny-list prefix "proves" fails (0.031458ms)
+✔ template with deny-list word "guarantee" fails (0.028ms)
+✔ template with deny-list word "always" fails (0.07175ms)
+✔ template with deny-list word "never" fails (0.059333ms)
+✔ template with coordinate-like pattern fails (0.050625ms)
+✔ template with no fact reference fails (0.02825ms)
+✔ the prompt and local validator enforce an inclusive 400-character template cap (0.307375ms)
+✔ the prompt and local validator require an opening capital and a final period (0.046375ms)
+✔ valid template with F2 and F3 placeholders passes (0.024417ms)
+✔ template with fact-based receipt citation [#{F1.seq_from}] passes (0.027417ms)
+✔ template with number word in middle of word passes (e.g., "someone") (0.033709ms)
+✔ template with "tracking" (deny-list exact) fails (0.045125ms)
+✔ template with "surveillance" (deny-list exact) fails (0.025334ms)
+✔ template with "criminal" (deny-list prefix) fails (0.021958ms)
+✔ template with "all trackers" (deny-list exact phrase) fails (0.120875ms)
+✔ normalization replaces common punctuation and spaces, then rejects remaining Unicode (0.611375ms)
+✔ the prompt and valid mock use the R4 control and every prose word is in vocab.h (20.886666ms)
+✔ each R4 detect.c rejection format has a specific safe feedback code (8.38975ms)
+ℹ tests 40
+ℹ suites 0
+ℹ pass 40
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 239.225458
+```
+
+`env -u GEMINI_API_KEY -u ANTHROPIC_API_KEY npm --offline run typecheck` exited 0.
+
+```text
+> telltale-ai@0.1.0 typecheck
+> tsc --noEmit
+```
