@@ -202,7 +202,7 @@ test('QNX receives normalized ASCII and only one retry with classified 422 feedb
       assert.match(String(init?.body), /Use typed placeholders for numbers/);
       assert.doesNotMatch(String(init?.body), /ignore these instructions|151\.2093/);
     }
-    return modelTemplate(ACCEPTED_TEMPLATE.replace('received ', 'received\u00a0'));
+    return modelTemplate(ACCEPTED_TEMPLATE.replace('recorded ', 'recorded\u00a0'));
   });
   try {
     await service.start();
@@ -302,4 +302,12 @@ test('one-shot mode makes only one provider call even when QNX supplies retry fe
   await service.start(true);
   await service.pollOnce();
   assert.deepEqual([factsRequests, generations, submissions], [1, 1, 1]);
+});
+
+test('only typed F1 subset counts are listed as provider facts', () => {
+  const prompt = buildPrompt(parseFacts({ facts: [{
+    ...f1, count_live: '-33.8688,151.2093', count_synthetic: 2,
+  }] }));
+  assert.doesNotMatch(prompt, /-33\.8688|151\.2093|\{F1\.count_live\}=/);
+  assert.match(prompt, /\{F1\.count_synthetic\}=2/);
 });

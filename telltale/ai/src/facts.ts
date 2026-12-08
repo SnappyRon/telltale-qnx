@@ -17,11 +17,15 @@ export function parseFacts(body: unknown): Fact[] {
       throw new ExplainerError('invalid-facts');
     }
 
-    const { id, kind, source, evidence, count, nights, seq_from, seq_to, chain_verified, trips, days, requests } = row;
+    const { id, kind, source, evidence, count, count_live, count_synthetic, nights, seq_from, seq_to, chain_verified, trips, days, requests } = row;
     if (id === 'F1' && kind === 'overnight_polling' && source === 'ledger' && evidence === 'signed-receipts'
         && isCount(count) && isCount(nights) && isCount(seq_from) && isCount(seq_to) && seq_from <= seq_to
         && typeof chain_verified === 'boolean') {
-      facts.push({ id, count, nights, seq_from, seq_to, chain_verified });
+      facts.push({
+        id, count, nights, seq_from, seq_to, chain_verified,
+        count_live: isCount(count_live) ? count_live : undefined,
+        count_synthetic: isCount(count_synthetic) ? count_synthetic : undefined,
+      });
     } else if (id === 'F2' && kind === 'ble_following' && source === 'ble' && evidence === 'simulator-counter'
         && isCount(trips) && isCount(days)) {
       facts.push({ id, trips, days });

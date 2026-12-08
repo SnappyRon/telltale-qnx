@@ -1,21 +1,24 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ACCEPTED_TEMPLATE, buildPrompt, validateTemplate } from '../src/prompt.js';
 import { MOCK_TEMPLATES } from '../src/mock.js';
 import { refereeFeedback, REFEREE_FEEDBACK, repairGuidance } from '../src/qnx-api.js';
 
-const r4 = 'f0f1369af43618d0bcc55e43489a4e46e3127f2e';
+const r4 = '13c92c410d48efd1383b61039babdf16dbbc37e4';
 const qnx = new URL('../../qnx/', import.meta.url);
 const current = readFileSync(new URL('src/detect.c', qnx), 'utf8');
-const hasR4 = current.includes('static bool g_clause_f1(');
+const hasR4Fix = current.includes('receipt citation in the wrong role');
+const r4Worktree = new URL('../../../../r4/', import.meta.url);
 function readRefereeFile(path: string): string {
-  if (hasR4) return readFileSync(new URL(path, qnx), 'utf8');
-  // On tt/ai before R4 lands, read the pinned source from the shared Git object store.
+  if (hasR4Fix) return readFileSync(new URL(path, qnx), 'utf8');
+  // Before integration, read the pinned revision via the R4 worktree. The shared
+  // Git object also works when running from a checkout without sibling worktrees.
+  const repo = existsSync(new URL('.git', r4Worktree)) ? r4Worktree : qnx;
   return execFileSync('git', ['show', r4 + ':telltale/qnx/' + path], {
-    cwd: fileURLToPath(qnx), encoding: 'utf8',
+    cwd: fileURLToPath(repo), encoding: 'utf8',
   });
 }
 
@@ -39,13 +42,24 @@ test('the prompt and valid mock use the R4 control and every prose word is in vo
   const windowControl = script.match(/^ok_insight "R4 control window\+range" "([^"\n]+)"$/m);
   assert.ok(windowControl);
   assert.equal(validateTemplate(windowControl[1]).valid, true);
+  for (const label of ['live', 'synthetic']) {
+    const subset = script.match(new RegExp('^ok_insight "R4A-04 control ' + label + ' alone" "([^"]+)"$', 'm'));
+    assert.ok(subset);
+    assert.equal(validateTemplate(subset[1]).valid, true);
+  }
   assert.equal(validateTemplate(control[1].replace('[#{F1.seq_from}]', '[#12]')).valid, false);
 });
 
 test('each R4 detect.c rejection format has a specific safe feedback code', () => {
   const source = readRefereeFile('src/detect.c');
   const formats = [...source.matchAll(/\bG?REASON\("([^"\n]+)"(?:\s+(PRIu64))?/g)]
-    .map(([, format, integerMacro]) => {
+    .flatMap(([, format, integerMacro]) => {
+      if (format === 'clause %d: %s') {
+        const details = [...source.matchAll(/\*why = "([^"\n]+)";/g)];
+        assert.ok(details.length >= 3);
+        return details.map(([, detail]) => ('clause 2: ' + detail).slice(0, 95));
+      }
+      if (format.startsWith('insight too long for the grammar')) return format.replace('%d', '320');
       if (integerMacro) return format.slice(0, -1) + '12';
       if (format.startsWith('%s ')) return format.replace('%s', 'mixed-case token').replace('%.30s', 'bad');
       return format.replace(/%%|%02x|%d|%llu|%c|%(?:\.\d+)?s/g, slot => ({

@@ -54,10 +54,10 @@ test('live fixture mode checks the strict POST body and logs independent 200 and
     rejected(["'-' is allowed only between two letters (no minus sign)", "number '33' is not from a fact (use a placeholder)"]),
   ];
   const expected = [
-    "The cloud received {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}]).",
-    'The cloud received 47 on {F1.nights}.',
-    'The cloud received {F9.count} on {F1.nights}.',
-    'your car was at -33.8688,151.2093 on {F1.nights}',
+    "Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}]).",
+    'Telltale recorded 47 for the cloud on {F1.nights}.',
+    'Telltale recorded {F9.count} for the cloud on {F1.nights}.',
+    'Telltale recorded -33.8688,151.2093 for the cloud on {F1.nights}.',
   ];
   let submitted = 0;
   const client = new QnxApiClient('http://fixture.invalid', 'http://fixture.invalid', async (url, init) => {

@@ -5,7 +5,7 @@ import assert from 'node:assert';
 import { normalizeTemplate, validateTemplate } from '../src/prompt.js';
 
 test('valid template with typed placeholders (no units after) passes', () => {
-  const template = 'the cloud received your car\'s location under {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])';
+  const template = 'Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}])';
   const result = validateTemplate(template);
   assert.strictEqual(result.valid, true);
 });
@@ -89,7 +89,7 @@ test('template with no fact reference fails', () => {
 
 test('template exceeding 600 chars fails', () => {
   // Template with valid placeholders but too long
-  const template = 'the cloud received your car\'s location under {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}]).'.repeat(10);
+  const template = 'Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}]).'.repeat(10);
   const result = validateTemplate(template);
   assert.strictEqual(result.valid, false);
   assert.ok(result.reason?.includes('600') || result.reason?.includes('character'));

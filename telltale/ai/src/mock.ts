@@ -4,9 +4,9 @@ import { REFEREE_FEEDBACK, type QnxApiClient } from './qnx-api.js';
 
 export const MOCK_TEMPLATES = {
   valid: ACCEPTED_TEMPLATE,
-  wrong_number: "The cloud received 47 on {F1.nights}.",
-  unknown_fact: "The cloud received {F9.count} on {F1.nights}.",
-  coordinates: "your car was at -33.8688,151.2093 on {F1.nights}",
+  wrong_number: "Telltale recorded 47 for the cloud on {F1.nights}.",
+  unknown_fact: "Telltale recorded {F9.count} for the cloud on {F1.nights}.",
+  coordinates: "Telltale recorded -33.8688,151.2093 for the cloud on {F1.nights}.",
 } as const;
 
 function writeVerdict(variant: string, accepted: boolean, reasons: string[]) {
