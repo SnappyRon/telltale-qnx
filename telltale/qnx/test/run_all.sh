@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Freeze runner (Dec 11 feature freeze), round 2 after Codex-1's review
-# (docs/audits/CODEX-freeze-runner-review.md, FZ-01..FZ-08). One command runs
-# every suite we rely on against ONE QNX QEMU target, keeps each raw log in a
-# new run directory, and prints one PASS/FAIL line per suite plus the deployed
-# web build.
+# Freeze runner (Dec 11 feature freeze), round 3 after Codex-1's and Codex-2's
+# reviews (docs/audits/CODEX-freeze-runner-review.md FZ-01..08 and
+# CODEX-freeze-runner-review-r2.md R2-01..05). One command runs every suite we
+# rely on against ONE QNX QEMU target, keeps each raw log in a new run
+# directory, and prints one PASS/FAIL line per suite plus the deployed web build.
 #
 # Usage (from anywhere; paths are resolved from this file):
 #   telltale/qnx/test/run_all.sh --target b --ssh-port 2223 [--http-port 9091] \
@@ -16,28 +16,33 @@
 #   --ssh-port N    REQUIRED assertion: must equal the target's SSH port.
 #   --http-port N   optional second assertion on the target's HTTP port.
 #   --owner NAME    lock owner written to LOCK/owner (default: run_all).
-#   --build         build first with tools/qnx-docker.sh (fails on any
-#                   compiler warning or error).
-#   --no-deploy     run against what is already deployed (no stop, archive or
-#                   deploy). The deployed binaries, scripts and web page must
-#                   still match this checkout's build, or the run fails.
+#   --build         build with tools/qnx-docker.sh (fails on any compiler
+#                   warning or error). Implied by a deploy (the default).
+#   --no-deploy     run against what is already deployed: no stop, archive,
+#                   build or deploy. The deployed binaries, scripts and web
+#                   page must match this checkout, and the binaries must match
+#                   telltale/qnx/build/FREEZE_BUILD written by a --build of
+#                   this exact commit, or the run fails.
 #
-# A suite counts PASS only with exit 0 AND its expected completion evidence:
-# its ordered list of PASS ids (or verdict ids / case count), its completion
-# line(s), no FAIL line, no ERROR line and no "skip". Anything else is FAIL.
-# The live contract (23 checks) and the mock contract (22 checks) are both in
-# scope; each must report exactly that many passed and 0 failed.
+# The checkout must be clean (telltale/ and tools/, logs excepted). A suite
+# counts PASS only with exit 0 AND its expected completion evidence: its
+# ordered PASS ids (or verdict ids / case count), its completion line(s), no
+# FAIL, ERROR or "skip" line; C5 also needs its flood and in-flight evidence.
+# Contracts: live 24 rows, mock 23 rows, each exactly that many passed and 0
+# failed (the rows bind status to body, SSE to real events, and include the
+# setup/trigger requests).
 #
-# Lock: mkdir "$QNX_TARGET_DIR/LOCK" (atomic), then the release trap, then
-# owner/token/since (each write checked). The token is unique to this run and
-# is re-checked before every stage and on release; release moves only a lock
-# that still carries this run's token, to a unique name under
-# ~/qnx-targets/lock-archive/.
+# Lock: mkdir "$QNX_TARGET_DIR/LOCK" (atomic; its inode is recorded), the EXIT
+# trap, then owner/token/since (each write checked). Before every stage the
+# lock must still be the same directory with this run's token. Release moves
+# only that directory, to a unique name under ~/qnx-targets/lock-archive/, and
+# happens BEFORE the final verdict, which records it.
 #
 # Raw logs: telltale/qnx/logs/freeze/<target>/<UTC time>-<git sha>/ (a new
 # directory per run; noclobber, so no log is ever overwritten).
 # Exit: 0 all PASS; 1 a suite or end check failed; 2 usage; 3 target
-# assertion; 4 lock busy; 5 setup failed; 6 lock lost; 7 evidence not written.
+# assertion; 4 lock busy; 5 setup failed; 6 lock lost or not released;
+# 7 evidence not written.
 set -uo pipefail
 set -C   # noclobber: ">" never replaces an existing file
 export LC_ALL=C
@@ -45,7 +50,7 @@ export LC_ALL=C
 here="$(cd "$(dirname "$0")" && pwd -P)"
 root="$(cd "$here/../../.." && pwd -P)"
 
-usage() { sed -n '8,23p' "$0" >&2; exit 2; }
+usage() { sed -n '9,26p' "$0" >&2; exit 2; }
 need_val() { [ $# -ge 2 ] && [ -n "$2" ] && case "$2" in --*) false ;; *) true ;; esac ||
   { echo "run_all: option $1 needs a value" >&2; usage; }; }
 target= want_ssh= want_http= owner=run_all do_build=0 do_deploy=1
@@ -62,7 +67,12 @@ while [ $# -gt 0 ]; do
 done
 
 # ---- FZ-03 / FZ-08: one target name decides every transport; assert first ----
-real_home="${TT_REAL_HOME:-$HOME}"
+# FZ-03 r2: the lock root comes from the account database, not the environment.
+user_home=$(eval echo "~$(id -un)")
+real_home=$(cd "$user_home" 2>/dev/null && pwd -P) || { echo "run_all: refusing: cannot resolve the home of $(id -un)" >&2; exit 3; }
+if [ -n "${TT_REAL_HOME:-}" ] && [ "$(cd "$TT_REAL_HOME" 2>/dev/null && pwd -P)" != "$real_home" ]; then
+  echo "run_all: refusing: TT_REAL_HOME=$TT_REAL_HOME is not $(id -un)'s home $real_home" >&2; exit 3
+fi
 case "$target" in
   b) t_ssh=2223 t_http=9091 t_dir=qemu-aarch64le-b t_host=qnx-cockpit-b ;;
   c) t_ssh=2224 t_http=9092 t_dir=qemu-aarch64le-c t_host=qnx-cockpit-c ;;
@@ -88,7 +98,8 @@ if [ "$got" != "$t_ssh|$t_http|$t_tdir|$t_host" ]; then
   echo "run_all: refusing: $env_file gives '$got', target table says '$t_ssh|$t_http|$t_tdir|$t_host'" >&2; exit 3
 fi
 t_mac=$(load_env 'printf %s "$QNX_GUEST_MAC"') || exit 3
-[ -d "$t_tdir" ] || { echo "run_all: refusing: target directory $t_tdir does not exist" >&2; exit 3; }
+[ -d "$t_tdir" ] && [ "$(cd "$t_tdir" && pwd -P)" = "$t_tdir" ] ||
+  { echo "run_all: refusing: target directory $t_tdir does not exist or is not canonical (symlink)" >&2; exit 3; }
 unset QNX_SSH_KEY QNX_SSH_USER QNX_GUEST_HTTP_PORT
 export QNX_SSH_PORT=$t_ssh QNX_TELEMETRY_PORT=$t_http QNX_TARGET_DIR=$t_tdir QNX_HOSTNAME=$t_host QNX_GUEST_MAC=$t_mac
 export QNX_SSH_ISOLATE=1   # ssh ignores ~/.ssh/config (tools/qemu/config.sh)
@@ -99,7 +110,7 @@ source "$root/tools/qemu/config.sh"
 http="http://127.0.0.1:$t_http"
 ssh_t() { "$root/tools/qemu/ssh.sh" "$@"; }
 # HTTP on the Mac: no redirects, http only, bounded. Prints the status code.
-hget() { curl -sS --proto =http --max-redirs 0 --max-time 15 -o "$2" -w '%{http_code}' "$http$1"; }
+hget() { curl -q --noproxy '*' -sS --proto =http --max-redirs 0 --max-time 15 -o "$2" -w '%{http_code}' "$http$1"; }
 
 # ---- FZ-04: lock with a per-run token ----
 lock="$t_tdir/LOCK"
@@ -108,25 +119,37 @@ token="$(date -u +%Y%m%dT%H%M%SZ)-$$-$RANDOM$RANDOM"
 if ! mkdir "$lock" 2>/dev/null; then
   echo "run_all: refusing: $lock is held by: $(head -n 1 "$lock/owner" 2>/dev/null || echo '?')" >&2; exit 4
 fi
-lock_written=0
-lock_ok() { [ "$(cat "$lock/token" 2>/dev/null)" = "$token" ]; }
-release() {
-  local rc=$? dest
+lock_ino=$(stat -f %i "$lock") || { rmdir "$lock"; exit 5; }   # identity of OUR directory
+lock_written=0 released=0 release_msg=
+lock_ok() { [ "$(stat -f %i "$lock" 2>/dev/null)" = "$lock_ino" ] && [ "$(cat "$lock/token" 2>/dev/null)" = "$token" ]; }
+release_lock() { # returns 0 only if this run's own lock was archived; sets release_msg
+  local dest
+  released=1
+  # R2-04: move only the directory this run created (same inode), and, once the
+  # metadata is written, only while it still carries this run's token. A
+  # replacement lock is never touched, even after a partial initialisation.
+  if [ "$(stat -f %i "$lock" 2>/dev/null)" != "$lock_ino" ]; then
+    release_msg="LOCK LOST: $lock is not the directory this run created; not touching it"; return 1
+  fi
   if [ "$lock_written" = 1 ] && ! lock_ok; then
-    echo "run_all: lock $lock no longer carries token $token; not touching it" >&2; [ "$rc" = 0 ] && rc=6
-  else
-    # Either the token is ours, or the metadata was never fully written (the
-    # mkdir succeeded, so the directory is still ours).
-    dest="$lock_archive/$t_dir-LOCK-freeze-$token"; [ "$lock_written" = 1 ] || dest="$dest-incomplete"
-    if mkdir -p "$lock_archive" && mv "$lock" "$dest"; then
-      echo "lock released $(date -u +%FT%TZ) -> $dest"
-    else
-      echo "run_all: LOCK RELEASE FAILED for $lock (token $token); release it by hand" >&2; rc=6
-    fi
+    release_msg="LOCK LOST: $lock no longer carries token $token; not touching it"; return 1
+  fi
+  dest="$lock_archive/$t_dir-LOCK-freeze-$token"; [ "$lock_written" = 1 ] || dest="$dest-incomplete"
+  if mkdir -p "$lock_archive" && mv "$lock" "$dest"; then
+    release_msg="lock released $(date -u +%FT%TZ) -> $dest"; return 0
+  fi
+  release_msg="LOCK RELEASE FAILED for $lock (token $token); release it by hand"; return 1
+}
+on_exit() { # early exits: release, and record the result in the run directory when there is one
+  local rc=$?
+  if [ "$released" = 0 ]; then
+    release_lock || { [ "$rc" = 0 ] && rc=6; }
+    echo "$release_msg" >&2
+    [ -n "${run_dir:-}" ] && [ -d "$run_dir" ] && printf '%s\n' "$release_msg (exit $rc)" >>"$run_dir/SUMMARY.txt"
   fi
   exit "$rc"
 }
-trap release EXIT
+trap on_exit EXIT
 trap 'exit 130' INT TERM
 printf '%s\n' "$owner" >"$lock/owner" && printf '%s\n' "$token" >"$lock/token" &&
   printf 'run_all.sh pid %s %s\n' "$$" "$(date -u +%FT%TZ)" >"$lock/since" ||
@@ -149,7 +172,10 @@ hdr() { echo "### suite=$1 git=$sha dirty=$dirty target=$target ssh=$t_ssh http=
 say "run_all: git $sha (dirty files under telltale/ tools/: $dirty), target $target, env $env_file"
 say "run_all: ssh localhost:$t_ssh, http $http, lock $lock (owner $owner, token $token)"
 say "run_all: run directory ${run_dir#$root/}"
-[ "$dirty" = 0 ] || say "run_all: NOTE the checkout has uncommitted changes"
+# R2-03: evidence is attributed to a commit only from a clean checkout.
+[ "$dirty" = 0 ] || { say "run_all: refusing: $dirty uncommitted file(s) under telltale/ tools/ (commit first)"; exit 5; }
+full_sha=$(git rev-parse HEAD) || exit 5
+[ "$do_deploy" = 1 ] && do_build=1   # R2-03: a deploy always ships a fresh build of this commit
 
 # ---- FZ-07: setup, each step must succeed before the next side effect ----
 setup_fail() { say "SETUP FAIL $1 (see ${run_dir#$root/}/$1.log)"; exit 5; }
@@ -168,7 +194,17 @@ if [ "$do_build" = 1 ]; then
   diag=$(grep -ciE 'warning:|error:' "$f")
   endmark "$f" && [ "$diag" = 0 ] || setup_fail build
   say "setup build: exit 0, $diag diagnostics"
+  # R2-03: bind the fresh native artifacts to the commit that built them.
+  { echo "commit $full_sha"; for b in $(sed -n 's/^files=(\([^)]*\)).*/\1/p' telltale/qnx/deploy.sh); do
+      cksum "telltale/qnx/build/$b" | sed 's|telltale/qnx/build/||'; done; } >telltale/qnx/build/FREEZE_BUILD.tmp &&
+    mv -f telltale/qnx/build/FREEZE_BUILD.tmp telltale/qnx/build/FREEZE_BUILD || setup_fail build
 fi
+# Every run (deploy or not) needs a build manifest written by a build of THIS commit.
+bm=telltale/qnx/build/FREEZE_BUILD
+[ "$(sed -n '1s/^commit //p' "$bm" 2>/dev/null)" = "$full_sha" ] ||
+  { say "SETUP FAIL build-manifest: $bm is missing or from another commit ($(head -n 1 "$bm" 2>/dev/null)); run with --build"; exit 5; }
+cp "$bm" "$run_dir/build-manifest.txt" || exit 7
+say "setup build-manifest: native artifacts built at commit $full_sha"
 
 need_lock npm; f=$(logf npm) || exit 7
 {
@@ -185,7 +221,9 @@ if [ "$do_deploy" = 1 ]; then
     telltale/qnx/deploy.sh --stop 2>&1; rc=$?; echo "### deploy.sh --stop exit=$rc"
     if [ "$rc" = 0 ]; then
       echo "### /data/telltale processes still running (pidin):"
-      ssh_t 'pidin -F "%a %n" | awk '"'"'$2 ~ "^/?data/telltale/" {print; n++} END {print "count=" n + 0; exit (n > 0)}'"'"'' 2>&1
+      # R2-05: the listing itself must succeed before its rows are counted.
+      ssh_t 'l=$(pidin -F "%a %n") || { echo "pidin FAILED"; exit 2; }; [ -n "$l" ] || { echo "pidin EMPTY"; exit 2; }
+        printf "%s\n" "$l" | awk '"'"'$2 ~ "^/?data/telltale/" {print; n++} END {print "count=" n + 0; exit (n > 0)}'"'"'' 2>&1
       echo "### exit=$?"
     else
       echo "### exit=$rc"
@@ -213,30 +251,39 @@ if [ "$do_deploy" = 1 ]; then
   say "setup deploy: $(grep -m1 'Telltale running' "$f") (web built with TT_RELEASE=1)"
 fi
 
-# ---- FZ-06: deployed manifest (every binary, every test script, the web page) ----
-need_lock manifest; f=$(logf manifest) || exit 7
+# ---- FZ-06 / R2-03: deployed manifest (every binary, every test script, the web page),
+# checked against this checkout and against the commit-bound build manifest, at the
+# start and again after the suites. ----
 bins=$(sed -n 's/^files=(\([^)]*\)).*/\1/p' telltale/qnx/deploy.sh)
 tests=$(sed -n 's/^tests=(\([^)]*\)).*/\1/p' telltale/qnx/deploy.sh)
 [ -n "$bins" ] && [ -n "$tests" ] || setup_fail manifest
-nexp=$(( $(echo $bins | wc -w) + $(echo $tests | wc -w) + 1 ))
-{
-  hdr manifest
-  echo "### target:"
-  ssh_t "cd /data/telltale && cksum $bins $tests web/index.html" 2>&1; echo "### target rc=$?"
-  echo "### local:"
-  ( set -e
-    for b in $bins; do cksum "telltale/qnx/build/$b" | sed 's|telltale/qnx/build/||'; done
-    for t in $tests; do cksum "telltale/qnx/test/$t" | sed 's|telltale/qnx/test/||'; done
-    cksum telltale/web/dist/index.html | sed 's|telltale/web/dist/|web/|' ); echo "### local rc=$?"
-  echo "### exit=0"
-} >"$f" || exit 7
-mres=$(awk -v n="$nexp" '/^### target:/ {m = 1; next} /^### local:/ {m = 2; next} /^###/ {m = 0; next}
-  m == 1 && NF == 3 {t[$3] = $1 " " $2; nt++}
-  m == 2 && NF == 3 {nl++; if (!($3 in t)) bad = bad " " $3 "(missing)"; else if (t[$3] != $1 " " $2) bad = bad " " $3}
-  END {if (nt != n || nl != n) bad = bad " rows target=" nt + 0 " local=" nl + 0 " expected=" n; print bad}' "$f")
-grep -qx '### target rc=0' "$f" && grep -qx '### local rc=0' "$f" && [ -z "$mres" ] ||
-  { say "manifest mismatch:${mres:- (a checksum command failed)}"; setup_fail manifest; }
-say "setup manifest: $nexp deployed files ($(echo $bins | wc -w | tr -d ' ') binaries, $(echo $tests | wc -w | tr -d ' ') test scripts, web/index.html) match this checkout's build"
+nbins=$(echo $bins | wc -w | tr -d ' ') ntests=$(echo $tests | wc -w | tr -d ' ')
+nexp=$((nbins + ntests + 1))
+check_manifest() { # LABEL -> 0 if target = local = build manifest; sets mres
+  local f
+  need_lock "manifest-$1"; f=$(logf "manifest-$1") || exit 7
+  {
+    hdr "manifest-$1"
+    echo "### target:"
+    ssh_t "cd /data/telltale && cksum $bins $tests web/index.html" 2>&1; echo "### target rc=$?"
+    echo "### local:"
+    ( set -e
+      for b in $bins; do cksum "telltale/qnx/build/$b" | sed 's|telltale/qnx/build/||'; done
+      for t in $tests; do cksum "telltale/qnx/test/$t" | sed 's|telltale/qnx/test/||'; done
+      cksum telltale/web/dist/index.html | sed 's|telltale/web/dist/|web/|' ); echo "### local rc=$?"
+    echo "### build manifest ($bm):"
+    cat "$bm"
+    echo "### exit=0"
+  } >"$f" || exit 7
+  mres=$(awk -v n="$nexp" -v nb="$nbins" '/^### target:/ {m = 1; next} /^### local:/ {m = 2; next} /^### build manifest/ {m = 3; next} /^###/ {m = 0; next}
+    m == 1 && NF == 3 {t[$3] = $1 " " $2; nt++}
+    m == 2 && NF == 3 {nl++; l[$3] = $1 " " $2; if (!($3 in t)) bad = bad " " $3 "(missing)"; else if (t[$3] != $1 " " $2) bad = bad " " $3}
+    m == 3 && NF == 3 {nm++; if (l[$3] != $1 " " $2) bad = bad " " $3 "(not the commit build)"}
+    END {if (nt != n || nl != n || nm != nb) bad = bad " rows target=" nt + 0 " local=" nl + 0 " build=" nm + 0 " expected=" n "/" nb; print bad}' "$f")
+  grep -qx '### target rc=0' "$f" && grep -qx '### local rc=0' "$f" && [ -z "$mres" ]
+}
+check_manifest start || { say "manifest mismatch:${mres:- (a checksum command failed)}"; setup_fail manifest-start; }
+say "setup manifest: $nexp deployed files ($nbins binaries, $ntests test scripts, web/index.html) = this checkout; the $nbins binaries = the build of $sha"
 
 # ---- FZ-03 / FZ-06: bind HTTP to the same VM, and pin the web build ----
 nonce_check() { # LABEL: write a token file over ssh, read it over HTTP, move it away
@@ -310,7 +357,14 @@ run_target() { # SUITE: /data/telltale/SUITE.sh on the target as root
     n=$(awk '/^===== SUMMARY/ {m = 1; next} m && $2 == "restart_ms" && $3 == "n=10" {print $1}' "$f" | sort -u |
         grep -cxE 'idle|http_flood|crash_in_flight|verify_in_flight')
     [ "$n" = 4 ] || why="$why; SUMMARY has $n of 4 scenarios with n=10"
-    detail="4 scenarios x n=10 restarts: $(awk '/^===== SUMMARY/ {m = 1; next} m && $2 == "restart_ms" {printf "%s %s; ", $1, $5}' "$f")"
+    # R2-02: the flood really loaded tt_httpd during the samples, and every in-flight
+    # web client completed its request.
+    grep -qE '^flood evidence: 4/4 loaders served during the http_flood samples \(\+[1-9][0-9]* \+[1-9][0-9]* \+[1-9][0-9]* \+[1-9][0-9]* HTTP 200\)$' "$f" ||
+      why="$why; no flood evidence (4/4 loaders served)"
+    for l in crash_in_flight verify_in_flight; do
+      grep -qxF "in-flight evidence: $l 10/10 web clients completed their request (web_client_exit=0)" "$f" || why="$why; no in-flight evidence for $l"
+    done
+    detail="flood 4/4 loaders served, in-flight 10/10 + 10/10 clients completed; 4 scenarios x n=10 restarts: $(awk '/^===== SUMMARY/ {m = 1; next} m && $2 == "restart_ms" {printf "%s %s; ", $1, $5}' "$f")"
   else
     detail="$(printf '%s' "$sig" | tr -cd '|' | wc -c | tr -d ' ') PASS ids in order: ${sig%|}"
   fi
@@ -338,7 +392,8 @@ for s in run_r3fix run_g1_actions run_c1 run_c5 run_m2 run_proof; do run_target 
 s=button_pty; need_lock "$s"; f=$(logf "$s") || exit 7; t0=$(date +%s)
 {
   hdr "$s.exp"
-  expect telltale/qnx/test/button_pty.exp "$run_dir/$s.transcript.txt" "${qnx_ssh_opts[@]}" root@localhost 2>&1
+  env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u all_proxy \
+    expect telltale/qnx/test/button_pty.exp "$run_dir/$s.transcript.txt" "${qnx_ssh_opts[@]}" root@localhost 2>&1
   echo "### exit=$?"
 } >"$f" || exit 7
 generic_checks "$f"
@@ -347,6 +402,7 @@ want_b='B1|B2a|B2b|B2c|B3|B4|B6a|B6b|TB02-keys|CTRL-C|TB02-TSTP|TB02-QUIT|TB02-T
 [ "$bsig" = "$want_b" ] || why="$why; VERDICT PASS ids '$bsig' != expected '$want_b'"
 grep -q 'VERDICT .* FAIL' "$f" && why="$why; $(grep -m1 'VERDICT .* FAIL' "$f" | cut -c1-100)"
 grep -q 'DONE fails=0' "$f" || why="$why; no 'DONE fails=0'"
+[ -s "$run_dir/$s.transcript.txt" ] || why="$why; no transcript $s.transcript.txt"
 ok=0; [ -z "$why" ] || ok=1
 record "$s" "$ok" $(( $(date +%s) - t0 )) "exit=$(xcode "$f") | $( [ "$ok" = 0 ] && echo "13 VERDICT PASS in order (${want_b%|}), DONE fails=0" || echo "${why#; }" | cut -c1-200)"
 
@@ -355,8 +411,10 @@ contract() { # NAME TOTAL [CONTRACT_URL]
   need_lock "$s"; f=$(logf "$s") || exit 7; t0=$(date +%s)
   {
     hdr "$s${url:+ CONTRACT_URL=$url}"
-    if [ -n "$url" ]; then (cd telltale/web && CONTRACT_URL="$url" CONTRACT_ALLOW_POST=1 node scripts/validate-contract.ts 2>&1)
-    else (cd telltale/web && CONTRACT_NO_README=1 node scripts/validate-contract.ts 2>&1); fi
+    # FZ-03 r2: no proxy variables; the mock run never inherits the live target variables.
+    noprox="env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u all_proxy -u NODE_USE_ENV_PROXY -u CONTRACT_URL -u CONTRACT_ALLOW_POST"
+    if [ -n "$url" ]; then (cd telltale/web && $noprox CONTRACT_URL="$url" CONTRACT_ALLOW_POST=1 node scripts/validate-contract.ts 2>&1)
+    else (cd telltale/web && $noprox CONTRACT_NO_README=1 node scripts/validate-contract.ts 2>&1); fi
     echo "### exit=$?"
   } >"$f" || exit 7
   why=; endmark "$f" || why="exit=$(xcode "$f")"
@@ -367,20 +425,27 @@ contract() { # NAME TOTAL [CONTRACT_URL]
   ok=0; [ -z "$why" ] || ok=1
   record "$s" "$ok" $(( $(date +%s) - t0 )) "exit=$(xcode "$f") | $( [ "$ok" = 0 ] && echo "$(grep -m1 '^Total:' "$f") ($nok checks in the summary)" || echo "${why#; }" | cut -c1-200)"
 }
-contract contract_live 23 "$http"
-contract contract_mock 22
+# R2-01: each includes the "Setup and trigger requests" row and a stream with required event types.
+contract contract_live 24 "$http"
+contract contract_mock 23
 
-# ---- FZ-06: the same VM and the same web build at the end ----
+# ---- FZ-06: the same VM, the same deployed files and the same web build at the end ----
 end_ok=0
 nonce_check end || { say "binding end: FAIL"; end_ok=1; }
+if check_manifest end; then say "manifest end: the $nexp deployed files are unchanged"
+else say "manifest end: MISMATCH:${mres:- (a checksum command failed)}"; end_ok=1; fi
 web_id end
 if [ "$wh" = "$web_start" ] && [ "$wsum" = "$web_sum_start" ]; then
   say "deployed web build after the suites: $wh (served page bytes unchanged)"
 else
   say "deployed web build CHANGED during the run: start $web_start, end '${wh:-none}' (bytes same: $([ "$wsum" = "$web_sum_start" ] && echo yes || echo no))"; end_ok=1
 fi
-if [ "$fails" = 0 ] && [ "$end_ok" = 0 ]; then
+# R2-04: release the lock BEFORE the verdict, and record the release in the run directory.
+rel_ok=0; release_lock || rel_ok=1
+say "$release_msg"
+if [ "$fails" = 0 ] && [ "$end_ok" = 0 ] && [ "$rel_ok" = 0 ]; then
   say "run_all: ALL PASS (target $target, git $sha, web $web_start, logs ${run_dir#$root/})"; exit 0
 fi
-say "run_all: FAILED: $fails suite(s), end checks $([ "$end_ok" = 0 ] && echo ok || echo FAILED) (target $target, git $sha, web $web_start)"
+say "run_all: FAILED: $fails suite(s), end checks $([ "$end_ok" = 0 ] && echo ok || echo FAILED), lock release $([ "$rel_ok" = 0 ] && echo ok || echo FAILED) (target $target, git $sha, web $web_start)"
+[ "$rel_ok" = 0 ] || exit 6
 exit 1

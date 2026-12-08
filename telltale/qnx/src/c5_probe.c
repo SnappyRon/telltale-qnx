@@ -118,8 +118,12 @@ int main(int argc, char **argv)
             return 1;
         }
         if (go != -1) { /* the web request arrives right after the death */
-            (void)write(go, "g", 1);
+            ssize_t wr = write(go, "g", 1);
             (void)close(go);
+            if (wr != 1) { /* R2-02: the child must really be released into its request */
+                perror("go byte to web client");
+                return 1;
+            }
         }
         int64_t t1 = -1;
         for (int spins = 0; spins < 20000; ++spins) { /* <= ~20 s */
@@ -134,9 +138,17 @@ int main(int argc, char **argv)
             printf("trial %2d: guardian NOT back within 20 s\n", i);
             return 1;
         }
-        printf("trial %2d: restart_ms=%lld\n", i, (long long)(t1 - t0));
-        if (web > 0)
-            (void)waitpid(web, NULL, 0);
+        /* R2-02: report how the in-flight request ended (0 = tt_super replied;
+         * 1 = IPC error; 2 = identity/go-byte setup; 3 = name_open failed). */
+        int wexit = -1;
+        if (web > 0) {
+            int st = 0;
+            if (waitpid(web, &st, 0) == web && WIFEXITED(st))
+                wexit = WEXITSTATUS(st);
+            printf("trial %2d: restart_ms=%lld web_client_exit=%d\n", i, (long long)(t1 - t0), wexit);
+        } else {
+            printf("trial %2d: restart_ms=%lld\n", i, (long long)(t1 - t0));
+        }
         fflush(stdout);
         /* > 5 s of healthy run, so tt_super's crash-loop backoff resets and
          * every kill is measured as a first death (restart at once). */

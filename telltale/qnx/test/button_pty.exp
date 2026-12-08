@@ -23,7 +23,8 @@ if {$pidx < 0 || [lindex $sshargs [expr {$pidx + 1}]] ne $env(QNX_SSH_PORT)} {
     puts stderr "button_pty.exp: ssh args must contain -p $env(QNX_SSH_PORT) (QNX_SSH_PORT)"
     exit 2
 }
-set base "http://localhost:$http_port"
+# FZ-03: the checked numeric loopback endpoint (127.0.0.1:<port> is in http_hosts).
+set base "http://127.0.0.1:$http_port"
 set timeout 25
 log_user 1
 log_file -noappend $logpath
@@ -43,7 +44,8 @@ proc post {a} {
     global base
     # Extract host:port from base URL for Host header
     regexp {://([^/]+)} $base -> hostport
-    set out [exec curl -sS -m 10 -H "Origin: $base" -H "Host: $hostport" -H "Content-Type: application/json" \
+    # -q: no ~/.curlrc; no proxy; http only; never follow a redirect.
+    set out [exec curl -q -sS -m 10 --noproxy * --proto =http --max-redirs 0 -H "Origin: $base" -H "Host: $hostport" -H "Content-Type: application/json" \
         -H "X-Telltale-Driver: 1" --data "{\"action\":\"$a\"}" $base/api/control]
     note "Screen POST /api/control $a -> $out"
     return $out
