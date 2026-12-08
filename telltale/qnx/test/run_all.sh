@@ -81,7 +81,7 @@ t_tdir="$real_home/qnx-targets/$t_dir"
 env_file="$root/tools/qemu/target-$target.env"
 [ -f "$env_file" ] && [ ! -L "$env_file" ] || { echo "run_all: refusing: $env_file missing or a symlink" >&2; exit 3; }
 # Load the env file in a clean shell (nothing inherited) and compare every field.
-load_env() { env -i HOME="$HOME" TT_REAL_HOME="$real_home" PATH=/usr/bin:/bin /bin/bash -c "set -eu; . \"\$1\"; $2" _ "$env_file"; }
+load_env() { env -i HOME="$HOME" TT_REAL_HOME="$real_home" PATH=/usr/bin:/bin /bin/bash -c "set -eu; . \"\$1\"; $1" _ "$env_file"; }
 got=$(load_env 'printf "%s|%s|%s|%s\n" "$QNX_SSH_PORT" "$QNX_TELEMETRY_PORT" "$QNX_TARGET_DIR" "$QNX_HOSTNAME"') ||
   { echo "run_all: refusing: could not load $env_file" >&2; exit 3; }
 if [ "$got" != "$t_ssh|$t_http|$t_tdir|$t_host" ]; then

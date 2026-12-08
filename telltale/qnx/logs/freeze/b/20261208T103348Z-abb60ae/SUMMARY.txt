@@ -1,0 +1,6 @@
+run_all: git abb60ae (dirty files under telltale/ tools/: 1), target b, env /Users/ronalbert/Personal Projects/QNX-hackathon-worktrees/freeze/tools/qemu/target-b.env
+run_all: ssh localhost:2223, http http://127.0.0.1:9091, lock /Users/ronalbert/qnx-targets/qemu-aarch64le-b/LOCK (owner tt-qnx-principal-claude, token 20261208T103348Z-33562-25763774)
+run_all: run directory telltale/qnx/logs/freeze/b/20261208T103348Z-abb60ae
+run_all: NOTE the checkout has uncommitted changes
+setup identity: ssh localhost:2223 reaches guest 'qnx-cockpit-b'
+run_all: LOCK LOST before npm (token 20261208T103348Z-33562-25763774)
