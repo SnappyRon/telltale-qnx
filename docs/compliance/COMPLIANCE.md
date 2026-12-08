@@ -24,7 +24,7 @@ Legend: ✅ satisfied (with evidence) · 🟡 in progress · ⏳ due later · �
 | B2 | Category: **Automotive & Mobility** (software-defined vehicle) | ✅ | Decided Dec 4 |
 | B3 | Installs and runs consistently, and **functions as depicted** in the video and text | ⏳ | Final QA rehearsal from a clean clone on Dec 12; video recorded only from the real build |
 | B4 | New work created Nov 2 – Dec 15, 2026 | ✅ | Repo created Dec 2, 2026; all commits dated in the window |
-| B5 | Third-party SDKs/APIs/data used only as their terms allow | 🟡 | Claude API (Operator's own account, commercial terms); npm deps must be MIT/BSD/Apache (list in `THIRD_PARTY_NOTICES.md`); **all location, BLE and OBD data is synthetic**; no scraped data |
+| B5 | Third-party SDKs/APIs/data used only as their terms allow | 🟡 | Optional AI explainer uses the Google Gemini API (free tier); only fixed labels and counts are sent, and QNX checks every sentence against a fixed vocabulary before it is shown; npm deps are MIT/BSD/Apache/ISC and self-hosted fonts are SIL OFL 1.1 (list in `telltale/web/THIRD_PARTY_NOTICES.md`); **all location, BLE and OBD data is synthetic**; no scraped data |
 | B6 | Original work, solely owned, no IP violation (§4 IP, §7) | ✅ (AI use confirmed OK by QNX, Dec 5; keep the disclosure) | No copied code beyond licensed deps; original SVG art; no brand logos. **AI-assisted development: see ❓E1** |
 | B7 | Open-source use builds upon and enhances, and complies with licenses | 🟡 | Track in `THIRD_PARTY_NOTICES.md` |
 | B8 | No malicious code (§7) | ✅ | The "non-compliant app", "tracker dongle" and "tamper demo" are benign simulations inside our own processes, labelled as such |
