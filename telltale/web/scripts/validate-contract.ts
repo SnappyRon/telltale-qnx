@@ -448,7 +448,7 @@ async function main() {
       }
       const insightRes = validator.schemas.get('https://telltale.qnx/contract/insight-response.schema.json')!;
       for (const [label, text, want] of externalUrl && !allowExternalPost ? [] : [
-        ['accepted', 'The cloud reads {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])', 200],
+        ['accepted', 'Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}])', 200],
         ['rejected', 'The cloud read the location 47 times.', 422],
       ] as const) {
         console.log(`\nTesting POST /api/insights (${label})...`);
@@ -583,7 +583,7 @@ async function main() {
       const insightResPost = await fetch(`${baseUrl}/api/insights`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', Origin: baseUrl },
-        body: JSON.stringify({ text: 'The cloud reads {F1.count} on {F1.nights} (from receipt [#{F1.seq_from}])' }),
+        body: JSON.stringify({ text: 'Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}])' }),
       });
       if (insightResPost.status === 200) postedInsightId = (await insightResPost.json()).insight?.id;
       console.log(`  Posted insight ${postedInsightId ?? '(none: HTTP ' + insightResPost.status + ')'} during SSE sampling`);
