@@ -2,8 +2,8 @@
 
 - **Target duration:** **2:50 (170 s)** — strictly under the 3:00 Devpost limit (`COMPLIANCE.md` C7).
 - **Recording source:** Record directly from the live QNX 8.0 QEMU target. Verify the build on the recording target and capture its real source indicator. If the LIVE chip is unavailable, the accepted-AI branch is ineligible.
-- **Layout:**
-  - **Primary full-screen scenes:** Browser at `http://localhost:9090/` (`1920×1080`, zero scroll), toggling between **Screen** view and **QNX X-ray** view with the `X` key on the same live moment.
+- **Layout (verify zero scroll and legibility at the actual 1920/1280 crop on the recording build):**
+  - **Primary full-screen scenes:** Browser at `http://localhost:9090/` (`1920×1080`), toggling between **Screen** view and **QNX X-ray** view with the `X` key on the same live moment.
   - **Split-screen scenes (Scene 1 proof-of-target & Scene 6 in-car confirm):** Left `1280×1080` browser (`Screen` / `QNX X-ray`); Right `640×1080` QEMU QNX serial console (`tools/qemu/run.sh`, dark theme, ≥18 pt mono, titled `"In-car confirm control (QNX console)"`).
 - **Music & assets:** None (or royalty-free with saved license). Zero third-party trademarks, car brand names, or logos. Zero PII (synthetic Sydney CBD loop coordinates only).
 
@@ -47,7 +47,7 @@
 
 ### Scene 2 — Discovery & Under-the-Hood X-ray (0:20–0:40 · 20 s)
 
-- **On screen:** Show the three detections on **Screen** after checking the seeded synthetic-week and simulator state. The cloud-receipt summary reads **`Telltale recorded N signed receipts for the cloud [service] on N nights (from receipt #N).`** (or `(receipts #a to #b)` for the QNX rule summary — never `"The cloud received/read …"`). Press **`X`** to switch to **QNX X-ray** on the same live moment (header stays pixel-identical).
+- **On screen:** Show the three detections on **Screen** after checking the seeded synthetic-week (`ttctl seed-week`, default 7 nights, after a valid GNSS fix) and simulator state. *(Note: a pre-seeded opening may already contain Discovery, so frame Scene 1 on recipients or make the transition to Discovery an intentional cut.)* The cloud-receipt summary reads **`Telltale recorded N signed receipts for the cloud [service] on N nights (from receipt #N).`** (or `(receipts #a to #b)` for the QNX rule summary — never `"The cloud received/read …"`). Verify the live receipt tally on the target; do not cite mock counts or imply receipts prove delivery. Press **`X`** to switch to **QNX X-ray** on the same live moment (shared top bar stays aligned).
 - **Action:** Highlight `locd` (dispatch base `FIFO 25`), the separate `tt_client` roles (`nav` UID 210, `cloud` UID 220, `insurer` UID 230, `sos` UID 240), `/dev/obd`, and `/dev/ble`. Click **Block uid 271** on `/dev/obd` and show its updated status.
 - **Narration:**
   > "The separate demo client processes open `/dev/location`. The guardian asks QNX for each caller's effective UID. The OBD gateway uses kernel credentials too. Here we block the simulated unknown dongle, UID 271, and check its new status."
@@ -57,10 +57,10 @@
 
 ### Scene 3 — Unfollow Cut-Off & Non-Compliant Retry Storm (0:40–1:05 · 25 s)
 
-- **On screen:** Press **`X`** back to **Screen**, tap **Unfollow**. The **Carmaker app** tile flips to green **Cut off**, **Navigation** stays **Exact location**, and the green **Proof it is off** card appears (`0 locations sent to the carmaker cloud`, displayed refusal count, `Signed log verified`). Press **`X`** to **QNX X-ray**, click **Retry cloud** (`cloud_noncompliant_on`).
-- **Action:** Show `FD REVOKED · EACCES`, the green stop-bar and burst ticks, `RETRYING · N IN 10 S`, and the `Carmaker cloud` refusal counter climbing while `nav` continues serving exact coordinates in-cabin and `insurer` receives speed only. (Establish the cloud FD before switching mode so old-descriptor revocation is live.)
+- **On screen:** Press **`X`** back to **Screen**, tap **Unfollow**. The **Carmaker app** tile flips to green **Cut off**, **Navigation** stays **Exact location**, and the green **Proof it is off** card appears (`0 locations sent to the carmaker cloud` for the visible Unfollow proof window, displayed refusal count, and `Signed log verified` once live verification succeeds). Press **`X`** to **QNX X-ray**, show the held-handle revocation (`FD REVOKED · EACCES`) **before** clicking **Retry cloud** (`cloud_noncompliant_on`), because `tt_super` restarts the cloud role for the retry storm.
+- **Action:** Show `FD REVOKED · EACCES` on the already-open handle first, then trigger **Retry cloud** and show the green stop-bar, burst ticks, `RETRYING · N IN 10 S`, and the `Carmaker cloud` refusal counter climbing while `nav` continues serving exact coordinates in-cabin and `insurer` receives speed only.
 - **Narration:**
-  > "Tap Unfollow and the carmaker app is cut off immediately. Navigation keeps exact location inside the car, the insurer still gets speed only, and the proof card shows zero locations sent to the cloud. In X-ray, turning on Unfollow bumps a generation counter in `locd`, so even the cloud process's already-open file descriptor now receives `EACCES`. When we trigger a simulated non-compliant cloud process that hammers `/dev/location`, every single read is refused at the resource manager gate."
+  > "Tap Unfollow and the carmaker app is cut off immediately. Navigation keeps exact location inside the car, the insurer still gets speed only, and the proof card shows zero locations sent to the cloud in this Unfollow window. In X-ray, turning on Unfollow bumps a generation counter in `locd`, so the old descriptor's reads return `EACCES`. The restarted demo client keeps trying, and the guardian refuses its attempts."
 - **QNX feature proved:** Generation-based file-descriptor revocation (`EACCES` on open handles) and per-uid precision enforcement in `locd`.
 
 ---
@@ -76,7 +76,7 @@
 
 ### Scene 5 — Microkernel Crash Isolation & Fail-Closed Restart (1:30–1:50 · 20 s)
 
-- **On screen:** Press **`X`** to **QNX X-ray** → click **Kill guardian** (`kill_guardian`). Show the old and new guardian PIDs, restored mode, and observed emulated downtime on the cyan 4-step card (`Killed pid <old>` → `Respawned pid <new>` → `Mode reloaded unfollow` → `Serving <N> ms (emulated)`), while the cloud remains refused.
+- **On screen:** Press **`X`** to **QNX X-ray** → click **Kill guardian** (`kill_guardian`). Show the old and new guardian PIDs, restored mode, and observed emulated downtime (measuring death detection to guardian readiness) on the cyan 4-step card (`Killed pid <old>` → `Respawned pid <new>` → `Mode reloaded unfollow` → `Serving <N> ms (emulated)`), while the cloud remains refused.
 - **Narration:**
   > "We send SIGKILL to the user-space guardian. The FIFO-30 supervisor receives a process-death pulse and starts a replacement. The guardian loads its saved mode and reconciles it against the verified receipt ledger before serving. In this take it returns in Unfollow."
 - **QNX feature proved:** `tt_super` FIFO 30 handles process-death notifications (`procmgr_event_notify`). `locd` reloads saved mode and reconciles it with the verified ledger before serving.
@@ -115,8 +115,8 @@
 - **Narration (exact approved claim wording):**
   > "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown."
 - **Conditional branch (DQ-1 ruling 8):**
-  - **Default (fallback):** If any DQ-1 ruling 8 condition is missing on the recording target, end the AI beat after the live rejection (and show the deterministic QNX rule wording: `Rule-based summary (synthetic demo week): Telltale recorded N signed receipts for the cloud service on N nights between midnight and 5 am (receipts #a to #b).`).
-  - **Optional accepted AI:** If all three ruling 8 conditions hold on the recording target (insight read back with `source: "ai"` using the R4 wording `Telltale recorded N signed receipts for the cloud on N nights (from receipt #N).`, `LIVE · QNX · web <hash>` chip in the same frame, and `tt/r4` / Q-DQ deployed on that target), show the accepted insight alongside the LIVE chip in the same frame. Credit Google Gemini API in plain text only if it supplied that accepted insight. Keep AI Studio and logos out of frame, and use a separately verified data disclosure.
+  - **Default (fallback):** If any DQ-1 ruling 8 condition is missing on the recording target (Q-DQ is in the reviewed R4 source; verify it on the recording build before using any accepted insight), end the AI beat after the live `422` rejection (the rejected candidate is displayed in X-ray's red card and is never shown as an accepted Screen insight; the deterministic QNX rules card remains visible as background fallback, not a second AI demonstration).
+  - **Optional accepted AI:** If all three ruling 8 conditions hold on the recording target (insight read back with `source: "ai"` using the R4 wording `Telltale recorded N signed receipts for the cloud on N nights (from receipt #N).`, `LIVE · QNX · web <hash>` chip in the same frame, and `tt/r4` / Q-DQ verified on that target), show the accepted insight alongside the LIVE chip in the same frame. Credit Google Gemini API in plain text only if it supplied that accepted insight. Keep AI Studio and logos out of frame, and use a separately verified data disclosure.
 - **QNX feature proved:** Live bad-answer rejection. `tt_detect` checks wording as UID 290 against a compiled ASCII vocabulary allow-list and positive clause grammar (`g_check()`) on `/dev/detect-verify` (requiring receipt-level phrasing `Telltale recorded … for the cloud …` and rejecting `"The cloud received/read …"`), and uses a separate key-holding ledger verifier at UID 291.
 
 ---
