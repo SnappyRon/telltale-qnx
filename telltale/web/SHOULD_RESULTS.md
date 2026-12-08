@@ -69,3 +69,45 @@ Added a dedicated `@media (max-height: 760px) and (min-width: 1200px)` block in 
 - `telltale/web/screenshots/should-xray-unfollow-1920.png`
 - `telltale/web/screenshots/should-xray-pending-1920.png`
 - `telltale/web/screenshots/should-xray-unfollow-1440.png`
+
+---
+
+## SHOULD 5 — 390 px Screen Layout (`390×844`)
+
+Implemented in a dedicated stylesheet `telltale/web/src/narrow.css` (imported from `telltale/web/src/main.tsx`, scoped strictly to `@media (max-width: 640px)`) plus a narrow-screen X-ray notice in `telltale/web/src/App.tsx` (`data-testid="xray-narrow-notice"`). Files under Kilo review from SHOULD 3–4 (`XrayView.tsx` and `lampline.css`) were left untouched.
+
+### `390×844` Audit Measurements (every storyboard state, mock on `PORT=8087`)
+
+| State | Doc Scroll (`W×H`) | No H-Scroll (`<= 390`) | Min Text `>= 12 px` | Controls Reachable & `>= 44 px` | Clipped Numbers | No `'phone'` Copy | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `sharing` | `390×2045` | yes | yes (0 violations) | `5/5` (`0` bad) | `0` | yes | PASS |
+| `discovery` | `390×2441` | yes | yes (0 violations) | `7/7` (`0` bad) | `0` | yes | PASS |
+| `discreet` | `390×2365` | yes | yes (0 violations) | `7/7` (`0` bad) | `0` | yes | PASS |
+| `unfollow` | `390×2451` | yes | yes (0 violations) | `7/7` (`0` bad) | `0` | yes | PASS |
+| `pending` (incl. mock car console) | `390×2671` | yes | yes (0 violations) | `10/10` (`0` bad) | `0` | yes | PASS |
+| `crash` (SOS released) | `390×2363` | yes | yes (0 violations) | `7/7` (`0` bad) | `0` | yes | PASS |
+| `xray-notice` (wider-screen notice + Back to Screen) | `390×844` | yes | yes (0 violations) | `3/3` (`0` bad) | `0` | yes | PASS |
+
+- `Back to Screen` button (`data-testid="xray-narrow-back-btn"`): verified returning to Screen view (`PASS`).
+- Console / page errors at `390×844`: `0`.
+
+### Binding Rules & Verification Suite (SHOULD 5)
+
+- **Motion:** No new animations or idle motion added; existing `prefers-reduced-motion` and `<= 300 ms` event-driven transitions preserved.
+- **Bundle size (`npm run build:release` with `TT_RELEASE=1`):**
+  - `dist/index.html`: **187.36 kB raw / 45.13 kB gzip** (`<= 60 KB` gzip budget PASS).
+  - Total `dist/`: `283.41 KB raw / 139.62 KB gzip` (`JS+CSS+HTML gzipped: 48.28 KB`).
+- **`npm run typecheck`:** PASS (0 errors).
+- **`npm run build:release`:** PASS (clean committed tree).
+- **`npm run verify`:** `=== ALL ACCEPTANCE CRITERIA (W1–W27) PASSED ===` (0 console errors, 0 page errors, 0 external requests, X-ray clean across all 11 widths, 31 storyboard screenshots verified).
+- **`PORT=8087 node scripts/validate-contract.ts`:** `Total: 22 passed, 0 failed` (SSE `/api/events`: `62 passed, 0 failed`), followed by `git checkout -- telltale/contract/README.md`.
+
+### SHOULD 5 Screenshots Captured
+
+- `telltale/web/screenshots/should-390-sharing.png` & `should-390-sharing-full.png`
+- `telltale/web/screenshots/should-390-discovery.png` & `should-390-discovery-full.png`
+- `telltale/web/screenshots/should-390-discreet.png` & `should-390-discreet-full.png`
+- `telltale/web/screenshots/should-390-unfollow.png` & `should-390-unfollow-full.png`
+- `telltale/web/screenshots/should-390-pending.png` & `should-390-pending-full.png`
+- `telltale/web/screenshots/should-390-crash.png` & `should-390-crash-full.png`
+- `telltale/web/screenshots/should-390-xray.png` & `should-390-xray-full.png`
