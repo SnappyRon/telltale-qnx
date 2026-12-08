@@ -1,4 +1,76 @@
-# R4 results: referee tightening (AUDIT-R3-r2 R3r2-01/02/04/05 + Codex-1 R3F-01..07)
+# R4 results
+
+# Part 1 — R4 fix: AUDIT-R4 (R4A-01..06) + Codex-1 CODEX-R4-adversarial (R4-A01..A05)
+
+- **Author:** `tt-qnx-principal-claude`. Every PASS quotes a line from a raw log under `telltale/qnx/test/logs/r4fix/` (final run). Dev runs are in `logs/r4fix/dev1..dev3` and `logs/r4fix/prelim-bf11b61` (see "Runs that failed" below).
+- **Code under test:** `tt/r4` at **`cba3435`** (Audit `d20092f` + R4 fix commits `76e1715`…`cba3435`). Later commits add only this file and logs.
+- **Target:** **B only** (ssh 2223, http 9091), through the guard wrapper (sources `tools/qemu/target-b.env` by absolute main-repo path, refuses unless 2223/9091 and lock owner `tt-qnx-principal-claude`). Lock taken with `mkdir ~/qnx-targets/qemu-aarch64le-b/LOCK` + owner; released 2026-12-08T01:25:20Z (moved to `~/qnx-targets/lock-archive/`). A and C not touched (C still runs the Auditor's `f0f1369` deployment, R4A-07 is the Operator's).
+- **Clean ledger:** runtime state moved (not deleted) to `/data/telltale/archive-pre-r4fix-1796692502` (`03-archive.log:5`).
+
+## Build, deploy, suites (final run, `cba3435`, one deployment, in this order)
+
+| Step | Result | Log line |
+|---|---|---|
+| Clean build `-Wall -Wextra -Werror` | **PASS**, 0 diagnostics | `02-build.log:1` `### build of cba3435 (uncommitted changes: 0) 2026-12-08T01:14:48Z`; last line `### exit=0` |
+| Deployed = built | **PASS** | `04-deploy.log:24` and `:34` both `1817670521 93592 tt_detect`; `:31`/`:41` `1834273904 55632 run_ai.sh` (all 9 files match) |
+| `run_ai.sh` A1–A14 | **PASS** | `10-run_ai.log:337` `PASS A13`; `:407` `PASS A14`; `:409` `### exit=0 (33 s)` |
+| `r4_probe_codex.sh` (31 Codex R3F sentences) | **PASS**, 31 REJECTED / 0 ACCEPTED | `11-r4_probe_codex.log:33` `probe done`; `:34` `### exit=0 (2 s)` |
+| `run_r3fix.sh` | **PASS** | `12-run_r3fix.log:64` `PASS Q-DQ-ble-days`; `:66` `### exit=0 (35 s)` |
+| `run_g1_actions.sh` | **PASS** | `13-run_g1_actions.log:26` `PASS G1-04`; `:28` `### exit=0 (9 s)` |
+| `run_c1.sh` | **PASS** | `14-run_c1.log` last lines `C1 acceptance suite complete.` / `### exit=0 (163 s)` |
+| `run_c5.sh` | **PASS** | `15-run_c5.log:65` `C5 study complete.`; `:66` `### exit=0 (249 s)` |
+| `run_m2.sh` | **PASS** | `16-run_m2.log:33` `PASS B4`; `:39` `### exit=0 (15 s)` |
+| `run_proof.sh` | **PASS** | `17-run_proof.log:23` `PASS PROOF-REPLAY: …`; `:24` `### exit=0 (4 s)` |
+| `button_pty.exp` | **PASS**, 13/13 | `50-button_pty.log:39` `VERDICT B1 PASS: prompt in 312 ms (<= 1000), confirmed…`; `:283` `DONE fails=0`; `:284` `### exit=0` |
+| contract live (`CONTRACT_URL=http://localhost:9091`) | **PASS** | `60-contract-live.log:112` `Total: 23 passed, 0 failed`; `:113` `### exit=0` |
+| contract mock | **PASS** | `61-contract-mock.log:109` `Total: 22 passed, 0 failed` |
+| web chip | `dashboard build cba3435` | `console.out` |
+
+## Findings and evidence (A14 unless stated)
+
+| Finding | Fix | Evidence (raw line) |
+|---|---|---|
+| **R4A-01 / R4-A01 BLOCKER** grammar checked a 320-token prefix | `g_tokenize()` must consume the whole template; overflow or anything unparsable → the whole insight is rejected with one reason | The Auditor's 7 accepted sentences, verbatim: `10-run_ai.log:340`–`:346`, e.g. `:340` `R4A-01 pad double count HTTP 422 {"accepted":false,"reasons":["insight too long for the grammar (more than 320 tokens, R4A-01)"]}`; pad-only (was accepted): `:347`; after a **valid** R4-fix clause: `:349`–`:351`; device path `/dev/detect-verify`: `:354` same reason; control below the budget accepted: `:352` `R4A-01 control below budget HTTP 200 …"Telltale recorded 84 signed receipts for the cloud on 7 nights."` |
+| **R4A-06** punctuation-only clauses, punctuation runs | empty/punctuation-only clause rejected (except after the final `.`); > 3 punctuation marks in a row rejected | `:356` `R4A-06 empty clauses HTTP 422 …"more than 3 punctuation marks in a row (R4A-06)","clause 2 is empty or punctuation only (R4A-06)"`; `:357`–`:359` |
+| **R4A-02 / R4-A04** scare quotes | standalone `'` is a token and is rejected | `:361` `R4A-02 auditor scare quotes HTTP 422 …"quote mark outside a word is not allowed (scare quotes, R4A-02)"`; `:362`, `:363`; control `car's`-style word accepted `:364` |
+| **R4A-03 / R4-A03** present tense; receipt count asserted a read/delivery | F1 is receipt-level: `Telltale recorded COUNT for the cloud …`; the cloud is never the F1 subject; present-tense action verbs rejected | `:366` `R4A-03 present tense ongoing HTTP 422 …"present-tense 'reads' is not allowed; verified insights are past tense (R4A-03)"`; `:367`, `:368`; old forms rejected: `:369` `R4-A03 received = delivery HTTP 422`, `:370`–`:373` |
+| **R4A-04 / R4-A02** subset counts took whole-F1 nights/range | `{F1.count_live}`/`{F1.count_synthetic}` take no modifiers | `:375` `R4A-04 live + nights HTTP 422 …"clause 1: a live or synthetic count stands alone, no nights/hours/receipts (R4A-04)"`; `:376`–`:379`; controls `:380` `…"Telltale recorded 0 live signed receipts for the cloud."`, `:381`, `:382` (total with nights + window + range accepted) |
+| **R4A-05** citation role | `(from receipt …)` must be `{F1.seq_from}`; a range must be `{F1.seq_from}` to `{F1.seq_to}`; no single `(receipt …)` after a count | `:384` `R4A-05 from last receipt HTTP 422 …"receipt citation in the wrong role; start at [#{F1.seq_from}] (R4A-05)"`; `:385`–`:387` |
+| R3F-03 in the new form | hour window still needs nights | `:389` `…"clause 1: an hour window needs on {F1.nights} (R3F-03)"` |
+| **R4-A04** F2 `appeared on` vs G1 | removed from the grammar; G1 and grammar agree | `:391` `R4-A04 F2 appeared HTTP 422 …"negation or hedging word 'appeared' is not allowed (G1)"` |
+| Codex regression table: extra assertion clauses | (G6) | `:393`–`:398`, e.g. `:393` `R4 extra: sharing direction HTTP 422 …"clause 2 has no value: free prose is not allowed in an insight (G6)"` |
+| Codex regression table: shifted slots, invented number, parked, reversed direction, exact JSON path | | `:400`, `:401` `…"number '84' is not from a fact (use a placeholder)","insight could not be parsed to the end by the grammar (R4A-01)"`, `:402`, `:403`, `:404`, `:405` `R4 exact JSON: reversed HTTP 422`; `:406` `R4 exact JSON: control HTTP 200` |
+| **R4-A05** stale signature | `fact_sig` adds F1 first/last receipt timestamps; wording narrowed (fields `/api/facts` shows + `chain_ok`, not `chain_head`) | Mechanism live (A13): `10-run_ai.log:333` `F3 requests before=3 after=3 …`, then `:337` `PASS A13` (status change → `"stale":true`). A timestamp-only change cannot be produced without changing the count: **code-read only, NOT RUN live** |
+| Rules text in the new form | R1 uses the receipt-level form | `10-run_ai.log:58` `"text":"Rule-based summary (synthetic demo week): Telltale recorded 84 signed receipts for the cloud service on 7 nights between midnight and 5 am (receipts …"` |
+
+**Positive controls still accepted:** A3 `10-run_ai.log:30` `correct insight HTTP 200 …"Telltale recorded 84 signed receipts for the cloud on 7 nights (from receipt #112)."`; A6 `:69` `16 long insights accepted=16`; A7 long verdict `:149` `HTTP 200, 467 bytes`; A11/A12 controls (`PASS A11` `:234`, `PASS A12` `:284`).
+
+## Changed on purpose (tests and wording)
+
+- Every F1 positive control moved from `The cloud received/reads {F1.count} …` to `Telltale recorded {F1.count} for the cloud …` (A3, A6, A7 R2b/R3 controls, A11, A12, A13 `body_post`). The old forms are now rejections (A14 `:369`–`:373`).
+- A7 R2-02 (long verdict) used 480 standalone `'`; that is now rejected (R4A-02/06), so it uses A6's three-fact insight, whose evidence label is `mixed` (dev2 failure below).
+- `detect.c`: "Telltale" may be capitalised after an hour window (proper noun; dev1 failure below).
+- `web/scripts/validate-contract.ts`: its accepted-insight text and SSE sample moved to the new F1 form (prelim-bf11b61 failure below). Web-owned file; two strings only.
+- The F1 object form (`the cloud read the car's location …`), which the Auditor listed as "accepted and correct", is now rejected: it asserts a completed read, which a receipt does not prove (Codex R4-A03).
+- Allowed-wording changes for the Gemini prompt: HANDOFF.md "R4 fix" section. `vocab.h` unchanged.
+
+## Runs that failed (kept, not hidden)
+
+- `logs/r4fix/dev1/10-run_ai.log:70` `FAIL: insights list blanked or truncated`: A6 rejected with `capitalised word 'Telltale' is not allowed here` → proper-noun fix.
+- `logs/r4fix/dev2/10-run_ai.log:150` `FAIL: R2-02 verdict truncated or missing labels`: the test expected `signed-receipts` for a three-fact insight → test fixed (`mixed`).
+- `logs/r4fix/prelim-bf11b61/60-contract-live.log` `Total: 21 passed, 2 failed`: the validator posted `The cloud reads …` (now rejected by design) → validator string fixed; the final run above re-ran everything at `cba3435`.
+
+## Not changed / still open
+
+- R4A-07 (ops): C still holds the Auditor's probe insights; needs `ttctl demo-reset` or a redeploy on C before a dashboard review there (C not touched by me).
+- `web/mock/d7.ts` still has the old "under" rules wording and an old AI example (web-owned).
+- Codex non-referee findings R3F-09/10/12/13/14/15 unchanged.
+
+---
+
+# Part 2 — R4 (original, `a6b7352`)
+
+## R4 results: referee tightening (AUDIT-R3-r2 R3r2-01/02/04/05 + Codex-1 R3F-01..07)
 
 - **Author:** `tt-qnx-principal-claude`. Every PASS quotes a line from a raw log under `telltale/qnx/test/logs/r4/`. Anything that was not run is marked NOT RUN.
 - **Code under test:** branch `tt/r4` at **`a6b7352`**. It is main `2dac49c` plus R4, with current main merged at `74e2aa8` (dashboard + R3). Later commits add only HANDOFF.md, this file and logs.
