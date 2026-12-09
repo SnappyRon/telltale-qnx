@@ -1,0 +1,32 @@
+### I1 mock-provider referee fixtures, target B (ssh 2223, http 9091), 2026-12-08T18:18:42Z
+### deployed: main 95ccc83; explainer: tt/ai 04d0625 (telltale/ai/dist rebuilt with npm run build)
+### guest hostname: qnx-cockpit-b
+### stop + archive state
+Telltale stopped.
+archived to /data/telltale/archive-i1-1796753923
+### deploy main@95ccc83 (TT_RELEASE=1)
+proof since_seq=0 refused=1 cloud_disclosures=0 verified=1
+proof_meta since_ts_ms=1796753926484
+Telltale running in QNX (locd + tt_httpd :9090 ready).
+### web chip: dashboard build 95ccc83
+### seed a signed synthetic week (ttctl seed-week 7)
+seed-week: Resource temporarily unavailable
+obd_gw: flagged gps request #1 from unknown-dongle (uid=271)
+### F1 before the fixtures (GET /api/facts):
+
+### explainer: npm start -- --referee-fixtures (AI_MOCK unset; GEMINI_API_KEY/ANTHROPIC_API_KEY unset; GEMINI_ENV_FILE=/dev/null)
+AI explainer stopped (invalid QNX facts)
+### explainer exit=1
+### readback GET /api/insights (newest entries):
+### readback GET /api/state (insight fields):
+
+### QNX referee verdicts (tail of /data/telltale/detect.log):
+tt_detect: ready uid=290 facts F1=0 F2=0 F3=1 chain_verified=1
+### for comparison: AI_MOCK=1 npm start (offline; contacts no host)
+valid: accepted
+wrong_number: rejected - Template contains raw digits
+unknown_fact: rejected - Template uses an unknown fact field or malformed citation
+coordinates: rejected - Template contains coordinates
+Offline validation: 1 accepted / 3 rejected
+### offline exit=0
+### lock released 2026-12-08T18:18:51Z
