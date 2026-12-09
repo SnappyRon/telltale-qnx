@@ -1,0 +1,28 @@
+run_all: git 5c26123 (dirty files under telltale/ tools/: 0), target c, env /Users/ronalbert/Personal Projects/QNX-hackathon-worktrees/prefreeze/tools/qemu/target-c.env
+run_all: ssh localhost:2224, http http://127.0.0.1:9092, lock /Users/ronalbert/qnx-targets/qemu-aarch64le-c/LOCK (owner tt-qnx-principal-claude, token 20261209T101057Z-73309-46529834)
+run_all: run directory telltale/qnx/logs/freeze/c/20261209T101057Z-5c26123
+setup identity: ssh localhost:2224 reaches guest 'qnx-cockpit-c'
+setup build: exit 0, 0 diagnostics
+setup build-manifest: native artifacts built at commit 5c26123c48d1904d7888631f8ad8120445bf89f8
+setup stop: deploy.sh --stop exit 0; pidin shows 0 /data/telltale processes
+setup archive: archived to /data/telltale/archive-freeze-20261209T101057Z-73309-46529834:
+setup deploy: Telltale running in QNX (locd + tt_httpd :9090 ready). (web built with TT_RELEASE=1)
+setup manifest: 27 deployed files (15 binaries, 11 test scripts, web/index.html) = this checkout; the 15 binaries = the build of 5c26123
+binding start: http://127.0.0.1:9092/ served the token file just written over ssh localhost:2224 (HTTP 200)
+deployed web build (page chip at http://127.0.0.1:9092/): 5c26123 = git 5c26123; served page bytes = telltale/web/dist/index.html
+PASS run_ai (34 s) exit=0 | 14 PASS ids in order: A1|A2|A3|A4|A5|A6|A7|A8|A9|A10|A11|A12|A13|A14
+PASS r4_probe_codex (3 s) exit=0 | F1 chain-verified, control accepted (200); P01..P31 each HTTP 422 with reasons; probe done control=accepted cases=31 rejected=31 accepted=0 errors=0
+PASS run_r3fix (34 s) exit=0 | 7 PASS ids in order: R3A-07|R3A-06-mode|Q-DQ-cause-timeout|Q-DQ-cause-restart|R3A-06-obd|Q-DQ-last-crash|Q-DQ-ble-days
+PASS run_g1_actions (9 s) exit=0 | 2 PASS ids in order: G1-01|G1-04
+PASS run_c1 (165 s) exit=0 | 25 PASS ids in order: 1:|2:|3:|4:|5:|6:|7:|8:|9|1:|2:|3:|4:|5:|A1|A2|A3|A4|A5|A6|A6|1:|2:|3:|4:
+PASS run_c5 (250 s) exit=0 | flood 4/4 loaders served, in-flight 10/10 + 10/10 clients completed; 4 scenarios x n=10 restarts: idle median=41.5; http_flood median=43.5; crash_in_flight median=68.5; verify_in_flight median=53.0; 
+PASS run_m2 (15 s) exit=0 | 14 PASS ids in order: F1|F3|F4 + A-m1|B1|R3|B2|C1 + D6|C2|G0-04 / B-1 + N1|C8|B4.6|B4|B5|B6 + C4 + G1-C6
+PASS run_proof (3 s) exit=0 | 1 PASS ids in order: PROOF-REPLAY:
+PASS button_pty (63 s) exit=0 | 13 VERDICT PASS in order (B1|B2a|B2b|B2c|B3|B4|B6a|B6b|TB02-keys|CTRL-C|TB02-TSTP|TB02-QUIT|TB02-TERM), DONE fails=0
+PASS contract_live (10 s) exit=0 | Total: 24 passed, 0 failed (24 checks in the summary)
+PASS contract_mock (21 s) exit=0 | Total: 23 passed, 0 failed (23 checks in the summary)
+binding end: http://127.0.0.1:9092/ served the token file just written over ssh localhost:2224 (HTTP 200)
+manifest end: the 27 deployed files are unchanged
+deployed web build after the suites: 5c26123 (served page bytes unchanged)
+lock released 2026-12-09T10:21:23Z -> /Users/ronalbert/qnx-targets/lock-archive/qemu-aarch64le-c-LOCK-freeze-20261209T101057Z-73309-46529834
+run_all: ALL PASS (target c, git 5c26123, web 5c26123, logs telltale/qnx/logs/freeze/c/20261209T101057Z-5c26123)

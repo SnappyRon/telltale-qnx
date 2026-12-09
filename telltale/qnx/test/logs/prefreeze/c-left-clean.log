@@ -1,0 +1,10 @@
+### 2026-12-09T10:21:39Z leave C clean: stop, archive runtime state, restart tt_super (deploy.sh, same build 5c26123)
+guest: qnx-cockpit-c
+Telltale stopped.
+archived to /data/telltale/archive-prefreeze-clean-1796811699
+Telltale running in QNX (locd + tt_httpd :9090 ready).
+deploy exit=0
+mode=unfollow sos_released=0 fix=0 lat=0.000000 lon=0.000000 kmh=0 trip=0 ignition=0
+2
+web chip: dashboard build 5c26123
+### C lock released 2026-12-09T10:21:43Z

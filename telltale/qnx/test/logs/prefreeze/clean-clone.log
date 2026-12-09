@@ -1,0 +1,100 @@
+### 2026-12-09T10:11:35Z clone at <scratch>/cleanclone (git 5c26123)
+$ tools/qnx-docker.sh 'make -C telltale/qnx'
+make: Entering directory '<scratch>/cleanclone'
+make: *** telltale/qnx: No such file or directory.  Stop.
+make: Leaving directory '<scratch>/cleanclone'
+exit=
+
+### 2026-12-09T10:11:46Z re-cloned under $HOME at ~/tt-cleanclone-20261209 (git 5c26123)
+### prerequisites: /opt/homebrew/bin/qemu-system-aarch64 | docker Docker version 29.10.1 | node v24.12.0 | npm 11.6.2 | ~/qnx800: ~/qnx800
+$ QNX_TARGET_DIR=~/qnx-targets/cleanclone-scratch QNX_HOSTNAME=qnx-cleanclone tools/qemu/build-image.sh   (README step 1; scratch dir so the running A/B images are not overwritten)
+For full list of options, run "mkqnximage --options"
+-rw-r--r--  1 ronalbert  staff   169B  9 Dec 21:11 output/disk-qemu.vmdk
+-rw-r--r--  1 ronalbert  staff   9.4M  9 Dec 21:11 output/ifs.bin
+Image built in ~/qnx-targets/cleanclone-scratch/output. Boot it with tools/qemu/run.sh
+exit=
+### 2026-12-09T10:12:27Z README steps 2-6 on target B (source tools/qemu/target-b.env first; README documents only the default target A ports 2222/9090)
+
+$ tools/qemu/run.sh
+QNX is already running (QEMU pid 31028). Nothing to do.
+  Log in:       tools/qemu/ssh.sh
+  Deploy code:  tools/qemu/deploy-core.sh
+  To restart it, quit the running one first (Ctrl-A then X in its terminal, or: kill 31028).
+exit=0
+
+$ tools/qemu/ssh.sh 'uname -a'
+QNX qnx-cockpit-b 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
+exit=0
+
+$ tools/qnx-docker.sh 'make -C telltale/qnx'
+qcc -Vgcc_ntoaarch64le -D_QNX_SOURCE -Iinclude -DTT_DEMO_BUILD  -std=gnu17 -O2 -Wall -Wextra -Werror -MMD -MP -c src/tt_button.c -o build/tt_button.o
+qcc -Vgcc_ntoaarch64le build/tt_button.o build/common.o  -o build/tt_button
+make: Leaving directory '~/tt-cleanclone-20261209/telltale/qnx'
+diagnostics: 0
+exit=0
+
+### (rehearsal only, not in the docs) archive B's runtime state so the deploy starts like a fresh image
+Telltale stopped.
+archived to /data/telltale/archive-cleanclone-1796811161
+
+$ telltale/qnx/deploy.sh
+found 0 vulnerabilities
+✓ built in 159ms
+Telltale running in QNX (locd + tt_httpd :9090 ready).
+proof_meta since_ts_ms=1796811166297
+Telltale running in QNX (locd + tt_httpd :9090 ready).
+exit=0
+
+$ open http://localhost:9091  (README says http://localhost:9090 for the default target)
+HTTP 200, 187355 bytes
+page chip: dashboard build 5c26123
+{"source":"qnx","mode":"unfollow","sos_released":false,"uptime_s":1,"position":{"lat":-33.868820,"lon":151.209290,"kmh":0,"trip":1},"flows":[{"client":"navigation","precision":"exact","served":0,"refu
+
+$ tools/qemu/ssh.sh 'cat /dev/location-ctl'
+mode=unfollow sos_released=0 fix=0 lat=0.000000 lon=0.000000 kmh=0 trip=0 ignition=0
+navigation served=0 refused=0
+cloud served=0 refused=1
+insurer served=0 refused=0
+sos served=0 refused=0
+proof since_seq=0 refused=1 cloud_disclosures=0 verified=1
+proof_meta since_ts_ms=1796811166297
+exit=0
+
+$ telltale/qnx/deploy.sh --stop
+Telltale stopped.
+exit=0
+
+### (rehearsal) start Telltale again on B so the target is left running
+redeploy exit=0
+mode=unfollow sos_released=0 fix=0 lat=0.000000 lon=0.000000 kmh=0 trip=0 ignition=0
+navigation served=0 refused=0
+cloud served=0 refused=1
+### B lock released 2026-12-09T10:12:51Z
+
+### 2026-12-09T10:13:01Z README section 2 (local mock)
+$ npm ci
+
+found 0 vulnerabilities
+exit=0
+$ npm run build
+dist/index.html  187.36 kB │ gzip: 45.13 kB
+✓ built in 151ms
+exit=0
+$ npm run mock   (port 9090 is already taken on this Mac by target A's QEMU forward)
+curl http://localhost:9090/api/state -> {"source":"mock","mode":"sharing","sos_released":false,"upti
+
+> telltale-web@0.1.0 mock
+> node mock/server.ts
+
+[telltale-mock] Listening on http://localhost:9090 + static dist/ from ~/tt-cleanclone-20261209/telltale/web/dist
+13:    "mock": "node mock/server.ts",
+41:const PORT = Number(process.env.PORT ?? 9090);
+950:    const boundPort = typeof addr === 'object' && addr ? addr.port : PORT;
+1354:  server.listen(PORT, () => {
+
+### 2026-12-09T10:13:51Z README section 2 again with PORT=8088 (Captain: 8080 is the Operator mock; the README default 9090 collides with target A forward)
+$ PORT=8088 npm run mock
+curl http://127.0.0.1:8088/api/state -> {"source":"mock","mode":"sharing","sos_released":false,"upti
+curl http://127.0.0.1:8088/ -> HTTP 200 187355 bytes
+[telltale-mock] Listening on http://localhost:8088 + static dist/ from ~/tt-cleanclone-20261209/telltale/web/dist
+stopped my mock pid 76408 (cwd = clone, port 8088)
