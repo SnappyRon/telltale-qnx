@@ -1,0 +1,15 @@
+### refusal checks git 8e6510a 2026-12-08T00:50:40Z
+$ run_all.sh --env target-b.env            (no port assertion)
+run_all: refusing: assert the SSH port with --ssh-port N (QNX_SSH_PORT from /Users/ronalbert/Personal Projects/QNX-hackathon/tools/qemu/target-b.env is '2223')
+exit=3
+$ run_all.sh --env target-b.env --ssh-port 2222   (wrong assertion)
+run_all: refusing: QNX_SSH_PORT='2223' from /Users/ronalbert/Personal Projects/QNX-hackathon/tools/qemu/target-b.env != asserted --ssh-port 2222
+exit=3
+$ run_all.sh --env target-b.env --ssh-port 2223 --http-port 9090   (wrong http assertion)
+run_all: refusing: QNX_TELEMETRY_PORT=9091 != asserted --http-port 9090
+exit=3
+$ LOCK held by another owner, then run_all.sh --env target-b.env --ssh-port 2223
+run_all: refusing: /Users/ronalbert/qnx-targets/qemu-aarch64le-b/LOCK is held by: refusal-test-holder
+exit=4
+LOCK owner still: refusal-test-holder
+test lock archived

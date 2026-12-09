@@ -19,6 +19,7 @@ interface Schema {
   const?: unknown;
   items?: Schema;
   minimum?: number;
+  minItems?: number;
   oneOf?: Schema[];
   $schema?: string;
   $id?: string;
@@ -185,6 +186,10 @@ class Validator {
     // Handle array validation
     if (schema.type === 'array' || (schema.items && Array.isArray(data))) {
       const arr = data as unknown[];
+      // R2-01 (freeze review r2): the contract's minItems is enforced, not only per-item checks.
+      if (typeof schema.minItems === 'number' && Array.isArray(arr) && arr.length < schema.minItems) {
+        errors.push({ path: dataPath, message: `expected at least ${schema.minItems} items, got ${arr.length}` });
+      }
       if (schema.items) {
         for (let i = 0; i < arr.length; i++) {
           const itemPath = dataPath ? `${dataPath}[${i}]` : `[${i}]`;
@@ -209,17 +214,21 @@ async function fetchJson(url: string, options?: RequestInit): Promise<{ data: un
   return { data, status: res.status };
 }
 
-async function fetchSSE(url: string, durationMs: number): Promise<{ events: Array<{ type: string; data: unknown; id?: number }> }> {
+async function fetchSSE(url: string, durationMs: number): Promise<{ events: Array<{ type: string; data: unknown; id?: number }>; status: number; contentType: string }> {
   return new Promise((resolve, reject) => {
     const events: Array<{ type: string; data: unknown; id?: number }> = [];
     let buffer = '';
     let currentEvent: { type?: string; data?: string; id?: number } = {};
+    let status = 0;
+    let contentType = '';
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), durationMs);
 
     fetch(url, { signal: controller.signal })
       .then(res => {
+        status = res.status;
+        contentType = res.headers.get('content-type') ?? '';
         if (!res.body) throw new Error('No response body');
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
@@ -228,7 +237,7 @@ async function fetchSSE(url: string, durationMs: number): Promise<{ events: Arra
           reader.read().then(({ done, value }) => {
             if (done) {
               clearTimeout(timeout);
-              resolve({ events });
+              resolve({ events, status, contentType });
               return;
             }
             buffer += decoder.decode(value, { stream: true });
@@ -266,7 +275,7 @@ async function fetchSSE(url: string, durationMs: number): Promise<{ events: Arra
           }).catch(err => {
             clearTimeout(timeout);
             if (err.name !== 'AbortError') reject(err);
-            else resolve({ events });
+            else resolve({ events, status, contentType });
           });
         }
         read();
@@ -274,10 +283,19 @@ async function fetchSSE(url: string, durationMs: number): Promise<{ events: Arra
       .catch(err => {
         clearTimeout(timeout);
         if (err.name !== 'AbortError') reject(err);
-        else resolve({ events });
+        else resolve({ events, status, contentType });
       });
   });
 }
+
+// R2-01: event types each mode's SSE triggers must produce (see the trigger lists in main()).
+// Mock: discover_demo -> fact + insight; obd_block -> obd + obd_request; the bad template -> refusal.
+const SSE_REQUIRED_MOCK = ['fact', 'insight', 'obd', 'obd_request', 'refusal'];
+// Live (POST mode), as observed on QNX (freeze run 59f3acd): the posted insight;
+// unfollow_on/off -> mode_request (a loosening is held for the in-car confirm, so no
+// 'mode' event); crash -> crash; kill_guardian -> guardian_restart; obd_block/unblock
+// -> obd; tamper_demo -> ledger_verify.
+const SSE_REQUIRED_LIVE = ['insight', 'mode_request', 'crash', 'guardian_restart', 'obd', 'ledger_verify'];
 
 async function main() {
   const validator = new Validator();
@@ -326,6 +344,42 @@ async function main() {
   const baseUrl = externalUrl || `http://127.0.0.1:${PORT}`;
   const sseDurationMs = Number(process.env.SSE_DURATION_MS ?? (externalUrl ? 10000 : 20000));
 
+  // FZ-03 (freeze runner review): a live target is a loopback QEMU forward, and no request may
+  // follow a redirect away from it. Refuse any other host; every fetch fails on a 3xx.
+  if (externalUrl) {
+    const host = new URL(externalUrl).hostname;
+    if (host !== '127.0.0.1' && host !== 'localhost') {
+      console.error(`CONTRACT_URL must be a loopback forward (127.0.0.1 or localhost), got ${host}`);
+      process.exit(2);
+    }
+  }
+  // redirect: 'manual' + refuse any 3xx. (redirect: 'error' made the SSE sampling hang under
+  // Node 24 with unconsumed control responses; freeze run c3fcd49.)
+  const plainFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const res = await plainFetch(input, { ...(init ?? {}), redirect: 'manual' });
+    if (res.status >= 300 && res.status < 400) throw new Error(`redirect refused (HTTP ${res.status})`);
+    return res;
+  }) as typeof fetch;
+  // R2-01: every setup / trigger request must have its expected outcome; failures fail a row.
+  const triggerErrors: ValidationError[] = [];
+  let triggerCount = 0;
+  async function trigger(label: string, url: string, init: RequestInit, want: number, okBody: (b: any) => boolean): Promise<any> {
+    triggerCount++;
+    try {
+      const r = await fetch(url, init);
+      const text = await r.text();
+      let b: any = text;
+      try { b = JSON.parse(text); } catch { /* keep text */ }
+      if (r.status !== want || !okBody(b)) triggerErrors.push({ path: label, message: `HTTP ${r.status} ${text.slice(0, 160)}` });
+      return b;
+    } catch (e) {
+      triggerErrors.push({ path: label, message: String(e) });
+      return undefined;
+    }
+  }
+  const controlOk = (b: any) => b !== null && typeof b === 'object' && b.ok === true;
+
   let mock: { server: { close: () => void }; closeAll: () => void } | null = null;
   if (!externalUrl) {
     console.log('\nStarting mock server on port', PORT, '...');
@@ -337,15 +391,11 @@ async function main() {
   } else {
     console.log('\nValidating external target:', baseUrl, allowExternalPost ? '(full POST+SSE)' : '(read-only)');
     if (allowExternalPost) {
-      await fetch(`${baseUrl}/api/control`, {
+      await trigger('setup reset_demo', `${baseUrl}/api/control`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Telltale-Driver': '1',
-          'Origin': baseUrl,
-        },
+        headers: { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', 'Origin': baseUrl },
         body: JSON.stringify({ action: 'reset_demo' }),
-      });
+      }, 200, controlOk);
     }
   }
 
@@ -428,11 +478,11 @@ async function main() {
     // insights, so on an external target they follow CONTRACT_ALLOW_POST like control POSTs.
     if (!externalUrl) {
       // Mock: make the discovery moment so F1 and the insights exist (test-harness helper action).
-      await fetch(`${baseUrl}/api/control`, {
+      await trigger('setup discover_demo', `${baseUrl}/api/control`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', Origin: baseUrl },
         body: JSON.stringify({ action: 'discover_demo' }),
-      });
+      }, 200, controlOk);
     }
     {
       for (const [ep, id] of [
@@ -459,6 +509,12 @@ async function main() {
         });
         const body = await r.json();
         const errors = r.status === want ? validator.validate(body, insightRes) : [{ path: '', message: `HTTP ${r.status}, expected ${want}` }];
+        // R2-01: the body must state the outcome the status claims.
+        if (want === 200 && !(body?.accepted === true && body?.insight && typeof body.insight.id === 'string'))
+          errors.push({ path: 'accepted', message: `HTTP 200 without an accepted insight: ${JSON.stringify(body).slice(0, 120)}` });
+        if (want === 422 && !(body?.accepted === false && Array.isArray(body?.reasons) && body.reasons.length > 0 &&
+            body.reasons.every((x: unknown) => typeof x === 'string' && x.length > 0)))
+          errors.push({ path: 'reasons', message: `HTTP 422 without a refusal with nonempty reasons: ${JSON.stringify(body).slice(0, 120)}` });
         console.log(errors.length === 0 ? '  ✓ Valid' : `  ✗ ${errors.map(e => `${e.path}: ${e.message}`).join('; ')}`);
         results.push({ endpoint: `POST /api/insights (${label})`, passed: errors.length === 0, errors });
       }
@@ -535,6 +591,8 @@ async function main() {
         }
 
         const resErrors = validator.validate(resData, controlResponseSchema);
+        // R2-01: HTTP 200 must carry a success body ({ok:true}), never the {ok:false,error} branch.
+        if (!controlOk(resData)) resErrors.push({ path: 'ok', message: `HTTP 200 with a failure body: ${resText.slice(0, 120)}` });
         if (resErrors.length === 0) {
           console.log(`    ✓ Valid response`);
           results.push({ endpoint: `POST /api/control (${action})`, passed: true, errors: [] });
@@ -571,10 +629,11 @@ async function main() {
       await new Promise(r => setTimeout(r, 300));
       const h = { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', Origin: baseUrl };
       for (const act of ['reset_demo', 'discover_demo', 'obd_block', 'obd_unblock']) {
-        await fetch(`${baseUrl}/api/control`, { method: 'POST', headers: h, body: JSON.stringify({ action: act }) });
+        await trigger(`sse trigger ${act}`, `${baseUrl}/api/control`, { method: 'POST', headers: h, body: JSON.stringify({ action: act }) }, 200, controlOk);
         await new Promise(r => setTimeout(r, 300));
       }
-      await fetch(`${baseUrl}/api/insights`, { method: 'POST', headers: h, body: JSON.stringify({ text: 'Your car was checked 52 times overnight, on four nights.' }) });
+      await trigger('sse trigger ai refusal', `${baseUrl}/api/insights`, { method: 'POST', headers: h, body: JSON.stringify({ text: 'Your car was checked 52 times overnight, on four nights.' }) },
+        422, b => b?.accepted === false && Array.isArray(b?.reasons) && b.reasons.length > 0);
     }
     let postedInsightId: string | undefined;
     if (externalUrl && allowExternalPost) {
@@ -585,23 +644,24 @@ async function main() {
         headers: { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', Origin: baseUrl },
         body: JSON.stringify({ text: 'Telltale recorded {F1.count} for the cloud on {F1.nights} (from receipt [#{F1.seq_from}])' }),
       });
+      triggerCount++;
       if (insightResPost.status === 200) postedInsightId = (await insightResPost.json()).insight?.id;
+      else triggerErrors.push({ path: 'sse trigger insight', message: `HTTP ${insightResPost.status} ${(await insightResPost.text()).slice(0, 160)}` });
       console.log(`  Posted insight ${postedInsightId ?? '(none: HTTP ' + insightResPost.status + ')'} during SSE sampling`);
       for (const act of ['unfollow_on', 'unfollow_off', 'cancel_request', 'crash', 'kill_guardian', 'obd_block', 'obd_unblock', 'tamper_demo', 'reset_demo']) {
-        await fetch(`${baseUrl}/api/control`, {
+        await trigger(`sse trigger ${act}`, `${baseUrl}/api/control`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Telltale-Driver': '1',
-            'Origin': baseUrl,
-          },
+          headers: { 'Content-Type': 'application/json', 'X-Telltale-Driver': '1', 'Origin': baseUrl },
           body: JSON.stringify({ action: act }),
-        });
+        }, 200, controlOk);
         await new Promise(r => setTimeout(r, 500));
       }
     }
     const sseResult = await ssePromise;
-    console.log(`  Received ${sseResult.events.length} events`);
+    console.log(`  Received ${sseResult.events.length} events (HTTP ${sseResult.status}, ${sseResult.contentType})`);
+    const sseTypes = new Map<string, number>();
+    for (const e of sseResult.events) sseTypes.set(e.type, (sseTypes.get(e.type) ?? 0) + 1);
+    console.log(`  SSE event types: ${[...sseTypes].map(([t, n]) => `${t}=${n}`).join(' ')}`);
 
     // Validate each SSE event
     const sseSchemas: Record<string, Schema> = {
@@ -665,7 +725,14 @@ async function main() {
       }
     }
 
-    results.push({ endpoint: 'SSE /api/events', passed: sseFailed === 0, errors: sseErrors });
+    // R2-01: the stream itself must be real (200, text/event-stream) and carry the events the
+    // triggers above are meant to produce; zero events or a missing type fails the row.
+    if (sseResult.status !== 200) sseErrors.push({ path: 'status', message: `HTTP ${sseResult.status}` });
+    if (!sseResult.contentType.startsWith('text/event-stream')) sseErrors.push({ path: 'content-type', message: sseResult.contentType || '(none)' });
+    const sseRequired = externalUrl ? (allowExternalPost ? SSE_REQUIRED_LIVE : []) : SSE_REQUIRED_MOCK;
+    for (const t of sseRequired) if (!sseTypes.has(t)) sseErrors.push({ path: t, message: `no '${t}' event observed` });
+    if (sseResult.events.length === 0) sseErrors.push({ path: '', message: 'no SSE events observed' });
+    results.push({ endpoint: 'SSE /api/events', passed: sseFailed === 0 && sseErrors.length === 0, errors: sseErrors });
 
     // R3A-10: the insight posted during sampling must arrive as an SSE insight event that passes insight.schema.json.
     if (externalUrl && allowExternalPost) {
@@ -674,6 +741,11 @@ async function main() {
       console.log(ev ? `  SSE insight ${postedInsightId}: ${errs.length === 0 ? 'valid' : 'INVALID'} ${JSON.stringify(ev.data)}` : `  ✗ no SSE insight event for ${postedInsightId}`);
       results.push({ endpoint: 'SSE insight event (posted during sampling)', passed: !!postedInsightId && errs.length === 0, errors: errs });
     }
+
+    // R2-01: setup and SSE-trigger requests are part of the evidence; each had to succeed.
+    console.log(`\nSetup and trigger requests: ${triggerCount - triggerErrors.length}/${triggerCount} had their expected outcome`);
+    for (const e of triggerErrors) console.log(`    ✗ ${e.path}: ${e.message}`);
+    results.push({ endpoint: `Setup and trigger requests (${triggerCount})`, passed: triggerCount > 0 && triggerErrors.length === 0, errors: triggerErrors });
 
     // Summary
     console.log('\n=== CONTRACT VALIDATION SUMMARY ===');
@@ -694,7 +766,7 @@ async function main() {
     console.log(`\nTotal: ${passed} passed, ${failed} failed`);
 
     // Write results to README.md when validating standalone mock (default)
-    if (!externalUrl) {
+    if (!externalUrl && process.env.CONTRACT_NO_README !== '1') {
       await writeReadme(results);
     }
 

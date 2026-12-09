@@ -1,0 +1,24 @@
+### suite=run_proof git=c3fcd49 dirty=0 target=b ssh=2223 http=9091 dir=/Users/ronalbert/qnx-targets/qemu-aarch64le-b token=20261208T103407Z-33711-1336418803 2026-12-08T10:43:05Z
+R3-FIX proof-replay regression (seeded synthetic week vs cloud_disclosures)
+QNX qnx-cockpit-b 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
+===== 0. New demo session, then Sharing with a REAL cloud read =====
+POST /api/control unfollow_off -> HTTP 200 {"ok":true}
+{"type":"disclosure","seq":1159,"client":"cloud","precision":"exact","ts_ms":1796726586816}
+1159|cloud|exact|-33.866640,1...
+real (non-synthetic) cloud receipt in Sharing: #1159
+===== 1. Unfollow, then seed the synthetic week (cloud|exact|syn@... receipts) =====
+POST /api/control unfollow_on -> HTTP 200 {"ok":true}
+proof after Unfollow: {"since_seq":1160,"since_ts_ms":1796726587161,"refused":0,"cloud_disclosures":0,"verified":true}
+1161|1796726587321|guardian|seed-synthetic|nights:7
+synthetic cloud receipts after the Unfollow receipt #1160: 105
+live proof before the restart: {"since_seq":1160,"since_ts_ms":1796726587161,"refused":0,"cloud_disclosures":0,"verified":true}
+===== 2. Restart locd via tt_super (kill_guardian) =====
+POST /api/control kill_guardian -> HTTP 200 {"ok":true}
+locd 864837670 -> 866295839
+replayed proof after the restart: {"since_seq":1160,"since_ts_ms":1796726587161,"refused":1,"cloud_disclosures":0,"verified":true}
+refused: before=0 after=1; locd refusal events in between=1 (live Unfollow refusals keep coming)
+===== 3. Independent recount from the signed ledger =====
+ledger after #1160: cloud receipts=105 (synthetic=105, real=0); /api/state cloud_disclosures=0
+{"ok":true,"entries":1269,"bad_entry":null}
+PASS PROOF-REPLAY: seeded synthetic week not counted after a locd restart; the Sharing read stays outside the Unfollow window; refused carried over
+### exit=0

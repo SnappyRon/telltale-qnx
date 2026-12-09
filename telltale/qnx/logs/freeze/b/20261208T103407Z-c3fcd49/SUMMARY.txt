@@ -1,0 +1,25 @@
+run_all: git c3fcd49 (dirty files under telltale/ tools/: 0), target b, env /Users/ronalbert/Personal Projects/QNX-hackathon-worktrees/freeze/tools/qemu/target-b.env
+run_all: ssh localhost:2223, http http://127.0.0.1:9091, lock /Users/ronalbert/qnx-targets/qemu-aarch64le-b/LOCK (owner tt-qnx-principal-claude, token 20261208T103407Z-33711-1336418803)
+run_all: run directory telltale/qnx/logs/freeze/b/20261208T103407Z-c3fcd49
+setup identity: ssh localhost:2223 reaches guest 'qnx-cockpit-b'
+setup build: exit 0, 0 diagnostics
+setup stop: deploy.sh --stop exit 0; pidin shows 0 /data/telltale processes
+setup archive: archived to /data/telltale/archive-freeze-20261208T103407Z-33711-1336418803:
+setup deploy: Telltale running in QNX (locd + tt_httpd :9090 ready). (web built with TT_RELEASE=1)
+setup manifest: 27 deployed files (15 binaries, 11 test scripts, web/index.html) match this checkout's build
+binding start: http://127.0.0.1:9091/ served the token file just written over ssh localhost:2223 (HTTP 200)
+deployed web build (page chip at http://127.0.0.1:9091/): c3fcd49 = git c3fcd49; served page bytes = telltale/web/dist/index.html
+PASS run_ai (37 s) exit=0 | 14 PASS ids in order: A1|A2|A3|A4|A5|A6|A7|A8|A9|A10|A11|A12|A13|A14
+PASS r4_probe_codex (4 s) exit=0 | F1 chain-verified, control accepted (200); P01..P31 each HTTP 422 with reasons; probe done control=accepted cases=31 rejected=31 accepted=0 errors=0
+PASS run_r3fix (35 s) exit=0 | 7 PASS ids in order: R3A-07|R3A-06-mode|Q-DQ-cause-timeout|Q-DQ-cause-restart|R3A-06-obd|Q-DQ-last-crash|Q-DQ-ble-days
+PASS run_g1_actions (3 s) exit=0 | 2 PASS ids in order: G1-01|G1-04
+PASS run_c1 (166 s) exit=0 | 25 PASS ids in order: 1:|2:|3:|4:|5:|6:|7:|8:|9|1:|2:|3:|4:|5:|A1|A2|A3|A4|A5|A6|A6|1:|2:|3:|4:
+PASS run_c5 (251 s) exit=0 | 4 scenarios x n=10 restarts: idle median=79.0; http_flood median=51.5; crash_in_flight median=82.5; verify_in_flight median=78.5; 
+PASS run_m2 (18 s) exit=0 | 14 PASS ids in order: F1|F3|F4 + A-m1|B1|R3|B2|C1 + D6|C2|G0-04 / B-1 + N1|C8|B4.6|B4|B5|B6 + C4 + G1-C6
+PASS run_proof (4 s) exit=0 | 1 PASS ids in order: PROOF-REPLAY:
+PASS button_pty (66 s) exit=0 | 13 VERDICT PASS in order (B1|B2a|B2b|B2c|B3|B4|B6a|B6b|TB02-keys|CTRL-C|TB02-TSTP|TB02-QUIT|TB02-TERM), DONE fails=0
+FAIL contract_live (12716 s) exit=143 | exit=143; no Total line (expected 23 passed); 0 summary checks, expected 23
+FAIL contract_mock (220 s) exit=143 | exit=143; no Total line (expected 22 passed); 0 summary checks, expected 22
+binding end: http://127.0.0.1:9091/ served the token file just written over ssh localhost:2223 (HTTP 200)
+deployed web build after the suites: c3fcd49 (served page bytes unchanged)
+run_all: FAILED: 2 suite(s), end checks ok (target b, git c3fcd49, web c3fcd49)

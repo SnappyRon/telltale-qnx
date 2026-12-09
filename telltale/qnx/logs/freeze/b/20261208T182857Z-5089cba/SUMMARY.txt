@@ -1,0 +1,6 @@
+run_all: git 5089cba (dirty files under telltale/ tools/: 0), target b, env /Users/ronalbert/Personal Projects/QNX-hackathon-worktrees/freeze/tools/qemu/target-b.env
+run_all: ssh localhost:2223, http http://127.0.0.1:9091, lock /Users/ronalbert/qnx-targets/qemu-aarch64le-b/LOCK (owner tt-qnx-principal-claude, token 20261208T182857Z-93436-311185849)
+run_all: run directory telltale/qnx/logs/freeze/b/20261208T182857Z-5089cba
+setup identity: ssh localhost:2223 reaches guest 'qnx-cockpit-b'
+SETUP FAIL build-manifest: telltale/qnx/build/FREEZE_BUILD is missing or from another commit (); run with --build
+LOCK LOST: /Users/ronalbert/qnx-targets/qemu-aarch64le-b/LOCK is not the directory this run created; not touching it (exit 5)

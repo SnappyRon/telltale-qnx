@@ -15,3 +15,6 @@ qnx_ssh_opts=(
   -o "UserKnownHostsFile=$QNX_TARGET_DIR/output/ssh_known_hosts"
   -o ConnectTimeout=5 -o LogLevel=ERROR
 )
+# Freeze runner (FZ-03): QNX_SSH_ISOLATE=1 ignores ~/.ssh/config and
+# /etc/ssh/ssh_config, so only the options above decide where ssh connects.
+if [ "${QNX_SSH_ISOLATE:-0}" = 1 ]; then qnx_ssh_opts=(-F none "${qnx_ssh_opts[@]}"); fi

@@ -1,0 +1,14 @@
+### suite=archive git=8e6510a (dirty files: 0) QNX_SSH_PORT=2223 QNX_TELEMETRY_PORT=9091 target=/Users/ronalbert/qnx-targets/qemu-aarch64le-b 2026-12-08T00:50:55Z
+Telltale stopped.
+archived to /data/telltale/archive-freeze-1796691055:
+detect.log
+events.1.jsonl
+events.jsonl
+ledger.count
+ledger.log
+obd_blocked
+runtime
+state
+super.log
+super.state
+### exit=0

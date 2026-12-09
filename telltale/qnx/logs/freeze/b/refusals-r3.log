@@ -1,0 +1,15 @@
+### lock tests, git 5089cba 2026-12-08T18:28:57Z
+=== lock lost: LOCK directory replaced (same token copied in) while the identity ssh call runs
+replaced LOCK with a new directory carrying the same token
+-> exit 5
+run_all: git 5089cba (dirty files under telltale/ tools/: 0), target b, env ~/Personal Projects/QNX-hackathon-worktrees/freeze/tools/qemu/target-b.env
+run_all: ssh localhost:2223, http http://127.0.0.1:9091, lock ~/qnx-targets/qemu-aarch64le-b/LOCK (owner tt-qnx-principal-claude, token 20261208T182857Z-93436-311185849)
+run_all: run directory telltale/qnx/logs/freeze/b/20261208T182857Z-5089cba
+setup identity: ssh localhost:2223 reaches guest 'qnx-cockpit-b'
+SETUP FAIL build-manifest: telltale/qnx/build/FREEZE_BUILD is missing or from another commit (); run with --build
+LOCK LOST: ~/qnx-targets/qemu-aarch64le-b/LOCK is not the directory this run created; not touching it
+LOCK still present: ~/qnx-targets/qemu-aarch64le-b/LOCK owner=intruder
+test lock archived
+=== TT_REAL_HOME pointing elsewhere
+run_all: refusing: TT_REAL_HOME=/tmp is not ronalbert's home ~
+-> exit 3
