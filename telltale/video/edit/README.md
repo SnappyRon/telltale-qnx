@@ -1,0 +1,54 @@
+# Telltale Video Edit Pipeline (`ffmpeg`)
+
+Deterministic, script-driven edit pipeline for the 3-minute Telltale demo video.
+Uses `ffmpeg` only — no CapCut, no stock music, no third-party assets, no logos.
+
+## Inputs
+
+| Input | Default path | Format |
+| --- | --- | --- |
+| Captured clips | `~/Desktop/telltale-capture/beat-*.webm` | `beat-1`, `beat-2a`, `beat-2b`, `beat-3a`, `beat-3b`, `beat-4a`, `beat-4b`, `beat-5`, `beat-6a`, `beat-6b`, `beat-6c`, `beat-7a`, `beat-7b`, `beat-8`, `beat-9` |
+| Console transcripts | `~/Desktop/telltale-capture/beat-*.console.txt` | Used for split-screen beats (`1`, `6a`, `6b`, `6c`) at `1280×1080` dashboard + `640×1080` dark monospace console |
+| Voice-over (optional) | `~/Desktop/telltale-vo/beat-1.m4a` … `beat-9.m4a` | Placed at each beat start; padded with silence if short, gently speed-fitted up to max `1.08×` (+8%) if slightly over. If absent, outputs clean silent AAC. |
+| Captions source | `docs/video/VOICEOVER.md` | Parsed by `parse_captions.py` into timed lower-third cues (at most 2 lines per cue). |
+
+## Outputs (in `telltale/video/edit/out/`, gitignored)
+
+- **`telltale-captions.mp4`** — `1920×1080` H.264 MP4, 48 kHz AAC, with burned-in lower-third captions (`2:50` / `170 s`, verified `<= 2:55`).
+- **`telltale-voice.mp4`** — `1920×1080` H.264 MP4, 48 kHz AAC, clean video without burned-in captions (`2:50` / `170 s`, verified `<= 2:55`).
+
+## Usage
+
+```bash
+# Default run (reads ~/Desktop/telltale-capture and ~/Desktop/telltale-vo)
+REPO_URL="https://github.com/<owner>/<repo>" telltale/video/edit/build.sh
+
+# Disable burned-in captions (writes telltale-voice.mp4 only)
+telltale/video/edit/build.sh --no-captions
+
+# Custom input/output directories
+telltale/video/edit/build.sh \
+  --capture-dir ~/Desktop/telltale-capture \
+  --vo-dir ~/Desktop/telltale-vo \
+  --out-dir telltale/video/edit/out \
+  --repo-url "https://github.com/<owner>/<repo>"
+```
+
+## Text Rendering Note
+
+If `ffmpeg` is built with `drawtext` (`libfreetype`), `build.sh` renders console panels, captions, and the 4 s dark end card directly with `ffmpeg drawtext` using the macOS system monospace font (`/System/Library/Fonts/SFNSMono.ttf` / `Menlo.ttc`).
+
+On stock Homebrew `ffmpeg` builds without `libfreetype`, `build.sh` automatically compiles `render_graphics.swift` (macOS CoreGraphics/AppKit + system fonts only, zero third-party packages) to render the PNG overlays and composites them with `ffmpeg` (`hstack` + `overlay`).
+
+## Testing with Dummy Clips
+
+```bash
+# 1. Generate dummy testsrc clips + sample console logs (and optional dummy VO)
+telltale/video/edit/make_dummy.sh telltale/video/edit/dummy-capture telltale/video/edit/dummy-vo
+
+# 2. Run the full edit pipeline against the dummy inputs
+telltale/video/edit/build.sh \
+  --capture-dir telltale/video/edit/dummy-capture \
+  --vo-dir telltale/video/edit/dummy-vo \
+  --repo-url "https://github.com/example/telltale-qnx"
+```
