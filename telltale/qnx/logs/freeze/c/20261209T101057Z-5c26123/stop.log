@@ -1,0 +1,6 @@
+### suite=stop git=5c26123 dirty=0 target=c ssh=2224 http=9092 dir=/Users/ronalbert/qnx-targets/qemu-aarch64le-c token=20261209T101057Z-73309-46529834 2026-12-09T10:11:10Z
+Telltale stopped.
+### deploy.sh --stop exit=0
+### /data/telltale processes still running (pidin):
+count=0
+### exit=0
