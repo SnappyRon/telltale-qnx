@@ -10,7 +10,7 @@
 
 ## Inspiration
 
-Connected vehicles routinely stream GPS coordinates and vehicle telemetry to carmaker apps, insurers, and diagnostic-port devices, yet typical infotainment screens lack a clear telltale showing which clients receive location, verifiable proof from a privacy window, or clarity on how privacy controls interact with emergency crash response.
+Telltale explores how drivers could see which clients receive location, inspect evidence from a privacy window, and understand how privacy controls interact with a simulated crash response.
 
 Privacy enforcement and emergency crash signaling are both real-time, isolation-critical problems inside a software-defined vehicle. A privacy guardian needs to enforce per-client precision rules without trusting client-supplied names, recover from process crashes without failing open, and keep a dedicated crash-release path separate from ordinary telemetry and filesystem I/O. That combination is a natural fit for the QNX 8.0 microkernel.
 
@@ -33,24 +33,20 @@ Telltale is a simulated in-vehicle location-privacy prototype running natively o
 ## Judge Testing Path
 
 1. **Quick local exploration (no QNX SDP required; simulated mock data):**
-   Requires **Node.js 22+** (executes TypeScript directly). See [README.md](<REPO_URL>/blob/main/README.md) for details:
-   ```sh
-   cd telltale/web && npm install && npm run build && PORT=8080 npm run mock
-   ```
-   Open `http://localhost:8080/` and press `X` to toggle between **Screen** and **QNX X-ray**. *(If running both the live QNX target on `:9090` and the local mock on the same host, keep the mock on a separate port such as `8080`.)*
+   Requires **Node.js 24+**. From the repository root run `cd telltale/web && npm ci && npm run build && PORT=8088 npm run mock`. Open `http://localhost:8088/` and press `X` to switch views. See [README.md](<REPO_URL>/blob/main/README.md) for details. *(If running both the live QNX target on `:9090` and the local mock on the same host, keep the mock on a separate port such as `8088`.)*
 2. **Full QNX 8.0 build, boot, and live check:**
-   Follow [SETUP.md](<REPO_URL>/blob/main/SETUP.md) and [README.md](<REPO_URL>/blob/main/README.md) to build with `qcc -Vgcc_ntoaarch64le`, boot QEMU `aarch64le` (default target A on `http://localhost:9090/`), deploy via `telltale/qnx/deploy.sh`, and run a live check such as `curl -s http://localhost:9090/api/state` or `tools/qemu/ssh.sh 'sh /data/telltale/run_m1.sh'`. *(Note: the automated freeze runner `telltale/qnx/test/run_all.sh` targets dedicated test targets B/C rather than default target A.)*
+   Follow [SETUP.md](<REPO_URL>/blob/main/SETUP.md) and [README.md](<REPO_URL>/blob/main/README.md) to build with `qcc -Vgcc_ntoaarch64le`, boot QEMU `aarch64le`, and deploy via `telltale/qnx/deploy.sh`. After deploying to default target A, run `curl -fsS http://localhost:9090/api/state` and look for `"source":"qnx"`. For B or C, follow the README's target selection instructions and use that target's HTTP port. *(Note: the automated freeze runner `telltale/qnx/test/run_all.sh` targets dedicated test targets B/C rather than default target A.)*
 3. **Archived on-target freeze run:**
-   Inspect the full 12-suite QNX 8.0 pass summary at [telltale/qnx/logs/freeze/c/20261209T101057Z-5c26123/SUMMARY.txt](<REPO_URL>/blob/main/telltale/qnx/logs/freeze/c/20261209T101057Z-5c26123/SUMMARY.txt).
+   The archived QNX 8.0 Target C run recorded **11 suites passed** at `5c26123`. See [on-target test evidence](<PUBLIC_EVIDENCE_URL>).
 
 ---
 
 ## Compact QNX 8.0 Evidence Block
 
-- **Resource managers & kernel-supplied caller identity:** [`telltale/qnx/src/locd.c:attach_devices()`](<REPO_URL>/blob/main/telltale/qnx/src/locd.c#L1732) calls `resmgr_attach()` (line 1732); [`telltale/qnx/src/ipc.c:tt_client_uid()`](<REPO_URL>/blob/main/telltale/qnx/src/ipc.c#L10) calls `ConnectClientInfo()` for kernel-supplied effective UID. Held-descriptor `EACCES` refusal and UID-205 confirmation output: [`run_c1.log`](<REPO_URL>/blob/main/telltale/qnx/logs/freeze/c/20261209T101057Z-5c26123/run_c1.log).
-- **Fixed-priority crash pulse & `ClockCycles()` timing:** [`telltale/qnx/src/crashd.c:send_crash()`](<REPO_URL>/blob/main/telltale/qnx/src/crashd.c#L17-L19) calls `MsgSendPulsePtr()` (lines 17–19); [`telltale/qnx/src/locd.c:release_sos()`](<REPO_URL>/blob/main/telltale/qnx/src/locd.c#L1493) samples `ClockCycles()` (line 1493). Emulated pulse-to-release and end-to-end trace: [`run_c1.log#L215-L223`](<REPO_URL>/blob/main/telltale/qnx/logs/freeze/c/20261209T101057Z-5c26123/run_c1.log#L215-L223).
-- **Process-death supervision & fail-closed restart:** [`telltale/qnx/src/tt_super.c:arm_death_pulses()`](<REPO_URL>/blob/main/telltale/qnx/src/tt_super.c#L762) calls `procmgr_event_notify()` (line 762). Guardian restart and Unfollow restoration output: [`run_c1.log#L184-L185`](<REPO_URL>/blob/main/telltale/qnx/logs/freeze/c/20261209T101057Z-5c26123/run_c1.log#L184-L185) and [`run_proof.log`](<REPO_URL>/blob/main/telltale/qnx/logs/freeze/c/20261209T101057Z-5c26123/run_proof.log).
-- **QNX AI referee & vocabulary/grammar check:** [`telltale/qnx/src/detect.c:referee()`](<REPO_URL>/blob/main/telltale/qnx/src/detect.c) and `g_check()` verify typed facts and compiled vocabulary. On-target QNX test of invalid and valid candidates (with the optional external provider labelled separately): [`run_ai.log`](<REPO_URL>/blob/main/telltale/qnx/logs/freeze/c/20261209T101057Z-5c26123/run_ai.log).
+- **Resource managers & kernel-supplied caller identity:** [`telltale/qnx/src/locd.c:attach_devices()`](<REPO_URL>/blob/main/telltale/qnx/src/locd.c#L1732) calls `resmgr_attach()` (line 1732); [`telltale/qnx/src/ipc.c:tt_client_uid()`](<REPO_URL>/blob/main/telltale/qnx/src/ipc.c#L10) calls `ConnectClientInfo()` for kernel-supplied effective UID. Held-descriptor `EACCES` refusal and UID-205 confirmation output: [On-target test evidence](<PUBLIC_EVIDENCE_URL>) (sanitized Target C `run_c1.log` excerpt).
+- **Fixed-priority crash pulse & `ClockCycles()` timing:** [`telltale/qnx/src/crashd.c:send_crash()`](<REPO_URL>/blob/main/telltale/qnx/src/crashd.c#L17-L19) calls `MsgSendPulsePtr()` (lines 17–19); [`telltale/qnx/src/locd.c:release_sos()`](<REPO_URL>/blob/main/telltale/qnx/src/locd.c#L1493) samples `ClockCycles()` (line 1493). Emulated pulse-to-release and end-to-end trace: [On-target test evidence](<PUBLIC_EVIDENCE_URL>) (sanitized Target C `run_c1.log:215–223` excerpt).
+- **Process-death supervision & fail-closed restart:** [`telltale/qnx/src/tt_super.c:arm_death_pulses()`](<REPO_URL>/blob/main/telltale/qnx/src/tt_super.c#L762) calls `procmgr_event_notify()` (line 762). The target C test recorded a new guardian PID, restored Unfollow, refused the simulated cloud client and reported 31 ms downtime in QEMU: [On-target test evidence](<PUBLIC_EVIDENCE_URL>) (sanitized Target C `run_c1.log:224–237` excerpt).
+- **QNX AI referee & vocabulary/grammar check:** [`telltale/qnx/src/detect.c:referee()`](<REPO_URL>/blob/main/telltale/qnx/src/detect.c) and `g_check()` verify typed facts and compiled vocabulary. On-target QNX test of invalid and valid candidates (with the optional external provider labelled separately): [On-target test evidence](<PUBLIC_EVIDENCE_URL>) (sanitized Target C `run_ai.log` excerpt).
 
 ---
 
@@ -62,19 +58,19 @@ Telltale is a simulated in-vehicle location-privacy prototype running natively o
   - `obd_gw` (base `FIFO 22`) owns `/dev/obd`, logging and flagging unknown diagnostic-port requesters (`uid 271`), blocking the flagged simulated dongle on the dashboard's block request, and granting read-only access to `tt_detect` (`uid 290`). Dashboard-initiated unblock requires in-car confirmation (direct gateway unblock requires trusted root).
   - `ble_sim` (`uid 280`, `OTHER 10`) owns `/dev/ble` for simulated Bluetooth tag sightings and restricts root-domain abilities and non-root `PATHSPACE`.
   - `tt_detect` (drops to `uid 290`, spawning a key-holding verifier child at `uid 291` that reads `/data/telltale/ledger.log` via an inherited read-only file descriptor) owns `/dev/detect`, `/dev/detect-insights`, and `/dev/detect-verify`.
-- **Kernel-supplied identity (`ConnectClientInfo` / `iofunc_client_info_ext`):** Every client (`tt_client` roles `nav` uid 210, `cloud` uid 220, `insurer` uid 230, `sos` uid 240, plus `tt_httpd` uid 200 and in-car confirm `uid 205`) runs as a separate process. On every open, read, and write, the resource managers obtain the caller's kernel-supplied effective UID rather than trusting client-supplied names.
+- **Kernel-supplied identity (`ConnectClientInfo` / `iofunc_client_info_ext`):** These simulated roles (`nav` uid 210, `cloud` uid 220, `insurer` uid 230, `sos` uid 240, plus `tt_httpd` uid 200 and in-car confirm `uid 205`) run as separate processes under dedicated UIDs. The privacy-sensitive resource-manager handlers enforce access using effective UIDs supplied by QNX.
 - **Generation revocation:** Switching to Unfollow increments a generation counter in `locd`, so an already-open file descriptor held by `cloud` (`uid 220`) receives `EACCES` on every subsequent read.
 - **Native message passing, `SCHED_FIFO` priorities, and reply-blocked SOS:**
   - `gnss_sim` (`uid 250`, `FIFO 20`) sends simulated route fixes to `locd` via `MsgSend` on named channel `telltale_gnss`.
   - `sos` (`uid 240`, `FIFO 35`) waits reply-blocked via `MsgSend` (`TT_MSG_SOS_WAIT`) on `locd`'s dedicated fixed-priority `FIFO 40` crash channel (`telltale_locd`), keeping the SOS reply path separate from ledger filesystem work.
-  - When simulated airbag sensor `crashd` (`uid 260`, `FIFO 40`) sends a priority-40 pulse via `MsgSendPulsePtr`, `locd`'s fixed `FIFO 40` crash thread wakes the local simulated `sos` process via `MsgReply` with exact coordinates, measuring pulse-to-release and crash-to-reply latency with `ClockCycles()` (labelled `(emulated)` in QEMU; see [`run_c1.log#L215-L223`](<REPO_URL>/blob/main/telltale/qnx/logs/freeze/c/20261209T101057Z-5c26123/run_c1.log#L215-L223)).
-- **Fail-closed microkernel supervision (`tt_super`):** `tt_super` runs its main supervision thread at `FIFO 30`, receives kernel process-death pulses via `procmgr_event_notify`, and respawns crashed children. The web thread starts at `OTHER 10` and inherits the sending client's priority. In the recorded restart test ([`run_c1.log#L184-L185`](<REPO_URL>/blob/main/telltale/qnx/logs/freeze/c/20261209T101057Z-5c26123/run_c1.log#L184-L185)), `tt_super` respawned `locd` after `SIGKILL` and the guardian restored Unfollow after verifying and scanning the ledger, reporting the emulated restart time (`Serving <N> ms (emulated)`).
+  - When simulated airbag sensor `crashd` (`uid 260`, `FIFO 40`) sends a priority-40 pulse via `MsgSendPulsePtr`, `locd`'s fixed `FIFO 40` crash thread wakes the local simulated `sos` process via `MsgReply` with exact coordinates, measuring pulse-to-release and crash-to-reply latency with `ClockCycles()` (labelled `(emulated)` in QEMU; see [On-target test evidence](<PUBLIC_EVIDENCE_URL>), sanitized Target C `run_c1.log:215–223` excerpt).
+- **Fail-closed microkernel supervision (`tt_super`):** `tt_super` runs its main supervision thread at `FIFO 30`, receives kernel process-death pulses via `procmgr_event_notify`, and respawns crashed children. The web thread starts at `OTHER 10` and inherits the sending client's priority. The target C test recorded a new guardian PID, restored Unfollow, refused the simulated cloud client and reported 31 ms downtime in QEMU ([On-target test evidence](<PUBLIC_EVIDENCE_URL>), sanitized Target C `run_c1.log:224–237` excerpt).
 - **HMAC-SHA256 signed receipt chain:** `locd` chains eligible off-car disclosure leases (one per recipient every 30 s), mode transitions, mode requests/confirmations, and coalesced refusal summaries in `/data/telltale/ledger.log`. The ledger is signed with an HMAC-SHA256 key stored in a separate protected file (`/data/telltale/key`). A non-destructive **Tamper test (copy)** edits a byte in a temporary copy of the ledger and verifies it, exposing the affected entry while live verification remains separate and intact.
 - **In-car confirmation (`uid 205`):** Loosening requests write a signed `driver|mode-request` receipt and arm a 15-second `CLOCK_MONOTONIC` timer pulse in `locd`. Reading a held request and confirming it on `/dev/location-confirm` require kernel-supplied effective `uid 205` (`ttctl confirm` or `tt_button` on the QNX console; trusted root can run that control). Any other UID (including `tt_httpd` `uid 200`) is refused with `EACCES`.
 
 ### 2. Offline-Capable Web Dashboard (`telltale/web/`, Preact + TypeScript + Vite)
 - Served directly by `tt_httpd` (`uid 200`, `OTHER 10` base, TCP `:9090`) from `/data/telltale/web/index.html` at `/` over HTTP/1.1 + Server-Sent Events (`/api/events`), with zero external runtime dependencies.
-- Built into a single inlined `index.html` (`45.13 kB` gzipped in the freeze build — [`deploy.log#L20-L22`](<REPO_URL>/blob/main/telltale/qnx/logs/freeze/b/20261208T183959Z-366b551/deploy.log#L20-L22)) plus 5 separately served, self-hosted SIL OFL `.woff2` font files so QEMU user-mode networking serves the application reliably without multi-file request storms.
+- Built into a single inlined `index.html` (`45.13 kB` gzipped in the freeze build — [On-target test evidence](<PUBLIC_EVIDENCE_URL>)) plus 5 separately served, self-hosted SIL OFL `.woff2` font files so QEMU user-mode networking serves the application reliably without multi-file request storms.
 - Protected with allowlisted loopback `Host` and HTTP `Origin`, `Content-Type: application/json`, and `X-Telltale-Driver: 1` validation on `POST /api/control` and `POST /api/insights`, bounded `fetch` retries, and `Last-Event-ID` SSE reconnection.
 
 ### 3. QNX-Refereed AI Explainer (`tt_detect` + optional host explainer)
@@ -97,8 +93,8 @@ Telltale is a simulated in-vehicle location-privacy prototype running natively o
 ## Accomplishments that we're proud of
 
 - End-to-end QNX 8.0 multi-process architecture running live in QEMU (`aarch64le`), with 13 direct children supervised by `tt_super` (plus the detector's separate `uid 291` verifier), 9 resource manager paths, native message passing, `SCHED_FIFO` priority separation, and `-Wall -Wextra -Werror` clean C17 code.
-- Sub-millisecond `(emulated)` crash-pulse-to-SOS release measured with `ClockCycles()` ([`run_c1.log#L215-L223`](<REPO_URL>/blob/main/telltale/qnx/logs/freeze/c/20261209T101057Z-5c26123/run_c1.log#L215-L223)), alongside separate verified refusal testing against a 50-retry simulated cloud storm ([`run_c1.log#L201-L207`](<REPO_URL>/blob/main/telltale/qnx/logs/freeze/c/20261209T101057Z-5c26123/run_c1.log#L201-L207)).
-- Fail-closed guardian restart in milliseconds `(emulated)` via `procmgr_event_notify` death pulses, restoring Unfollow in the recorded restart test without rebooting ([`run_c1.log#L184-L185`](<REPO_URL>/blob/main/telltale/qnx/logs/freeze/c/20261209T101057Z-5c26123/run_c1.log#L184-L185)).
+- Sub-millisecond `(emulated)` crash-pulse-to-SOS release measured with `ClockCycles()` ([On-target test evidence](<PUBLIC_EVIDENCE_URL>), sanitized Target C `run_c1.log:215–223` excerpt), alongside separate verified refusal testing against a 50-retry simulated cloud storm (sanitized Target C `run_c1.log:201–207` excerpt).
+- Fail-closed guardian restart via `procmgr_event_notify` death pulses: the target C test recorded a new guardian PID, restored Unfollow, refused the simulated cloud client and reported 31 ms downtime in QEMU ([On-target test evidence](<PUBLIC_EVIDENCE_URL>), sanitized Target C `run_c1.log:224–237` excerpt).
 - A cohesive dark dashboard (**Lampline**) designed for low-glare viewing with audited WCAG AA text contrast ([`auditor-r2.md#L30`](<REPO_URL>/blob/main/docs/reviews/dashboard-quality/auditor-r2.md#L30)), zero idle animations, `prefers-reduced-motion` support, and a `45.13 kB` gzipped inlined HTML build (plus self-hosted fonts) that switches between **Screen** and **QNX X-ray** on the same live moment.
 - A QNX-side allow-list and positive-grammar referee (`g_check()`) that checks candidate wording against structured QNX facts (without raw GPS coordinates), enforces receipt-level phrasing (`Telltale recorded … for the cloud …`, never `"The cloud received/read …"`), and rejects the canned invalid candidate live on screen with QNX rules fallback.
 
@@ -115,8 +111,8 @@ Telltale is a simulated in-vehicle location-privacy prototype running natively o
 
 ## What's next for Telltale
 
-- Running the same QNX binaries on physical `aarch64` hardware (such as a Raspberry Pi 4 with a real GNSS receiver and CAN/OBD interface) to replace simulated sensors and emulated QEMU timings with real hardware measurements.
-- Wiring a dedicated hardware-backed automotive HMI input for `uid 205` confirmation and hardware-backed key storage for the HMAC-SHA256 ledger key.
+- Porting and validating Telltale on supported physical aarch64 hardware, with real GNSS and vehicle interfaces.
+- Exploring a dedicated in-car control and protected ledger-key storage.
 - Expanding the QNX detector suite with additional receipt-grounded anomaly detectors while keeping raw GPS coordinates out of `/api/facts`.
 
 ---
@@ -127,7 +123,7 @@ Telltale is a simulated in-vehicle location-privacy prototype running natively o
 - C17 (`resmgr_attach`, `iofunc_*`, `ConnectClientInfo`, `ChannelCreate`, `MsgSend`, `MsgReceive`, `MsgReply`, `MsgSendPulsePtr`, `procmgr_ability`, `procmgr_event_notify`, `ClockCycles`, `SCHED_FIFO`, `slogf`, HMAC-SHA256)
 - QEMU (`aarch64` virt) & `mkqnximage`
 - TypeScript, Preact, Vite, HTML5, CSS3, Server-Sent Events (SSE), SVG
-- Node.js 22+ (contract validator, local mock server, Playwright verification)
+- Node.js 24+ (contract validator, local mock server, Playwright verification)
 - Google Gemini API (optional host-side explainer, pending authorized live check; counts and fixed labels only, QNX rules fallback)
 - SIL OFL 1.1 self-hosted fonts (Barlow, Barlow Condensed, JetBrains Mono)
 
