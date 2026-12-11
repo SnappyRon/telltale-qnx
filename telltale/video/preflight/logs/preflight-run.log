@@ -628,7 +628,7 @@ F3
 18 req · blocked · unknown-dongle
 F2, F3: simulator counters, not signed receipts
 WHO GETS YOUR LOCATION · UNDER THE HOOD
-Location flows through /dev/location with QNX-reported uids.
+Location flows through /dev/location with kernel-verified uids.
 
 locd inspects ConnectClientInfo on every read and enforces precision per uid.
 

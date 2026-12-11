@@ -280,7 +280,7 @@ This file provides the exact `grep`-matched source lines from `telltale/qnx/src/
 
 ---
 
-## 3. Kernel-Verified Caller Identity & Least-Privilege Abilities
+## 3. QNX-reported Caller Identity & Least-Privilege Abilities
 
 - `ConnectClientInfo()`:
   - `telltale/qnx/src/ipc.c` (`tt_client_uid()`): `if (ConnectClientInfo(scoid, &client, 0) == -1)`

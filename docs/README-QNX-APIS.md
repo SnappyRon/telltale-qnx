@@ -66,7 +66,7 @@ Telltale exposes its privacy guardian, OBD gateway, BLE scanner, and pattern det
 
 ---
 
-## 3. Kernel-Verified Caller Identity & Least-Privilege Abilities
+## 3. QNX-reported Caller Identity & Least-Privilege Abilities
 
 Local device and IPC gates use kernel-supplied credentials. Effective UID 200 identifies the dashboard service, UID 205 identifies the in-car confirmation control, and root is trusted. HTTP control requests have separate Host, Origin, JSON, and header checks. Ability changes are specific to each daemon.
 
