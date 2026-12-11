@@ -4,7 +4,7 @@
 - **Context:** the product claim follows CA SB 1394: only a driver in the car can re-enable tracking. A browser hold is a promise, not enforcement.
 - **Decision:**
   - Any loosening write (`unfollow_off`, unfollow → discreet, `reset_demo` → sharing) produces a signed `driver|mode-request` receipt and a `mode_request{held}` event, and arms a 15 s `timer_create` → pulse.
-  - The mode commits only on `confirm <seq>`, written to `/dev/location-confirm` by kernel-verified **uid 205**. The uid is checked at open and again at every write, which is fd-passing safe.
+  - The mode commits only on `confirm <seq>`, written to `/dev/location-confirm` by QNX-reported **uid 205**. The uid is checked at open and again at every write, which is fd-passing safe.
   - Outcomes are signed: `in-car|mode-confirm`, `guardian|mode-expired`, `driver|mode-cancel`, and `uid-N|confirm-refused` (one per request).
   - Tightening stays immediate.
   - `reset_demo` signs `demo-reset`, then follows the same held path.

@@ -52,7 +52,7 @@ Legend: ✅ satisfied (with evidence) · 🟡 in progress · ⏳ due later · �
 | Criterion | How Telltale answers it | Proof we must show |
 |---|---|---|
 | Stage 1 (fits theme, uses required SDK) | SDV privacy/safety on QNX 8.0 | On-target video and source |
-| Technological implementation | Resource managers, kernel-verified identity, pulses at FIFO priority, supervision, signed ledger | Test results in the repo; real output |
+| Technological implementation | Resource managers, QNX-reported identity, pulses at FIFO priority, supervision, signed ledger | Test results in the repo; real output |
 | Design | A complete product experience: X-ray, Screen view, controls, receipts, discreet alerts | Polished dashboard; coherent story |
 | Potential impact | Real problem (NYT 2023, state laws CA/LA/NY); **why a real-time foundation**: fixed-priority crash IPC and measured emulated SOS release, fail-closed restart, kernel-enforced isolation | Measured (emulated) crash-release latency, restart test |
 | Innovation & AI creativity | The guardian signs records of disclosure leases and summarizes refusals; AI detective over the ledger, BLE and OBD logs; non-obvious use of resource managers | Optional Google Gemini API after the approved live check, with a QNX rules fallback |

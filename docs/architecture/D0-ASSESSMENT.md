@@ -101,7 +101,7 @@
 
 **Solution (ADR-0011):**
 - `locd` holds loosenings as pending, with a signed `mode-request` receipt.
-- It commits only on a write to `/dev/location-confirm` from a kernel-verified in-car uid. An `hmi_button` process (uid 205) stands for the steering-wheel button and is triggered from the QNX console in the demo.
+- It commits only on a write to `/dev/location-confirm` from a QNX-reported in-car uid. An `hmi_button` process (uid 205) stands for the steering-wheel button and is triggered from the QNX console in the demo.
 - The UI shows "press the in-car button".
 
 **Acceptance criteria:**
@@ -233,7 +233,7 @@
 
 **Solution:** ADR-0007 (`evtd`):
 - a resmgr;
-- the kernel-verified producer uid is stamped on every event;
+- the QNX-reported producer uid is stamped on every event;
 - reply-blocked readers;
 - the file is kept for durability and replay.
 

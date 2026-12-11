@@ -13,7 +13,7 @@
  QNX 8.0 (QEMU aarch64)                                        Mac
  ┌───────────────────────────────────────────────────────────┐
  │ gnss_sim ─► locd  (/dev/location, -ctl, -ledger)           │
- │              ▲  kernel-verified uid per client             │
+ │              ▲  QNX-reported uid per client             │
  │   nav(210) cloud(220) insurer(230) sos(240)   clients      │
  │ obd_gw   (/dev/obd)  ◄── obd_sim devices (dongle, scanner)  │
  │ ble_sim  (/dev/ble)  : BLE sightings per trip              │

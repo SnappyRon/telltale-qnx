@@ -7,7 +7,7 @@ Reconstructed on Dec 5, 2026 by the Deputy from task cards, reviews and code. Th
 | ADR | Title | Status | Deputy |
 |---|---|---|---|
 | 0001 | Product: Telltale on QNX 8.0 in QEMU, web dashboard served by QNX | Accepted | Concur with note |
-| 0002 | Location guardian as a resource manager with kernel-verified identity | Accepted | Concur |
+| 0002 | Location guardian as a resource manager with QNX-reported identity | Accepted | Concur |
 | 0003 | Revocation by generation counter; discreet does not revoke | Accepted | Concur |
 | 0004 | Crash release via a fixed-priority pulse channel at 40 + ClockCycles | Accepted | Concur |
 | 0005 | SOS reply-blocked delivery (`_RESMGR_NOREPLY` + `MsgReply` from the crash thread) | Accepted (T-CORE-3) | Concur |

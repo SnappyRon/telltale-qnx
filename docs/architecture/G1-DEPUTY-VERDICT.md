@@ -14,7 +14,7 @@
 ## Verdict: **ENDORSE WITH CONDITIONS**
 
 M2 is a qualitative jump. It is no longer components wired together at the points that matter:
-- **The OS enforces the legal claim.** Loosening is held in `locd` behind a kernel-verified uid 205, it expires through a timer pulse, and every outcome is signed.
+- **The OS enforces the legal claim.** Loosening is held in `locd` behind a QNX-reported uid 205, it expires through a timer pulse, and every outcome is signed.
 - **SOS uses QNX Send/Receive/Reply** on a fixed-priority channel at 40, and that channel never touches the filesystem.
 - **On restart, the mode is reconciled from the signed ledger**, not from the state file.
 - **OBD control** goes from uid 200 straight to `/dev/obd`, with no root hop.

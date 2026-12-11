@@ -16,7 +16,7 @@
   - **Alternative:**
     - a small `evtd` resource manager (`/dev/telltale/events`);
     - producers keep calling `tt_event()`, whose implementation becomes an `_IO_WRITE`/`MsgSend` to `evtd`;
-    - `evtd` stamps the **kernel-verified producer uid** (`iofunc_client_info_ext`), assigns the monotonic id, appends to `events.jsonl` (durability and replay, unchanged), and **replies to parked readers** (the same `_RESMGR_NOREPLY` pattern as ADR-0005);
+    - `evtd` stamps the **QNX-reported producer uid** (`iofunc_client_info_ext`), assigns the monotonic id, appends to `events.jsonl` (durability and replay, unchanged), and **replies to parked readers** (the same `_RESMGR_NOREPLY` pattern as ADR-0005);
     - `tt_httpd` dedicates one thread to a blocking read, with no polling.
   - **Evidence:**
     - The SOS pattern (ADR-0005) already proves the team can do this.

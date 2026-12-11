@@ -8,7 +8,7 @@
 
 ## 1. `/dev/obd` Interface (`obd_gw`, root -> drops abilities, `SCHED_FIFO 22`)
 
-`/dev/obd` is a QNX Neutrino resource manager (`0666` attribute mode) whose authorization is enforced strictly by **kernel-verified effective UID** via `iofunc_client_info_ext()` on every `open()`, `read()`, and `write()`.
+`/dev/obd` is a QNX Neutrino resource manager (`0666` attribute mode) whose authorization is enforced strictly by **QNX-reported effective UID** via `iofunc_client_info_ext()` on every `open()`, `read()`, and `write()`.
 
 ### Driver / `tt_httpd` (`uid 0` or `uid 200`)
 

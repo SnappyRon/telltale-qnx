@@ -12,7 +12,7 @@
 
   I used no targets. Items marked *(not verified)* need a target check.
 
-**Rule (D8):** anything arriving over the network can only ask to loosen privacy; only the in-car control (kernel-verified uid 205) can grant it. Tightening and blocking are instant. Navigation is never gated.
+**Rule (D8):** anything arriving over the network can only ask to loosen privacy; only the in-car control (QNX-reported uid 205) can grant it. Tightening and blocking are instant. Navigation is never gated.
 
 ## 1. Final product workflow (what the submission claims and shows)
 

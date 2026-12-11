@@ -55,7 +55,7 @@ Fault injection: send one line to TCP 9090, e.g. `echo "CRASH speed" | nc localh
 | Custom read handler (`cat /dev/vehicle`) | `src/hub.c` · `io_read()` (`iofunc_read_verify`, `_IO_READ_GET_NBYTES`, `MsgReply`) |
 | Private message types on a resmgr path | `src/hub.c` · `main()` → `message_attach`, handler `on_message()` |
 | Native synchronous message passing | `src/sensor.c` · `main()` → `MsgSend` on the `/dev/vehicle` fd; `src/hub.c` · `handle_report()` → `MsgReply` |
-| Kernel-verified sender identity (anti-spoofing) | `src/hub.c` · `handle_report()` compares `ctp->info.pid` to the claimed pid |
+| QNX-reported sender identity (anti-spoofing) | `src/hub.c` · `handle_report()` compares `ctp->info.pid` to the claimed pid |
 | Priority inheritance (hub serves each sensor at its priority) | `src/hub.c` · dispatch loop in `main()` (see `pidin`: hub thread 1 takes the sender's priority) |
 | Timer → pulse delivery | `src/sensor.c` · `main()` → `ChannelCreate`, `ConnectAttach`, `SIGEV_PULSE_INIT`, `timer_create`, `MsgReceive` |
 | `SCHED_FIFO` real-time priorities | `src/common.c` · `cockpit_set_fifo()`; used by every process and thread |

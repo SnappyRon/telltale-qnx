@@ -15,7 +15,7 @@
 - **Deputy: DISSENT.** The product's legal hook (CA SB 1394: "only a driver in the car can re-enable") is exactly the claim a QNX system can *enforce*, and today it only *promises* it, which is the thing the pitch criticizes OEMs for.
   - **Alternative (about 0.5 day, Core):**
     1. `locd` treats every loosening (`unfollow_off`, unfollow → discreet) as **pending**. It writes a signed `driver|mode-request|sharing` receipt and arms a 15 s window.
-    2. The loosening commits only when a write arrives on `/dev/location-confirm` from a **kernel-verified in-car uid**: a `hmi_button` process (uid 205), standing for the physical steering-wheel button, driven in the demo from the QNX console (`ttctl press`), never from HTTP.
+    2. The loosening commits only when a write arrives on `/dev/location-confirm` from a **QNX-reported in-car uid**: a `hmi_button` process (uid 205), standing for the physical steering-wheel button, driven in the demo from the QNX console (`ttctl press`), never from HTTP.
     3. The dashboard shows "Press the in-car button to confirm" with a countdown.
     4. `reset_demo` is routed through the same path, or allowed only from the console.
   - Narrative: "Re-enabling tracking cannot be done remotely — not even by the dashboard." Evidence: G0-04 correction text (the auditor proposed `ttctl confirm`); the product brief; SB 1394.

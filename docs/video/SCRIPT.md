@@ -24,7 +24,7 @@
 | # | Time | Dur | On Screen | QNX Feature Proved |
 |---|---|---|---|---|
 | 1 | 0:00–0:20 | 20 s | Split: QNX console (`pidin arguments`, `ls -l /dev/location* /dev/obd /dev/ble /dev/detect*`) + **Screen** (Sharing) | Real QNX 8.0 target; resource manager paths (`/dev/location*`, `/dev/obd`, `/dev/ble`, `/dev/detect*`) |
-| 2 | 0:20–0:40 | 20 s | **Screen** (Discovery) → press `X` → **QNX X-ray** (Sharing) | Separate `tt_client` roles with kernel-verified effective UIDs 210, 220, 230 and 240. `/dev/obd` and `/dev/ble` expose simulated device state. |
+| 2 | 0:20–0:40 | 20 s | **Screen** (Discovery) → press `X` → **QNX X-ray** (Sharing) | Separate `tt_client` roles with QNX-reported effective UIDs 210, 220, 230 and 240. `/dev/obd` and `/dev/ble` expose simulated device state. |
 | 3 | 0:40–1:05 | 25 s | **Screen** (Unfollow + Proof card) → press `X` → **QNX X-ray** (Unfollow + Noncompliant burst) | Generation revocation (`EACCES` on already-open fd); per-uid policy in `locd`; `nav` stays in-cabin |
 | 4 | 1:05–1:30 | 25 s | **QNX X-ray** (Crash pulse → SOS release) → press `X` → **Screen** (Emergency SOS (simulated)) | `crashd` FIFO 40, `locd` crash thread FIFO 40, SOS client FIFO 35, guardian dispatch base FIFO 25. `MsgSendPulsePtr`, reply-blocked SOS `MsgReply`, and emulated cycle-counter timing. |
 | 5 | 1:30–1:50 | 20 s | **QNX X-ray** (Kill guardian → `tt_super` respawn) | `tt_super` FIFO 30 handles process-death notifications. `locd` reloads saved mode and reconciles it with the verified ledger before serving. Use the observed emulated downtime. |
@@ -51,7 +51,7 @@
 - **Action:** Highlight `locd` (dispatch base `FIFO 25`), the separate `tt_client` roles (`nav` UID 210, `cloud` UID 220, `insurer` UID 230, `sos` UID 240), `/dev/obd`, and `/dev/ble`. Click **Block uid 271** on `/dev/obd` and show its updated status.
 - **Narration:**
   > "The separate demo client processes open `/dev/location`. The guardian asks QNX for each caller's effective UID. The OBD gateway uses kernel credentials too. Here we block the simulated unknown dongle, UID 271, and check its new status."
-- **QNX feature proved:** Separate `tt_client` roles with kernel-verified effective UIDs 210, 220, 230 and 240 (`ConnectClientInfo` / `iofunc_client_info_ext`); `/dev/obd` and `/dev/ble` expose simulated device state.
+- **QNX feature proved:** Separate `tt_client` roles with QNX-reported effective UIDs 210, 220, 230 and 240 (`ConnectClientInfo` / `iofunc_client_info_ext`); `/dev/obd` and `/dev/ble` expose simulated device state.
 
 ---
 

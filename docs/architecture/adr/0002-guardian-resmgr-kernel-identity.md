@@ -1,4 +1,4 @@
-# ADR-0002: Location guardian as a resource manager with kernel-verified identity
+# ADR-0002: Location guardian as a resource manager with QNX-reported identity
 
 - **Status:** Accepted (spike Dec 3, M1).
 - **Context:** the claim is "the OS enforces it, not a promise". Identity must not be client-supplied.

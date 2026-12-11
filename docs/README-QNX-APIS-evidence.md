@@ -26,7 +26,7 @@ This file provides the exact `grep`-matched source lines from `telltale/qnx/src/
   {TT_LOCATION, &location_attr, 0444},
   {TT_CONTROL, &control_attr, 0666},
   {TT_LEDGER, &ledger_attr, 0444},
-  {TT_CONFIRM, &confirm_attr, 0666} /* C1: access decided by kernel-verified uid */
+  {TT_CONFIRM, &confirm_attr, 0666} /* C1: access decided by QNX-reported uid */
   if (resmgr_attach(dispatch, &res, devices[i].path, _FTYPE_ANY, 0,
   ```
 - `telltale/qnx/src/obd_gw.c` (`main()`):
