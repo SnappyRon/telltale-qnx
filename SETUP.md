@@ -4,7 +4,7 @@ This guide sets up a macOS host to cross-compile Telltale for **QNX Neutrino 8.0
 
 ## How the pieces fit
 
-QNX SDP 8.0 host tools target Linux x86_64, so on an Apple Silicon Mac the build and runtime split across two local tools:
+This Apple Silicon workflow runs the Linux x86-64 QNX SDP tools in Docker and boots the QNX guest in QEMU.
 
 ```text
 Host Mac (macOS)
@@ -44,7 +44,7 @@ QNX runs inside QEMU as a guest OS; the cross-compiler and image builder run ins
    docker run --rm hello-world
    ```
 4. **Clone this repository under `$HOME`** (for example, `~/telltale`):
-   `tools/qnx-docker.sh` mounts only `$HOME` into the build container, so the repository must live inside `$HOME`.
+   The build container mounts the selected home directory, normally `$HOME`. Keep the checkout and the QEMU target directory under that directory, including when setting `QNX_TARGET_DIR`.
 
 ---
 
@@ -75,20 +75,21 @@ Do **not** `source ~/qnx800/qnxsdp-env.sh` in a macOS shell; all QNX builds run 
 
 ## Step 4 — Build and boot the QNX 8.0 QEMU image
 
-This repository includes its own QEMU scripts under `tools/qemu/` (the QEMU launch flags and `sshd-auth` image snippet adapt [evaaliya/qnx-macos-qemu](https://github.com/evaaliya/qnx-macos-qemu), Apache-2.0):
+This repository includes its own QEMU scripts under `tools/qemu/`. The QEMU launch flags and the `sshd-auth` image fix adapt the Apache-2.0 `qnx-macos-qemu` project. See the upstream attribution in the [image build script](tools/qemu/build-image.sh).
+
+Run these commands from the repository root. The default target is A (SSH 2222, dashboard 9090). To use B (SSH 2223, dashboard 9091), run `source tools/qemu/target-b.env` from the repository root in **both** terminals before using the target scripts. For C (SSH 2224, dashboard 9092), use `source tools/qemu/target-c.env` in both terminals. Use the selected dashboard port throughout.
 
 1. **Build the image** (~1 minute):
    ```bash
    tools/qemu/build-image.sh
    ```
-   *Side effects*: Creates `~/.ssh/qnx_qemu_ed25519` (if absent) and writes `output/ifs.bin` and `output/disk-qemu.vmdk` into `~/qnx-targets/qemu-aarch64le` (override with `QNX_TARGET_DIR`). Re-running this script uses `mkqnximage --clean` and wipes any existing disk in that target directory.
+   *Side effects*: Creates `~/.ssh/qnx_qemu_ed25519` (if absent) and writes `output/ifs.bin` and `output/disk-qemu.vmdk` into `~/qnx-targets/qemu-aarch64le` (override with `QNX_TARGET_DIR`, kept under the mounted home directory). Re-running this script uses `mkqnximage --clean` and wipes any existing disk in that target directory.
 2. **Boot QNX in QEMU** (keep this terminal open; quit QEMU with `Ctrl-A` then `X`):
    ```bash
    tools/qemu/run.sh
    ```
-   `run.sh` intentionally uses TCG software emulation (`-accel tcg`); do not switch to HVF on Apple Silicon, as the QNX `qemu-virt` startup stops on Apple Silicon's GICv3 interrupt controller.
-   By default (`tools/qemu/config.sh`), `run.sh` binds only to `127.0.0.1` and forwards SSH on `2222` and HTTP on `9090`. To run an additional target on alternate ports, source `tools/qemu/target-b.env` (SSH `2223`, HTTP `9091`) or `tools/qemu/target-c.env` (SSH `2224`, HTTP `9092`).
-3. **Verify QNX is ready** from a **second terminal** (allow ~15–30 seconds for boot):
+   `run.sh` intentionally uses TCG software emulation (`-accel tcg`); do not switch to HVF on Apple Silicon, as the QNX `qemu-virt` startup stops on Apple Silicon's GICv3 interrupt controller. Both loopback forwards bind only to `127.0.0.1`.
+3. **Verify QNX is ready** from a **second terminal** (if using B or C, run the same `source tools/qemu/target-*.env` command there first; allow ~15–30 seconds for boot):
    ```bash
    tools/qemu/ssh.sh 'uname -a'
    ```
@@ -109,7 +110,7 @@ From your repository clone under `$HOME` in the second terminal:
    telltale/qnx/deploy.sh
    ```
 3. **Confirm the dashboard and guardian are live**:
-   - Open `http://localhost:9090` in a browser (or the configured `QNX_TELEMETRY_PORT`).
+   - Open `http://localhost:9090` in a browser (for the target selected above, open `http://localhost:<QNX_TELEMETRY_PORT>`).
    - Run `tools/qemu/ssh.sh 'cat /dev/location-ctl'` to inspect the live QNX resource manager state.
    - To stop Telltale on QNX: `telltale/qnx/deploy.sh --stop`.
 

@@ -120,20 +120,22 @@ Every row below is grep-verified against the source on this branch. See [docs/RE
 
 Prerequisites (see [SETUP.md](SETUP.md) for full installation steps):
 
-- **Clone location**: Clone this repository **under `$HOME`** (for example, `~/telltale`). `tools/qnx-docker.sh` mounts only `$HOME` into the build container, so clones outside `$HOME` (such as `/tmp` or `/private/tmp`) will fail at step 3.
+- **Clone & target directory location**: The build container mounts the selected home directory, normally `$HOME`. Keep the checkout and the QEMU target directory under that directory, including when setting `QNX_TARGET_DIR` (clones outside `$HOME`, such as `/tmp` or `/private/tmp`, will fail at step 3).
 - **Host tools**: Homebrew (macOS), QEMU (`brew install qemu`, providing `qemu-system-aarch64`), Docker Desktop with `linux/amd64` support (Rosetta enabled on Apple Silicon), and **Node.js 24+** with `npm` (tested on Node.js 24.12; required because `npm run mock` and the contract scripts run `.ts` files directly with Node type stripping).
 - **QNX SDP 8.0 & licence activation**: QNX SDP 8.0 installed at `~/qnx800` with its QNX Everywhere licence activated for the fixed `qsc-linux` container identity via `tools/qsc-linux/qsc.sh` (see [SETUP.md](SETUP.md) Step 3). Without container-identity activation, `qcc` fails with `license check failed`.
+
+Run these commands from the repository root. The default target is A (SSH 2222, dashboard 9090). To use B (SSH 2223, dashboard 9091), run `source tools/qemu/target-b.env` from the repository root in **both** terminals before using the target scripts. For C (SSH 2224, dashboard 9092), use `source tools/qemu/target-c.env` in both terminals. Use the selected dashboard port throughout.
 
 1. **Build the QNX 8.0 `aarch64le` QEMU image** (once per target):
    ```bash
    tools/qemu/build-image.sh
    ```
-   *Side effects*: Creates `~/.ssh/qnx_qemu_ed25519` (if not already present) and writes `ifs.bin` and `disk-qemu.vmdk` under `~/qnx-targets/qemu-aarch64le` (override with `QNX_TARGET_DIR`). Because `mkqnximage` runs with `--clean`, re-running this script against an existing target directory wipes that target's disk and anything deployed to it.
+   *Side effects*: Creates `~/.ssh/qnx_qemu_ed25519` (if not already present) and writes `ifs.bin` and `disk-qemu.vmdk` under `~/qnx-targets/qemu-aarch64le` (override with `QNX_TARGET_DIR`, kept under the mounted home directory). Because `mkqnximage` runs with `--clean`, re-running this script against an existing target directory wipes that target's disk and anything deployed to it.
 2. **Boot QNX in QEMU** (keep this terminal open; quit QEMU with `Ctrl-A` then `X`):
    ```bash
    tools/qemu/run.sh
    ```
-   Boot takes roughly 15–30 seconds under TCG emulation. Open a **second terminal** for steps 3–6 and verify QNX is reachable over SSH:
+   Boot takes roughly 15–30 seconds under TCG emulation. Open a **second terminal** for steps 3–6 (if using B or C, run the same `source tools/qemu/target-*.env` command there first) and verify QNX is reachable over SSH:
    ```bash
    tools/qemu/ssh.sh 'uname -a'
    ```
@@ -146,11 +148,11 @@ Prerequisites (see [SETUP.md](SETUP.md) for full installation steps):
    ```bash
    telltale/qnx/deploy.sh
    ```
-5. **Open the dashboard** served directly by `tt_httpd` on QNX:
+5. **Open the dashboard** served directly by `tt_httpd` on QNX (default target A):
    ```text
    http://localhost:9090
    ```
-   Port `9090` (`QNX_TELEMETRY_PORT`) and SSH port `2222` (`QNX_SSH_PORT`) are the defaults in `tools/qemu/config.sh`. To run a separate QEMU instance on alternate ports, source `tools/qemu/target-b.env` (SSH `2223`, HTTP `9091`) or `tools/qemu/target-c.env` (SSH `2224`, HTTP `9092`), or set `QNX_TARGET_DIR`, `QNX_SSH_PORT`, and `QNX_TELEMETRY_PORT` before running the scripts.
+   For the target selected above, open `http://localhost:<QNX_TELEMETRY_PORT>`.
 6. **Inspect or stop Telltale on QNX**:
    ```bash
    tools/qemu/ssh.sh 'cat /dev/location-ctl'
@@ -177,7 +179,7 @@ Then open `http://localhost:8088` in a browser.
 - **Simulated vehicle inputs**: GNSS fixes (`gnss_sim`), Bluetooth tracker sightings (`ble_sim`), and OBD-II scanner/dongle traffic (`obd_sim`) are software simulators running as separate QNX processes; no physical CAN, OBD-II, BLE, or GNSS hardware is attached.
 - **Simulated Emergency SOS**: Crash-triggered SOS delivery is a local simulated client (`tt_client sos`) receiving the fix over QNX IPC inside the QEMU target, not an external cellular eCall dispatch.
 - **Emulated QEMU timings**: Measured crash-to-SOS and supervisor-recovery timings come from `qemu-system-aarch64` with TCG software emulation, not bare-metal automotive silicon.
-- **Not safety-certified**: Telltale is a hackathon prototype and is not safety-certified for production vehicle use.
+- **Prototype scope:** Telltale is for demonstration and evaluation in QEMU.
 - **Bounded AI wording**: QNX referees candidate AI wording. The optional Google Gemini API integration is pending the authorized live check. Only counts and fixed labels are sent in the planned integration. Free-tier prompts may be used by the provider. QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
 - **AI-assisted development disclosure**: AI coding assistants were used during development under the entrant's direction for code generation, review, and documentation; all design decisions and verification remain the entrant's own work.
 
@@ -192,5 +194,5 @@ Released under the **MIT License**. See [LICENSE](LICENSE).
 ## Third-Party Notices & Acknowledgements
 
 - No runtime requests to external CDNs, map tiles or hosted font services. The bundle includes the locally served OFL fonts (`Barlow`, `Barlow Condensed`, and `JetBrains Mono`; license texts in [telltale/web/public/fonts/OFL-Barlow.txt](telltale/web/public/fonts/OFL-Barlow.txt) and [telltale/web/public/fonts/OFL-JetBrainsMono.txt](telltale/web/public/fonts/OFL-JetBrainsMono.txt)) and MIT `preact` listed in [telltale/web/THIRD_PARTY_NOTICES.md](telltale/web/THIRD_PARTY_NOTICES.md).
-- The QEMU launch flags and the `sshd-auth` image fix in `tools/qemu/` are based on [evaaliya/qnx-macos-qemu](https://github.com/evaaliya/qnx-macos-qemu) (Apache-2.0).
+- The QEMU launch flags and the `sshd-auth` image fix adapt the Apache-2.0 `qnx-macos-qemu` project. See the upstream attribution in the [image build script](tools/qemu/build-image.sh).
 - QNX SDP 8.0 is used under the free QNX Everywhere non-commercial license. No QNX binaries are included in this repository; build them with your own license.
