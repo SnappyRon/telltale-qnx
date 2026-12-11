@@ -188,7 +188,7 @@ export function XrayView({
   const verifiedEntries = liveVerify?.entries ?? ledger.length;
 
   // Dynamic schematic headline & subtitle
-  let headline = 'Location flows through /dev/location with kernel-verified uids.';
+  let headline = "Location flows through /dev/location, gated by each caller's uid.";
   let subline = 'locd inspects ConnectClientInfo on every read and enforces precision per uid.';
 
   // G2-D2: the newest "moment" wins the headline (each one also times out), so every scene of the
