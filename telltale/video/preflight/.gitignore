@@ -1,0 +1,9 @@
+# Preflight frames over 400 KB (400,000 bytes) stay local; the smaller ones are committed.
+beat-03b-xray-noncompliant.png
+beat-04a-xray-crash-sos.png
+beat-05-xray-guardian-restart.png
+beat-07a-xray-verified.png
+beat-07b-xray-tamper.png
+beat-08-xray-ai-rejected.png
+logs/beat-07b-after-reverify-0.3s.png
+logs/beat-07b-after-reverify-1.2s.png

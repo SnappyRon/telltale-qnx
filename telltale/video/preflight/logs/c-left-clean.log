@@ -1,0 +1,10 @@
+### 2026-12-11T19:23:08Z leave C clean
+Telltale stopped.
+archived to /data/telltale/archive-preflight-clean-1797016988
+Telltale running in QNX (locd + tt_httpd :9090 ready).
+mode=unfollow sos_released=0 fix=1 lat=-33.870050 lon=151.207900 kmh=38 trip=1 ignition=1
+navigation served=3 refused=0
+cloud served=0 refused=1
+dashboard build baf26e6
+"source":"qnx","mode":"unfollow","sos_released":false
+C lock released 2026-12-11T19:23:14Z
