@@ -15,7 +15,7 @@ cd "$QNX_TARGET_DIR"
 if pid=$(pgrep -f "hostfwd=tcp:127.0.0.1:${QNX_SSH_PORT}-:22" | head -1) && [[ -n "$pid" ]]; then
   echo "QNX is already running (QEMU pid $pid). Nothing to do."
   echo "  Log in:       tools/qemu/ssh.sh"
-  echo "  Deploy code:  tools/qemu/deploy-core.sh"
+  echo "  Deploy code:  telltale/qnx/deploy.sh"
   echo "  To restart it, quit the running one first (Ctrl-A then X in its terminal, or: kill $pid)."
   exit 0
 fi

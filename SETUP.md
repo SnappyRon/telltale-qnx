@@ -1,129 +1,117 @@
-# Setup checklist — QNX 8.0 on an Apple Silicon Mac
+# Setup Guide — QNX 8.0 on macOS (Apple Silicon)
 
-Deadline: **Dec 15, 2026, 2:00 PM ET** (= Dec 16, 3:00 AM GMT+8). Leave a day for the video and the Devpost form.
-
-Your machine: Apple M5, 16 GB RAM, macOS 27. Already installed: Homebrew, Python 3, git, Herdr 0.9.5, QEMU 11.1.4, GitHub CLI.
+This guide sets up a macOS host to cross-compile Telltale for **QNX Neutrino 8.0 (`aarch64le`)** inside Docker and run it in **QEMU**. If you only want to explore the web dashboard in mock mode without QNX SDP 8.0 or QEMU, skip straight to **Run the Local Mock Dashboard** in [README.md](README.md) (requires Node.js 24+).
 
 ## How the pieces fit
 
-QNX does not officially support macOS or ARM hosts, so on a Mac you work like this:
+This Apple Silicon workflow runs the Linux x86-64 QNX SDP tools in Docker and boots the QNX guest in QEMU.
 
-```
-Your Mac (macOS)
-├── QNX Software Center app  → downloads the SDP into ~/qnx800
-├── Docker container "qnx-build" (Ubuntu + QNX Linux host tools)
-│     └── compiles C/C++ for QNX (qcc / ntoaarch64-gcc)
-├── QEMU (Homebrew) → boots a real QNX 8.0 aarch64 system
-│     └── reachable by SSH on localhost:2222
-└── Your SwiftUI cockpit app → talks to QNX over a forwarded TCP port
-```
-
-You never "install QNX on the Mac". QNX runs inside QEMU like a virtual machine, and the compiler runs inside Docker.
-
-## Step 1 — Get the free license (you must do this in the browser)
-
-1. Go to https://www.qnx.com/getqnx and create a **myQNX** account. Verify the email.
-2. While logged in, choose the **QNX Everywhere (non-commercial)** license, read the terms, and submit.
-3. Wait for the email (often 15–30 min). Open the **License Manager** link, then **Accept License**, then **Deploy to users** with your own myQNX email, then **Save**.
-4. On Devpost, tick **"Request free access to QNX SDP 8.0"** once done.
-
-## Step 2 — Install Docker Desktop (needs your Mac password)
-
-Run this in your own terminal (it asks for your password, which Claude can't type):
-
-```bash
-brew install --cask docker-desktop
+```text
+Host Mac (macOS)
+├── Clone of this repo under $HOME (mounted into Docker)
+├── ~/qnx800 (QNX SDP 8.0 + QEMU target packages, installed via tools/qsc-linux/qsc.sh)
+├── Docker container "qsc-linux" (linux/amd64 via Rosetta, fixed hostname + MAC)
+│     └── runs QSC for SDP setup and qcc -Vgcc_ntoaarch64le / mkqnximage via tools/qnx-docker.sh
+├── QEMU (qemu-system-aarch64, TCG software emulation)
+│     └── boots QNX 8.0 aarch64le (localhost:2222 → SSH, localhost:9090 → tt_httpd)
+└── Web browser → http://localhost:9090 (dashboard served directly by tt_httpd on QNX)
 ```
 
-Open Docker Desktop once, accept its agreement, and in **Settings → General** make sure "Use Rosetta for x86_64/amd64 emulation" is on. Check it works:
+QNX runs inside QEMU as a guest OS; the cross-compiler and image builder run inside the ephemeral `--rm` `qsc-linux` Docker container.
 
-```bash
-docker run --rm hello-world
-```
+---
 
-## Step 3 — Install QNX Software Center and the SDP
+## Step 1 — Obtain a free QNX Everywhere licence
 
-> **What actually worked (Dec 2, 2026):** myQNX only offers QSC 2.x for Linux and Windows, and the macOS QSC is the old 1.7, which can't install SDP 8.0. So we run the **Linux QSC inside Docker** with `tools/qsc-linux/qsc.sh`:
-> 1. Download "QNX Software Center 2.0.4 – Linux Hosts" (`qnx-setup-*-linux.run`) into ~/Downloads.
-> 2. `tools/qsc-linux/qsc.sh install`: prints the license; type `y`.
-> 3. `tools/qsc-linux/qsc.sh sdp`: asks for your myQNX email, password and license key, then syncs, activates and installs SDP 8.0 + the QEMU packages into `~/qnx800`.
->
-> Gotchas fixed in the script: Java ignores `$HOME` (fixed with `-Duser.home`); the license must be added with `-addLicenseKey`; and the activation is tied to the machine identity, so containers use a fixed hostname and MAC address.
->
-> The original plan (macOS QSC) is below for reference.
+1. Go to https://www.qnx.com/getqnx and create a **myQNX** account, then verify your email address.
+2. Request the free **QNX Everywhere (non-commercial)** licence and accept the terms.
+3. Once approved, open **License Manager** in your myQNX portal, accept the licence, assign it to your myQNX account, and note your **licence key** (you will enter it in Step 3).
 
-1. Download **QNX Software Center for macOS hosts** from your myQNX account: https://www.qnx.com/download/feature.html?programid=58068
-   It is an Intel app, so macOS will offer to install Rosetta — accept.
-2. Log in inside QSC and activate your license on the License page.
-3. **Add Installation…** → **QNX Software Development Platform 8.0** → install to the default `~/qnx800`.
-4. **Manage Installation → Available**, search and install each of these:
-   - `QNX SDP Host Tools (Linux 64-bit)` (id `com.qnx.qnx800.host.linux.x86_64`): the compiler used inside Docker
-   - search "qemu": `com.qnx.qnx800.target.qemuvirt` (QEMU virt startup)
-   - `com.qnx.qnx800.target.driver.virtio.devb` (virtio block driver)
-   - Optional: **QNX SDP 8.0 Quick Start Target Image for QEMU**
+---
 
-Check the important files exist:
+## Step 2 — Install host prerequisites
 
-```bash
-ls ~/qnx800/qnxsdp-env.sh ~/qnx800/host/linux/x86_64/usr/bin/qcc ~/qnx800/target/qnx/aarch64le/boot/sys/startup-qemu-virt
-```
+1. **Homebrew** (if not already installed): follow https://brew.sh.
+2. **QEMU, Node.js 24+, and Docker Desktop**:
+   ```bash
+   brew install qemu node
+   brew install --cask docker-desktop
+   ```
+   Verify `node -v` reports **v24.x or newer** (required for running `.ts` mock and verification scripts directly with `node`) and `qemu-system-aarch64 --version` works.
+3. **Configure Docker Desktop**:
+   Open Docker Desktop once, accept its agreement, and in **Settings → General** enable **"Use Rosetta for x86_64/amd64 emulation"**. Verify Docker works:
+   ```bash
+   docker run --rm hello-world
+   ```
+4. **Clone this repository under `$HOME`** (for example, `~/telltale`):
+   The build container mounts the selected home directory, normally `$HOME`. Keep the checkout and the QEMU target directory under that directory, including when setting `QNX_TARGET_DIR`.
 
-Do **not** `source qnxsdp-env.sh` in a normal Mac terminal. Builds happen in Docker.
+---
 
-## Step 4 — Boot QNX in QEMU (first "hello world")
+## Step 3 — Install QNX SDP 8.0 and activate the licence in `qsc-linux`
 
-> **What actually worked (Dec 2, 2026):** our own scripts, which build in the licensed container:
-> ```bash
-> tools/qemu/build-image.sh      # ~1 min, output in ~/qnx-targets/qemu-aarch64le
-> tools/qemu/run.sh              # boots QNX; console in this terminal (Ctrl-A then X to quit)
-> tools/qemu/ssh.sh 'uname -a'   # → QNX qnx-cockpit 8.0.0 ... QEMU_virt aarch64le
-> ```
-> Ports: Mac `localhost:2222` → QNX SSH, Mac `localhost:9090` → QNX 9090 (telemetry).
-> The community repo below was used as the reference for the QEMU flags and the sshd-auth fix.
+QNX Software Center (QSC) 2.x is published for Linux and Windows hosts, and the QNX licence activation is tied to the container's hostname and MAC address. The helper script `tools/qsc-linux/qsc.sh` runs the Linux QSC inside the `qsc-linux` Docker container using a fixed identity (`--hostname qsc-linux --mac-address 02:42:ac:11:00:42`), matching `tools/qnx-docker.sh`.
 
-The quickest working path is a community repo that scripts the Docker + QEMU steps on Apple Silicon. It's unofficial, so read its scripts before running them:
+1. Sign in to the myQNX download portal (https://www.qnx.com/download/) and download **QNX Software Center 2.0.4 – Linux Hosts** (`qnx-setup-*-linux.run`) into `~/Downloads`.
+2. Unpack QSC into `~/qnx-qsc-linux` (read the licence text and type `y` to accept):
+   ```bash
+   tools/qsc-linux/qsc.sh install
+   ```
+3. Activate your licence and install QNX SDP 8.0 plus the QEMU virtio/startup packages into `~/qnx800`:
+   ```bash
+   tools/qsc-linux/qsc.sh sdp
+   ```
+   When prompted, enter your myQNX email, password, and the licence key from your myQNX **License Manager** page (Step 1).
+4. Verify the SDP files exist:
+   ```bash
+   ls ~/qnx800/qnxsdp-env.sh \
+      ~/qnx800/host/linux/x86_64/usr/bin/qcc \
+      ~/qnx800/target/qnx/aarch64le/boot/sys/startup-qemu-virt
+   ```
 
-```bash
-cd ~ && git clone https://github.com/evaaliya/qnx-macos-qemu.git && cd qnx-macos-qemu
-```
+Do **not** `source ~/qnx800/qnxsdp-env.sh` in a macOS shell; all QNX builds run inside Docker via `tools/qnx-docker.sh`.
 
-```bash
-./scripts/up.sh
-```
+---
 
-- The first run builds the `qnx800` Docker image (about 30 min), using QNX's official https://gitlab.com/qnx/projects/docker-mac.
-- Success looks like `Hello QNX!`, then `uname -a` showing `QNX ... 8.0.0 ... aarch64le`.
-- SSH into QNX: `ssh -p 2222 root@localhost`
-- Stop it: `./scripts/down.sh`
-- **Don't** set `QNX_QEMU_ACCEL=hvf`. Hardware acceleration crashes on the GICv3 interrupt controller, so keep the default (TCG).
+## Step 4 — Build and boot the QNX 8.0 QEMU image
 
-Then the official QNX Quick Start Guide is worth an hour: https://www.qnx.com/developers/docs/8.0/com.qnx.doc.qnxsdp.quickstart/topic/install_host.html
+This repository includes its own QEMU scripts under `tools/qemu/`. The QEMU launch flags and the `sshd-auth` image fix adapt the Apache-2.0 `qnx-macos-qemu` project. See the upstream attribution in the [image build script](tools/qemu/build-image.sh).
 
-## Step 5 — Things to verify on the running QNX target
+Run these commands from the repository root. The default target is A (SSH 2222, dashboard 9090). To use B (SSH 2223, dashboard 9091), run `source tools/qemu/target-b.env` from the repository root in **both** terminals before using the target scripts. For C (SSH 2224, dashboard 9092), use `source tools/qemu/target-c.env` in both terminals. Use the selected dashboard port throughout.
 
-- [ ] `uname -a` shows QNX 8.0
-- [ ] Is `python3` present? (`which python3`). Don't build the core on it until you know.
-- [ ] Compile and run a C hello-world from Docker, copy it in with `scp -P 2222`
-- [ ] Forward one extra port for telemetry (e.g. host 9090 → guest 9090). Add `hostfwd=tcp:127.0.0.1:9090-:9090` to the QEMU `-netdev user,...` line in the repo's run script.
+1. **Build the image** (~1 minute):
+   ```bash
+   tools/qemu/build-image.sh
+   ```
+   *Side effects*: Creates `~/.ssh/qnx_qemu_ed25519` (if absent) and writes `output/ifs.bin` and `output/disk-qemu.vmdk` into `~/qnx-targets/qemu-aarch64le` (override with `QNX_TARGET_DIR`, kept under the mounted home directory). Re-running this script uses `mkqnximage --clean` and wipes any existing disk in that target directory.
+2. **Boot QNX in QEMU** (keep this terminal open; quit QEMU with `Ctrl-A` then `X`):
+   ```bash
+   tools/qemu/run.sh
+   ```
+   `run.sh` intentionally uses TCG software emulation (`-accel tcg`); do not switch to HVF on Apple Silicon, as the QNX `qemu-virt` startup stops on Apple Silicon's GICv3 interrupt controller. Both loopback forwards bind only to `127.0.0.1`.
+3. **Verify QNX is ready** from a **second terminal** (if using B or C, run the same `source tools/qemu/target-*.env` command there first; allow ~15–30 seconds for boot):
+   ```bash
+   tools/qemu/ssh.sh 'uname -a'
+   ```
+   Expect output similar to `QNX qnx-cockpit 8.0.0 ... aarch64le`.
 
-## Step 6 — Herdr layout
+---
 
-Start `herdr` in this folder and split into 4 panes:
+## Step 5 — Build, deploy, and verify Telltale
 
-| Pane | What runs there |
-|---|---|
-| 1 | QEMU / QNX serial console (`./scripts/up.sh`) |
-| 2 | Docker build shell: `docker exec -it qnx-build bash` |
-| 3 | Mac-side services (AI co-pilot, logs) |
-| 4 | Claude Code (the "captain"), which reads `CLAUDE.md` in this folder |
+From your repository clone under `$HOME` in the second terminal:
 
-## Step 7 — Before submitting (rules checklist)
+1. **Cross-compile Telltale**:
+   ```bash
+   tools/qnx-docker.sh 'make -C telltale/qnx'
+   ```
+2. **Build the web dashboard, deploy to QNX, and start `tt_super`**:
+   ```bash
+   telltale/qnx/deploy.sh
+   ```
+3. **Confirm the dashboard and guardian are live**:
+   - Open `http://localhost:9090` in a browser (for the target selected above, open `http://localhost:<QNX_TELEMETRY_PORT>`).
+   - Run `tools/qemu/ssh.sh 'cat /dev/location-ctl'` to inspect the live QNX resource manager state.
+   - To stop Telltale on QNX: `telltale/qnx/deploy.sh --stop`.
 
-- [ ] Public GitHub repo **created during Nov 2 – Dec 15, 2026**, with an MIT `LICENSE` visible in the repo's About section
-- [ ] Repo clearly shows QNX code: C sources using QNX APIs, the Makefile using `qcc`, the image/build files
-- [ ] README: QNX 8.0, target = QEMU aarch64le, toolchain = qcc/gcc from SDP 8.0 via Docker, exact build and run steps
-- [ ] README section "Where QNX is used" listing the specific files and functions
-- [ ] Category: **Automotive & Mobility**
-- [ ] YouTube video under 3 min, public, showing it **running on QNX**, with no copyrighted music
-- [ ] All content in English, no third-party logos
-- [ ] Optional: tutorial URL for the Best Codelab/Tutorial bonus
+For the full list of QNX APIs and files, see **QNX APIs Used** in [README.md](README.md).

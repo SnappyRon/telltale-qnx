@@ -1,6 +1,6 @@
 # Telltale
 
-Telltale is a simulated in-vehicle location-privacy prototype built on **QNX Neutrino 8.0**. Instead of trusting connected-car apps, cloud telematics, or aftermarket port devices to honour a privacy toggle, Telltale places kernel-verified QNX resource managers in front of vehicle location, OBD-II, and Bluetooth scan data — enforcing privacy modes by OS-verified caller UID, recording signed disclosure leases, refusal summaries, mode changes, and request outcomes in a tamper-evident HMAC-SHA256 ledger, requiring an in-car confirmation step before privacy can be loosened, and preserving fixed-priority crash IPC and simulated SOS release.
+Telltale is a simulated in-vehicle location-privacy prototype built on **QNX Neutrino 8.0**. Instead of trusting connected-car apps, cloud telematics, or aftermarket port devices to honour a privacy toggle, Telltale places QNX resource managers in front of vehicle location, OBD-II, and Bluetooth scan data — enforcing privacy modes by the caller's UID as reported by QNX, recording signed disclosure leases, refusal summaries, mode changes, and request outcomes in a tamper-evident HMAC-SHA256 ledger, requiring an in-car confirmation step before privacy can be loosened, and preserving fixed-priority crash IPC and simulated SOS release.
 
 - **QNX version:** QNX Neutrino 8.0 (QNX SDP 8.0, QNX Everywhere non-commercial license)
 - **Target:** QEMU `aarch64le` (`qemu-system-aarch64`, TCG software emulation) via `mkqnximage`
@@ -17,9 +17,9 @@ Telltale is a simulated in-vehicle location-privacy prototype built on **QNX Neu
 - **Signed receipt ledger**: Records signed disclosure leases, refusal summaries, mode changes, and request outcomes in a tamper-evident HMAC-SHA256 ledger exposed read-only at `/dev/location-ledger` and verifiable on demand. Simulated SOS can release even if receipt storage is unavailable.
 - **Tracker and port-device findings**:
   - A simulated Bluetooth scanner (`/dev/ble`) reports unknown tag sightings across trips and days.
-  - An OBD-II gateway (`/dev/obd`) mediates port queries by kernel-verified caller UID, flags unknown dongles requesting GPS data, and accepts `block` from the dashboard service (UID 200) or trusted root. The dashboard requests unblock through the confirmation flow. Direct gateway unblock requires trusted root.
+  - An OBD-II gateway (`/dev/obd`) mediates port queries by OS-checked caller UID, flags unknown dongles requesting GPS data, and accepts `block` from the dashboard service (UID 200) or trusted root. The dashboard requests unblock through the confirmation flow. Direct gateway unblock requires trusted root.
   - A dedicated pattern detector (`tt_detect`) exposes structured facts (`/dev/detect`) — combining verified ledger facts with BLE and OBD simulator counters — and accepted insights (`/dev/detect-insights`) for the driver UI.
-- **In-car confirmation**: Tightening privacy takes effect immediately. Loosening privacy (for example, moving from `Unfollow` to `Discreet` or `Sharing`, or unblocking a blocked OBD device) is held pending for 15 seconds and only commits when confirmed from the in-car console control (`TT_HMI`, kernel-verified effective UID 205) via `/dev/location-confirm` (`tt_button` or `ttctl confirm`). Unconfirmed requests expire automatically on a kernel timer.
+- **In-car confirmation**: Tightening privacy takes effect immediately. Loosening privacy (for example, moving from `Unfollow` to `Discreet` or `Sharing`, or unblocking a blocked OBD device) is held pending for 15 seconds and only commits when confirmed from the in-car console control (`TT_HMI`, OS-checked effective UID 205) via `/dev/location-confirm` (`tt_button` or `ttctl confirm`). Unconfirmed requests expire automatically on a kernel timer.
 - **Screen vs QNX X-ray**: The web dashboard provides two views — a driver-facing **Screen** view (privacy mode lamp, pending confirmation prompt, receipts, and tracker/port findings) and **QNX X-ray**, which shows the process and device topology alongside live QNX state, signed receipt, and timing evidence.
 
 ---
@@ -50,7 +50,7 @@ Every row below is grep-verified against the source on this branch. See [docs/RE
 | `/dev/location` (`TT_LOCATION`) | `telltale/qnx/src/locd.c:attach_devices()` | `0444` | QNX-specific (`resmgr_attach`) | Per-caller location reads (nav, cloud, insurer, SOS) and SOS `_IO_MSG` latency reports. |
 | `/dev/location-ctl` (`TT_CONTROL`) | `telltale/qnx/src/locd.c:attach_devices()` | `0666` | QNX-specific (`resmgr_attach`) | Status reads and mode, cancel, and reset writes are accepted from the dashboard service (effective UID 200) or trusted root. Privacy-loosening mode requests are held for confirmation. |
 | `/dev/location-ledger` (`TT_LEDGER`) | `telltale/qnx/src/locd.c:attach_devices()` | `0444` | QNX-specific (`resmgr_attach`) | Read-only signed receipt stream for effective UID 200 or trusted root. |
-| `/dev/location-confirm` (`TT_CONFIRM`) | `telltale/qnx/src/locd.c:attach_devices()` | `0666` | QNX-specific (`resmgr_attach`) | In-car confirmation endpoint. Reading a pending request and confirming it require kernel-verified effective UID 205. Trusted root can launch the console tool under that identity. |
+| `/dev/location-confirm` (`TT_CONFIRM`) | `telltale/qnx/src/locd.c:attach_devices()` | `0666` | QNX-specific (`resmgr_attach`) | In-car confirmation endpoint. Reading a pending request and confirming it require OS-checked effective UID 205. Trusted root can launch the console tool under that identity. |
 | `/dev/obd` (`TT_OBD_DEV`) | `telltale/qnx/src/obd_gw.c:main()` | `0666` | QNX-specific (`resmgr_attach`) | Mediates scanner and dongle PID queries. Accepts `block` from effective UID 200 or trusted root, accepts `unblock` from effective UID 0, and grants UID 290 read-only access. The HTTP bridge sends `block` here and queues `unblock` through the in-car confirmation flow. |
 | `/dev/ble` (`TT_BLE_DEV`) | `telltale/qnx/src/ble_sim.c:main()` | `0444` | QNX-specific (`resmgr_attach`) | Simulated BLE scan results (NDJSON). Read access is gated to effective UID 200, effective UID 290, and trusted root. |
 | `/dev/detect` | `telltale/qnx/src/detect.c:main()` | `0444` | QNX-specific (`resmgr_attach`) | Read-only structured privacy facts (F1/F2/F3) for effective UID 200 or trusted root. |
@@ -66,7 +66,7 @@ Every row below is grep-verified against the source on this branch. See [docs/RE
 | `resmgr_msgget()` | QNX-specific | `telltale/qnx/src/locd.c:get_command()`, `locd.c:msg_device()`, `obd_gw.c:write_obd()`, `detect.c:write_detect()` | Copies client write payloads or `_IO_MSG` payloads from the client's message buffer into the resource manager. |
 | `_RESMGR_NOREPLY` | QNX-specific | `telltale/qnx/src/locd.c:read_reply()`, `locd.c:read_location()`, `locd.c:unblock_device()`, `obd_gw.c:reply_bytes()`, `ble_sim.c:reply_bytes()`, `detect.c:read_detect()` | Suppresses automatic dispatch replies after `MsgReply()`, when deferring a reply for a waiting SOS reader, or during unblock handling. |
 | `iofunc_func_init()` / `iofunc_attr_init()` | QNX-specific | `telltale/qnx/src/locd.c:attach_devices()`, `obd_gw.c:main()`, `ble_sim.c:main()`, `detect.c:main()` | Initializes default POSIX connect/I/O handler tables and per-device `iofunc_attr_t` structures with custom OCB allocators. |
-| `iofunc_open()` / `iofunc_ocb_attach()` | QNX-specific | `telltale/qnx/src/locd.c:open_device()`, `obd_gw.c:open_obd()`, `ble_sim.c:open_ble()` | Validates open permissions and binds a custom per-open OCB carrying the caller's kernel-verified UID and state. |
+| `iofunc_open()` / `iofunc_ocb_attach()` | QNX-specific | `telltale/qnx/src/locd.c:open_device()`, `obd_gw.c:open_obd()`, `ble_sim.c:open_ble()` | Validates open permissions and binds a custom per-open OCB carrying the caller's UID as reported by QNX and per-handle state. |
 | `iofunc_open_default()` | QNX-specific | `telltale/qnx/src/detect.c:open_detect()` | Completes default open processing after `open_detect()` accepts effective UID 200 or trusted root. |
 | `iofunc_read_verify()` / `_IO_READ_GET_NBYTES()` | QNX-specific | `telltale/qnx/src/locd.c:read_device()`, `obd_gw.c:read_obd()`, `ble_sim.c:read_ble()`, `detect.c:read_detect()` | Verifies read access on the OCB and extracts the requested byte count from `io_read_t`. |
 | `iofunc_write_verify()` / `_IO_WRITE_GET_NBYTES()` / `_IO_SET_WRITE_NBYTES()` | QNX-specific | `telltale/qnx/src/locd.c:get_command()`, `locd.c:write_confirm()`, `locd.c:write_control()`, `obd_gw.c:write_obd()`, `detect.c:write_detect()` | `locd.c:get_command()` reads the byte count via `_IO_WRITE_GET_NBYTES()`; `locd.c:write_confirm()` and `locd.c:write_control()` call `get_command()` and directly call `iofunc_write_verify()` and `_IO_SET_WRITE_NBYTES()`; `obd_gw.c:write_obd()` and `detect.c:write_detect()` call all three directly. |
@@ -93,11 +93,11 @@ Every row below is grep-verified against the source on this branch. See [docs/RE
 | `MsgRegisterEvent()` / `SIGEV_PULSE_INIT()` / `SIGEV_MAKE_UPDATEABLE()` | QNX-specific | `telltale/qnx/src/tt_super.c:arm_death_pulses()`, `telltale/qnx/src/locd.c:run()` | Registers the `SYSMGR_COID` death-pulse event in `tt_super` and configures the 15-second pending-request expiry pulse in `locd`. |
 | `TimerTimeout()` | QNX-specific | `telltale/qnx/src/ipc.c:tt_send_recv()`, `telltale/qnx/src/clients.c:report_sos_e2e()`, `telltale/qnx/src/tt_super.c:main()` | Bounds selected synchronous IPC send/reply and supervisor receive waits against `CLOCK_MONOTONIC` (while `clients.c:run_sos` intentionally blocks without `TimerTimeout`). |
 
-### 3. Kernel-Verified Caller Identity, Abilities, Logging, Supervision, Timing & Scheduling
+### 3. OS-Checked Caller Identity, Abilities, Logging, Supervision, Timing & Scheduling
 
 | API | Classification | `file:function` | Role in Telltale |
 | :--- | :--- | :--- | :--- |
-| `ConnectClientInfo()` | QNX-specific | `telltale/qnx/src/ipc.c:tt_client_uid()`, `telltale/qnx/src/detect.c:client_uid()` | Queries kernel-verified effective UID (`cred.euid`) from `scoid` for access control on devices and IPC channels. |
+| `ConnectClientInfo()` | QNX-specific | `telltale/qnx/src/ipc.c:tt_client_uid()`, `telltale/qnx/src/detect.c:client_uid()` | Queries the caller's effective UID (`cred.euid`) as reported by QNX from `scoid` for access control on devices and IPC channels. |
 | `ConnectClientInfoExt()` / `ClientInfoExtFree()` | QNX-specific | `telltale/qnx/src/ipc.c:tt_client_uid_ext()` | Queries extended kernel client credentials for supervisor control messages and frees the kernel-allocated structure. |
 | `iofunc_client_info_ext()` / `iofunc_client_info_ext_free()` | QNX-specific | `telltale/qnx/src/obd_gw.c:client_uid_ext()`, `obd_gw.c:open_obd()`, `telltale/qnx/src/ble_sim.c:client_uid_ext()`, `ble_sim.c:open_ble()` | Queries and frees extended kernel client credentials in `/dev/obd` and `/dev/ble` open handlers. |
 | `procmgr_ability()` | QNX-specific | `telltale/qnx/src/tt_super.c:exec_child()`, `locd.c:run()`, `crashd.c:main()`, `obd_gw.c:main()`, `ble_sim.c:main()`, `detect.c:main()` | `tt_super.c:exec_child()` grants inherited non-root `PATHSPACE` and `CONNECTION` to `crashd` and `PATHSPACE` to `ble_sim`. After setup, `locd` and `obd_gw` deny/lock root-domain abilities; `crashd` locks non-root `PATHSPACE`; `ble_sim` locks root-domain abilities and non-root `PATHSPACE`; `detect`'s parser and verifier deny/lock both domains. |
@@ -118,17 +118,29 @@ Every row below is grep-verified against the source on this branch. See [docs/RE
 
 ### 1. Run on QNX 8.0 in QEMU
 
-Prerequisites: QNX SDP 8.0 installed at `~/qnx800`, Docker (for the `qsc-linux` build container), QEMU (`qemu-system-aarch64`), and Node.js/npm (to bundle `telltale/web/dist`).
+Prerequisites (see [SETUP.md](SETUP.md) for full installation steps):
 
-1. **Build the QNX 8.0 `aarch64le` QEMU image** (once):
+- **Clone & target directory location**: The build container mounts the selected home directory, normally `$HOME`. Keep the checkout and the QEMU target directory under that directory, including when setting `QNX_TARGET_DIR` (clones outside `$HOME`, such as `/tmp` or `/private/tmp`, will fail at step 3).
+- **Host tools**: Homebrew (macOS), QEMU (`brew install qemu`, providing `qemu-system-aarch64`), Docker Desktop with `linux/amd64` support (Rosetta enabled on Apple Silicon), and **Node.js 24+** with `npm` (tested on Node.js 24.12; required because `npm run mock` and the contract scripts run `.ts` files directly with Node type stripping).
+- **QNX SDP 8.0 & licence activation**: QNX SDP 8.0 installed at `~/qnx800` with its QNX Everywhere licence activated for the fixed `qsc-linux` container identity via `tools/qsc-linux/qsc.sh` (see [SETUP.md](SETUP.md) Step 3). Without container-identity activation, `qcc` fails with `license check failed`.
+
+Run these commands from the repository root. The default target is A (SSH 2222, dashboard 9090). To use B (SSH 2223, dashboard 9091), run `source tools/qemu/target-b.env` from the repository root in **both** terminals before using the target scripts. For C (SSH 2224, dashboard 9092), use `source tools/qemu/target-c.env` in both terminals. Use the selected dashboard port throughout.
+
+1. **Build the QNX 8.0 `aarch64le` QEMU image** (once per target):
    ```bash
    tools/qemu/build-image.sh
    ```
+   *Side effects*: Creates `~/.ssh/qnx_qemu_ed25519` (if not already present) and writes `ifs.bin` and `disk-qemu.vmdk` under `~/qnx-targets/qemu-aarch64le` (override with `QNX_TARGET_DIR`, kept under the mounted home directory). Because `mkqnximage` runs with `--clean`, re-running this script against an existing target directory wipes that target's disk and anything deployed to it.
 2. **Boot QNX in QEMU** (keep this terminal open; quit QEMU with `Ctrl-A` then `X`):
    ```bash
    tools/qemu/run.sh
    ```
-3. **Cross-compile Telltale inside the `qsc-linux` Docker container**:
+   Boot takes roughly 15–30 seconds under TCG emulation. Open a **second terminal** for steps 3–6 (if using B or C, run the same `source tools/qemu/target-*.env` command there first) and verify QNX is reachable over SSH:
+   ```bash
+   tools/qemu/ssh.sh 'uname -a'
+   ```
+   Expect output similar to `QNX qnx-cockpit 8.0.0 ... aarch64le`.
+3. **Cross-compile Telltale inside the `qsc-linux` Docker container** (from your clone under `$HOME`):
    ```bash
    tools/qnx-docker.sh 'make -C telltale/qnx'
    ```
@@ -136,10 +148,11 @@ Prerequisites: QNX SDP 8.0 installed at `~/qnx800`, Docker (for the `qsc-linux` 
    ```bash
    telltale/qnx/deploy.sh
    ```
-5. **Open the dashboard** served directly by `tt_httpd` on QNX (port `9090` is forwarded by `tools/qemu/run.sh` for the default target):
+5. **Open the dashboard** served directly by `tt_httpd` on QNX (default target A):
    ```text
    http://localhost:9090
    ```
+   For the target selected above, open `http://localhost:<QNX_TELEMETRY_PORT>`.
 6. **Inspect or stop Telltale on QNX**:
    ```bash
    tools/qemu/ssh.sh 'cat /dev/location-ctl'
@@ -148,16 +161,16 @@ Prerequisites: QNX SDP 8.0 installed at `~/qnx800`, Docker (for the `qsc-linux` 
 
 ### 2. Run the Local Mock Dashboard (No QNX SDP or QEMU Required)
 
-To explore the web dashboard locally against the Node.js mock server:
+Requires **Node.js 24+**. Use a non-default `PORT` (such as `8088`) so the mock server does not collide with the QEMU QNX dashboard on port `9090`:
 
 ```bash
 cd telltale/web
 npm ci
 npm run build
-npm run mock
+PORT=8088 npm run mock
 ```
 
-Then open `http://localhost:9090` in a browser.
+Then open `http://localhost:8088` in a browser.
 
 ---
 
@@ -166,7 +179,7 @@ Then open `http://localhost:9090` in a browser.
 - **Simulated vehicle inputs**: GNSS fixes (`gnss_sim`), Bluetooth tracker sightings (`ble_sim`), and OBD-II scanner/dongle traffic (`obd_sim`) are software simulators running as separate QNX processes; no physical CAN, OBD-II, BLE, or GNSS hardware is attached.
 - **Simulated Emergency SOS**: Crash-triggered SOS delivery is a local simulated client (`tt_client sos`) receiving the fix over QNX IPC inside the QEMU target, not an external cellular eCall dispatch.
 - **Emulated QEMU timings**: Measured crash-to-SOS and supervisor-recovery timings come from `qemu-system-aarch64` with TCG software emulation, not bare-metal automotive silicon.
-- **Not safety-certified**: Telltale is a hackathon prototype and is not safety-certified for production vehicle use.
+- **Prototype scope:** Telltale is for demonstration and evaluation in QEMU.
 - **Bounded AI wording**: QNX referees candidate AI wording. The optional Google Gemini API integration is pending the authorized live check. Only counts and fixed labels are sent in the planned integration. Free-tier prompts may be used by the provider. QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
 - **AI-assisted development disclosure**: AI coding assistants were used during development under the entrant's direction for code generation, review, and documentation; all design decisions and verification remain the entrant's own work.
 
@@ -181,5 +194,5 @@ Released under the **MIT License**. See [LICENSE](LICENSE).
 ## Third-Party Notices & Acknowledgements
 
 - No runtime requests to external CDNs, map tiles or hosted font services. The bundle includes the locally served OFL fonts (`Barlow`, `Barlow Condensed`, and `JetBrains Mono`; license texts in [telltale/web/public/fonts/OFL-Barlow.txt](telltale/web/public/fonts/OFL-Barlow.txt) and [telltale/web/public/fonts/OFL-JetBrainsMono.txt](telltale/web/public/fonts/OFL-JetBrainsMono.txt)) and MIT `preact` listed in [telltale/web/THIRD_PARTY_NOTICES.md](telltale/web/THIRD_PARTY_NOTICES.md).
-- The QEMU launch flags and the `sshd-auth` image fix in `tools/qemu/` are based on [evaaliya/qnx-macos-qemu](https://github.com/evaaliya/qnx-macos-qemu) (Apache-2.0).
+- The QEMU launch flags and the `sshd-auth` image fix adapt the Apache-2.0 `qnx-macos-qemu` project. See the upstream attribution in the [image build script](tools/qemu/build-image.sh).
 - QNX SDP 8.0 is used under the free QNX Everywhere non-commercial license. No QNX binaries are included in this repository; build them with your own license.
