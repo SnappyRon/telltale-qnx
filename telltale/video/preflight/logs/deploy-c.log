@@ -1,0 +1,17 @@
+### 2026-12-11T19:14:19Z git baf26e6d10b371df2045b0b9451a5e712ee4d64e
+$ tools/qemu/ssh.sh hostname
+qnx-cockpit-c
+$ tools/qnx-docker.sh 'make -C telltale/qnx'
+qcc -Vgcc_ntoaarch64le build/tt_button.o build/common.o  -o build/tt_button
+make: Leaving directory '/Users/ronalbert/Personal Projects/QNX-hackathon-worktrees/preflight/telltale/qnx'
+diagnostics: 0 exit=0
+$ telltale/qnx/deploy.sh --stop
+Telltale stopped.
+### archive runtime state (fresh start)
+archived to /data/telltale/archive-preflight-1797016470
+$ TT_RELEASE=1 telltale/qnx/deploy.sh
+found 0 vulnerabilities
+Telltale running in QNX (locd + tt_httpd :9090 ready).
+exit=0
+dashboard build baf26e6
+{"source":"qnx","mode":"unfollow","sos_released":false,"uptime_s":1,"position":{"lat":-33.868820,"lon":151.209290,"kmh":0,"trip":1},"flows":[{"client":"navigation","precision":"exact","served":0,"refused":0,"leaves_car":false},{"client":"cloud","precision":"none","served":0,"refused":1,"leaves_car":

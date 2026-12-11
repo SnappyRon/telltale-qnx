@@ -1,0 +1,4551 @@
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+2 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+YOUR LOCATION RIGHT NOW
+Cut off from the carmaker app
+
+Navigation stays exact in the car. Your insurer gets speed only. SOS is ready.
+
+INSIDE YOUR CAR
+Navigation
+Stays in the car
+Active in cabin · 42 km/h
+Exact location
+OUTSIDE YOUR CAR
+Carmaker app
+Gets nothing
+1 attempt refused
+Cut off
+Insurer
+Leaves the car
+42 km/h · last record 06:15
+Speed only
+Emergency SOS
+Only after a crash
+No location sent
+Ready
+RECENT RECORDS · SIGNED BY YOUR CAR
+one record per recipient every 30 s
+06:14
+You
+Turned on Unfollow
+06:15
+Insurer
+Speed 40 km/h
+06:15
+Insurer
+Speed 38 km/h
+06:14
+Insurer
+Speed 18 km/h
+Sharing
+Everyone listed above
+Discreet
+City only, no sudden stop
+Unfollow
+Cut off the carmaker app
+LAST 60 S · EVENTS FROM QNX
+one mark per event · newest on the right
+Carmaker app
+none
+Insurer
+4 sent
+Emergency SOS
+none
+Your car
+none
+PROOF IT IS OFF
+since 06:14
+0
+locations sent to the carmaker cloud
+1
+attempt refused by your car
+✓
+Signed log verified
+2 devices flagged
+◆ FLAGGED
+Bluetooth tag · 9 trips with your car (simulated)
+Port device · 7 location requests (simulated)
+Review and block…
+WHAT YOUR CAR NOTICED
+
+An unknown tag (unknown-1) was seen on 9 trips over 4 days.
+
+Rule-based summary
+Show evidence
+SOS ready
+
+Emergency SOS (simulated) gets your exact location only after a crash, even in Unfollow.
+
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS
+Screen: the car's centre display (simulated in a browser) · Press X for the QNX X-ray
+### 2026-12-11T19:15:47Z TAKE 1 prep: fresh deploy starts in Unfollow; switch to Sharing (held) and confirm as root
+[driver] /click?text=Sharing
+2026-12-11T19:15:47.337Z clicked "Sharing" (+64 ms)
+[driver] /wait?text=WAITING&ms=5000
+2026-12-11T19:15:47.452Z appeared "WAITING" after 102 ms
+2026-12-11T19:15:47.3NZ [ssh C] # /data/telltale/ttctl confirm
+in-car confirm: switch to sharing (request seq=5, 14607 ms left)
+committed: mode=sharing
+[exit=0, 0.28 s]
+[driver] /wait?text=Location%20goes%20to&ms=8000
+2026-12-11T19:15:47.775Z appeared "Location goes to" after 2 ms
+[GET /api/state]
+{"source":"qnx","mode":"sharing","sos_released":false,"uptime_s":72,"position":{"lat":-33.869040,"lon":151.208960,"kmh":18,"trip":6},"flows":[{"client":"navigation","precision":"exact","served":71,"refused":0,"leaves_car":false},{"client":"cloud","precision":"exact","served":0,"refused":1,"leaves_car":true},{"client":"insurer","precision":"speed","served":71,"refused":0,"leaves_car":true},{"client":"sos","precision":"none","served":0,"refused":0,"leaves_car":true}],"guardian":{"pid":1413137,"restarts":0,"last_restart_ms":null},"obd":[{"device":"scanner","uid":270,"requests":3,"last_pid":"vin","status":"known"},{"device":"unknown-dongle","uid":271,"requests":8,"last_pid":"gps","status":"flagged"}],"ble":[{"tag":"driver-phone","trips_seen":12,"days":4,"known":true,"status":"known"},{"tag":"key-fob","trips_seen":12,"days":4,"known":true,"status":"known"},{"tag":"unknown-1","trips_seen":9,"days":4,"known":false,"status":"flagged"}],"last_crash":null}
+### 2026-12-11T19:15:54Z BEAT 1: console + Screen in Sharing
+2026-12-11T19:15:54.098Z [ssh C] # id; pidin arguments | grep -E "/data/telltale|tt_super" ; echo "children of tt_super: $(pidin -F "%a %b" | awk -v p=$(pidin -F "%a %N" | awk "/tt_super/{print \$1; exit}") "\$2==p" | wc -l)"
+uid=0(root) gid=0(root) groups=0(root)
+ 1392660 /data/telltale/tt_super 
+ 1413137 /data/telltale/locd 6 
+ 1413141 /data/telltale/gnss_sim 
+ 1413142 /data/telltale/crashd 
+ 1413143 /data/telltale/tt_client nav 
+ 1413145 /data/telltale/tt_client cloud 
+ 1413146 /data/telltale/tt_client insurer 
+ 1413147 /data/telltale/tt_client sos 
+ 1413149 /data/telltale/tt_httpd 
+ 1413151 /data/telltale/obd_gw 
+ 1413152 /data/telltale/obd_sim scanner 
+ 1413154 /data/telltale/obd_sim dongle 
+ 1413155 /data/telltale/ble_sim 6 
+ 1413156 /data/telltale/tt_detect 
+ 1470483 /data/telltale/tt_detect 
+ 1572901 grep -E /data/telltale|tt_super 
+children of tt_super: 0
+[exit=0, 0.32 s]
+2026-12-11T19:15:54.437Z [ssh C] # ls -l /dev/location* /dev/obd /dev/ble /dev/detect*
+-r--r--r--  1 280  280    0 2026-12-11 19:14 /dev/ble
+-r--r--r--  1 root root   0 2026-12-11 19:15 /dev/detect
+-r--r--r--  1 root root   0 2026-12-11 19:15 /dev/detect-insights
+-rw-rw-rw-  1 root root   0 2026-12-11 19:15 /dev/detect-verify
+-r--r--r--  1 root root   0 2026-12-11 19:14 /dev/location
+-rw-rw-rw-  1 root root   0 2026-12-11 19:15 /dev/location-confirm
+-rw-rw-rw-  1 root root   0 2026-12-11 19:14 /dev/location-ctl
+-r--r--r--  1 root root 950 2026-12-11 19:15 /dev/location-ledger
+-rw-rw-rw-  1 root root   0 2026-12-11 19:14 /dev/obd
+[exit=0, 0.18 s]
+2026-12-11T19:15:59.837Z [ssh C] # pidin -F "%a %c %N" | grep -E "telltale|PID"; sp=$(pidin -F "%a %N" | grep tt_super | head -1 | awk "{print \$1}"); echo "tt_super pid=$sp direct children=$(pidin -F "%a %c" | awk -v p=$sp "\$2==p" | sort -u | wc -l)"
+tt_super pid=1392660 direct children=0
+[exit=0, 0.38 s]
+2026-12-11T19:16:03.563Z [ssh C] # pidin family | grep -E "telltale|pid" | sort -u -k1,1n
+     pid name                             sid    pgrp    ppid   child
+ 1392660 data/telltale/tt_super       1290259 1290259       1 1413137141314114131421413143141314514131461413147141314914131511413152141315414131551413156
+ 1413137 data/telltale/locd           1290259 1290259 1392660        
+ 1413141 data/telltale/gnss_sim       1290259 1290259 1392660        
+ 1413142 data/telltale/crashd         1290259 1290259 1392660        
+ 1413143 data/telltale/tt_client      1290259 1290259 1392660        
+ 1413145 data/telltale/tt_client      1290259 1290259 1392660        
+ 1413146 data/telltale/tt_client      1290259 1290259 1392660        
+ 1413147 data/telltale/tt_client      1290259 1290259 1392660        
+ 1413149 data/telltale/tt_httpd       1290259 1290259 1392660        
+ 1413151 data/telltale/obd_gw         1290259 1290259 1392660        
+ 1413152 data/telltale/obd_sim        1290259 1290259 1392660        
+ 1413154 data/telltale/obd_sim        1290259 1290259 1392660        
+ 1413155 data/telltale/ble_sim        1290259 1290259 1392660        
+ 1413156 data/telltale/tt_detect      1290259 1290259 1392660 1470483
+ 1470483 data/telltale/tt_detect      1290259 1290259 1413156        
+ 1806366 proc/boot/pidin              1802268 1802268 1802268        
+[exit=0, 0.26 s]
+[driver] /shot?name=../beat-01-screen-sharing.png
+2026-12-11T19:16:09.622Z telltale/video/preflight/beat-01-screen-sharing.png 229641 bytes
+[driver] /text
+Telltale
+LOCATION OUT
+2 off-car
+UNFOLLOW
+Off
+TRACKERS
+2 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+YOUR LOCATION RIGHT NOW
+Location goes to 2 places
+
+Outside the car: the carmaker app and your insurer. Navigation stays in the car.
+
+INSIDE YOUR CAR
+Navigation
+Stays in the car
+Active in cabin · 42 km/h
+Exact location
+OUTSIDE YOUR CAR
+Carmaker app
+Leaves the car
+Last sent 06:16
+Exact location
+Insurer
+Leaves the car
+42 km/h · last record 06:16
+Speed only
+Emergency SOS
+Only after a crash
+No location sent
+Ready
+RECENT RECORDS · SIGNED BY YOUR CAR
+one record per recipient every 30 s
+06:16
+Insurer
+Speed 29 km/h
+06:15
+Carmaker app
+Exact location
+06:15
+You
+Turned on Sharing
+06:15
+In-car control
+Confirmed the mode change
+Sharing
+Everyone listed above
+Discreet
+City only, no sudden stop
+Unfollow
+Cut off the carmaker app
+LAST 60 S · EVENTS FROM QNX
+one mark per event · newest on the right
+Carmaker app
+22 sent
+Insurer
+32 sent
++4
+Emergency SOS
+none
+Your car
+3 changes
+FOUND ON YOUR CAR
+◆ 2 DEVICES FLAGGED
+Signs your car may be tracked
+Bluetooth tag follows your car
+9 trips over 4 days (simulated) · not one of your devices
+Port device asks for location
+8 requests so far (simulated)
+Block the port device
+○ RULE-BASED WORDING
+
+If someone may be monitoring you, removing a device suddenly can alert them. Consider a safety plan with a support service first.
+
+WHAT YOUR CAR NOTICED
+
+An unknown tag (unknown-1) was seen on 9 trips over 4 days.
+
+Rule-based summary
+Show evidence
+Proof it is off · starts when you turn on Unfollow
+SOS ready
+
+Emergency SOS (simulated) gets your exact location only after a crash, even in Unfollow.
+
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS
+Screen: the car's centre display (simulated in a browser) · Press X for the QNX X-ray
+### 2026-12-11T19:16:16Z BEAT 2a: seed-week (root console), wait for overnight receipts finding
+2026-12-11T19:16:16.831Z [ssh C] # /data/telltale/ttctl seed-week
+[exit=0, 0.46 s]
+[driver] /wait?text=Telltale%20recorded&ms=30000
+2026-12-11T19:16:47.403Z NOT SEEN "Telltale recorded" within 30000 ms
+[driver] /text
+Telltale
+LOCATION OUT
+2 off-car
+UNFOLLOW
+Off
+TRACKERS
+2 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+YOUR LOCATION RIGHT NOW
+Location goes to 2 places
+
+Outside the car: the carmaker app and your insurer. Navigation stays in the car.
+
+INSIDE YOUR CAR
+Navigation
+Stays in the car
+Active in cabin · 34 km/h
+Exact location
+OUTSIDE YOUR CAR
+Carmaker app
+Leaves the car
+Last sent 06:16
+Exact location
+Insurer
+Leaves the car
+34 km/h · last record 06:16
+Speed only
+Emergency SOS
+Only after a crash
+No location sent
+Ready
+RECENT RECORDS · SIGNED BY YOUR CAR
+one record per recipient every 30 s
+06:16
+Insurer
+Speed 46 km/h
+06:16
+Carmaker app
+Exact location
+06:16
+Insurer
+Speed 29 km/h
+—
+Synthetic week
+102 simulated overnight records
+Sharing
+Everyone listed above
+Discreet
+City only, no sudden stop
+Unfollow
+Cut off the carmaker app
+LAST 60 S · EVENTS FROM QNX
+one mark per event · newest on the right
+Carmaker app
+60 sent
++32
+Insurer
+60 sent
++32
+Emergency SOS
+none
+Your car
+3 changes
+FOUND ON YOUR CAR
+◆ 2 DEVICES FLAGGED
+Signs your car may be tracked
+Bluetooth tag follows your car
+9 trips over 4 days (simulated) · not one of your devices
+Port device asks for location
+8 requests so far (simulated)
+Block the port device
+○ RULE-BASED WORDING
+
+If someone may be monitoring you, removing a device suddenly can alert them. Consider a safety plan with a support service first.
+
+WHAT YOUR CAR NOTICED
+
+An unknown tag (unknown-1) was seen on 9 trips over 4 days.
+
+Rule-based summary
+Show evidence
+Proof it is off · starts when you turn on Unfollow
+SOS ready
+
+Emergency SOS (simulated) gets your exact location only after a crash, even in Unfollow.
+
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS
+Screen: the car's centre display (simulated in a browser) · Press X for the QNX X-ray
+[driver] /text
+Telltale
+LOCATION OUT
+2 off-car
+UNFOLLOW
+Off
+TRACKERS
+2 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+YOUR LOCATION RIGHT NOW
+Location goes to 2 places
+
+Outside the car: the carmaker app and your insurer. Navigation stays in the car.
+
+INSIDE YOUR CAR
+Navigation
+Stays in the car
+Active in cabin · 29 km/h
+Exact location
+OUTSIDE YOUR CAR
+Carmaker app
+Leaves the car
+Last sent 06:16
+Exact location
+Insurer
+Leaves the car
+29 km/h · last record 06:16
+Speed only
+Emergency SOS
+Only after a crash
+No location sent
+Ready
+RECENT RECORDS · SIGNED BY YOUR CAR
+one record per recipient every 30 s
+06:16
+Carmaker app
+Exact location
+06:16
+Insurer
+Speed 46 km/h
+06:16
+Carmaker app
+Exact location
+—
+Synthetic week
+102 simulated overnight records
+Sharing
+Everyone listed above
+Discreet
+City only, no sudden stop
+Unfollow
+Cut off the carmaker app
+LAST 60 S · EVENTS FROM QNX
+one mark per event · newest on the right
+Carmaker app
+60 sent
++32
+Insurer
+60 sent
++32
+Emergency SOS
+none
+Your car
+none
+FOUND ON YOUR CAR
+◆ 2 DEVICES FLAGGED
+Signs your car may be tracked
+Bluetooth tag follows your car
+9 trips over 4 days (simulated) · not one of your devices
+Port device asks for location
+8 requests so far (simulated)
+Block the port device
+○ RULE-BASED WORDING
+
+If someone may be monitoring you, removing a device suddenly can alert them. Consider a safety plan with a support service first.
+
+WHAT YOUR CAR NOTICED
+
+An unknown tag (unknown-1) was seen on 9 trips over 4 days.
+
+Rule-based summary
+Show evidence
+Proof it is off · starts when you turn on Unfollow
+SOS ready
+
+Emergency SOS (simulated) gets your exact location only after a crash, even in Unfollow.
+
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS
+Screen: the car's centre display (simulated in a browser) · Press X for the QNX X-ray
+[driver] /wait?text=Telltale%20recorded&ms=45000
+2026-12-11T19:17:09.916Z appeared "Telltale recorded" after 1 ms
+[driver] /wait?text=overnight%20cloud&ms=1000
+2026-12-11T19:17:10.950Z NOT SEEN "overnight cloud" within 1000 ms
+### 2026-12-11T19:17:23Z BEAT 2a: F1 sentence on Screen first seen between 19:16:47Z (not yet) and 19:17:09.9Z, i.e. 30-53 s after seed-week
+[driver] /shot?name=../beat-02a-screen-discovery.png
+2026-12-11T19:17:24.018Z telltale/video/preflight/beat-02a-screen-discovery.png 235426 bytes
+[driver] /text
+Telltale
+LOCATION OUT
+2 off-car
+UNFOLLOW
+Off
+TRACKERS
+2 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+YOUR LOCATION RIGHT NOW
+Location goes to 2 places
+
+Outside the car: the carmaker app and your insurer. Navigation stays in the car.
+
+INSIDE YOUR CAR
+Navigation
+Stays in the car
+Active in cabin · 0 km/h
+Exact location
+OUTSIDE YOUR CAR
+Carmaker app
+Leaves the car
+Last sent 06:17
+Exact location
+Insurer
+Leaves the car
+0 km/h · last record 06:17
+Speed only
+Emergency SOS
+Only after a crash
+No location sent
+Ready
+RECENT RECORDS · SIGNED BY YOUR CAR
+one record per recipient every 30 s
+06:17
+Carmaker app
+Exact location
+06:17
+Insurer
+Speed 20 km/h
+06:16
+Carmaker app
+Exact location
+—
+Synthetic week
+84 simulated overnight records
+Sharing
+Everyone listed above
+Discreet
+City only, no sudden stop
+Unfollow
+Cut off the carmaker app
+LAST 60 S · EVENTS FROM QNX
+one mark per event · newest on the right
+Carmaker app
+60 sent
++32
+Insurer
+60 sent
++32
+Emergency SOS
+none
+Your car
+none
+FOUND ON YOUR CAR
+◆ 2 DEVICES FLAGGED
+Signs your car may be tracked
+
+Telltale recorded 84 signed receipts for the cloud service on 7 nights between midnight and 5 am (receipts #11 to #112).
+
+Rule-based summary
+synthetic demo week
+Show evidence
+Bluetooth tag follows your car
+11 trips over 4 days (simulated) · not one of your devices
+Port device asks for location
+14 requests so far (simulated)
+Block the port device
+
+If someone may be monitoring you, removing a device suddenly can alert them. Consider a safety plan with a support service first.
+
+Proof it is off · starts when you turn on Unfollow
+SOS ready
+
+Emergency SOS (simulated) gets your exact location only after a crash, even in Unfollow.
+
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS
+Screen: the car's centre display (simulated in a browser) · Press X for the QNX X-ray
+### 2026-12-11T19:17:31Z BEAT 2b: X to X-ray, click Block uid 271
+[driver] /key?k=x
+2026-12-11T19:17:31.876Z key x
+[driver] /wait?text=FLAGGED&ms=3000
+2026-12-11T19:17:31.888Z appeared "FLAGGED" after 0 ms
+[driver] /click?text=Block%20uid%20271
+2026-12-11T19:17:32.161Z clicked "Block uid 271" (+262 ms)
+[driver] /wait?text=BLOCKED&ms=10000
+2026-12-11T19:17:32.179Z appeared "BLOCKED" after 1 ms
+[driver] /shot?name=../beat-02b-xray-sharing-obd-blocked.png
+2026-12-11T19:17:32.243Z telltale/video/preflight/beat-02b-xray-sharing-obd-blocked.png 370423 bytes
+[driver] /text
+Telltale
+LOCATION OUT
+2 off-car
+UNFOLLOW
+Off
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+MODE · /DEV/LOCATION-CTL
+Sharing
+set at receipt #7
+Sharing
+Discreet
+Unfollow
+
+Tightening applies at once. Loosening is held in locd until uid 205 confirms in the car.
+
+/DEV/OBD · OBD_GW · SIMULATED DEVICES
+scanner
+○ KNOWN
+uid 270 · OBD PID speed · 6 req
+unknown-dongle
+⊘ BLOCKED
+uid 271 · OBD PID gps · 18 req
+Unblock uid 271
+/DEV/BLE · BLE_SIM (SIMULATED)
+unknown-1
+◆ FLAGGED
+trips 12 · days 4 · flagged (≥3 trips, not known)
+driver-phone, key-fob
+○ KNOWN
+known devices
+FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES
+F1
+84 receipts · 7 nights · #11–#112
+signed ledger · synthetic week (simulated)
+F2
+unknown-1 · 12 trips · 4 days
+F3
+18 req · blocked · unknown-dongle
+F2, F3: simulator counters, not signed receipts
+WHO GETS YOUR LOCATION · UNDER THE HOOD
+Location flows through /dev/location with kernel-verified uids.
+
+locd inspects ConnectClientInfo on every read and enforces precision per uid.
+
+SOURCE
+GUARDIAN · LAST VERDICT
+CLIENT · KERNEL UID
+RECIPIENT
+tt_super FIFO 30 · death pulse → respawn
+in-car control · uid 205
+→ /dev/location-confirm → locd
+gnss_sim
+simulated
+-33.8670
+151.2070
+29 km/h
+MsgSend →
+locd
+FIFO 25
+/dev/location
+pid 1413137
+UID VIA CONNECTCLIENTINFO
+✓
+IN-CABIN · EXACT
+served 175
+✓
+SERVED · EXACT
+06:17:30
+✓
+SERVED · SPEED
+06:17:30
+↦
+REPLY-BLOCKED
+rcvid held (NOREPLY)
+VEHICLE BOUNDARY
+right of the line leaves the car
+EXACT
+nav
+ uid 210
+Driver display
+served 175
+EXACT
+cloud
+ uid 220
+Carmaker cloud
+owner app
+served 104 · refused 1
+SPEED ONLY
+insurer
+ uid 230
+Insurer
+usage-based policy
+served 175 · refused 0
+REPLY-BLOCKED
+sos
+FIFO 35
+ uid 240
+Emergency SOS (simulated)
+only after a crash
+served 0 · reply-blocked
+crashd
+FIFO 40
+MsgSendPulse · prio 40 a crash wakes the reply-blocked SOS read first
+AI REFEREE · /DEV/DETECT-VERIFY
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+tt_detect facts
+3 · counts only
+→
+AI wording
+no digits, only {F1.count}
+→
+QNX referee
+uid 290 · renders numbers
+→
+✓ 3 shown ✕ 0 rejected
+0 AI · 3 rules
+RULES
+R1 · F1 · #11–#112 · head 118 · synthetic
+Rule-based summary (synthetic demo week): Telltale recorded …
+RULES
+R2 · F2 · no receipts · head 118
+Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag …
+RULES
+R3 · F3 · no receipts · head 118
+Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid …
+
+REJECTED · NEVER SHOWN
+No rejected answers yet. Use “Try a bad AI answer” below.
+
+SOS · UID 240 · FIFO 35
+Ready
+⧗ REPLY-BLOCKED
+
+Its read is held in locd (_RESMGR_NOREPLY) until a crash pulse.
+
+LOCD · WATCHED BY TT_SUPER
+Running
+pid 1413137 · restarts 0
+
+Fail-closed: if it dies, tt_super respawns it; the saved mode is reloaded before anyone is served.
+
+RECEIPTS · SIGNED BEFORE LOCATION LEAVES THE CAR
+30 s lease per recipient · /dev/location-ledger · HMAC-SHA256 chain
+#7 driver MODE
+06:15:46
+sharing
+MODE CHANGE
+#114 insurer SPEED
+06:16:36
+46km/h
+ 2bedcbfa…
+#115 cloud EXACT
+06:16:47
+-33.867710,151.206440
+ 8dcf3a0d…
+#116 insurer SPEED
+06:17:06
+20km/h
+ 13a27163…
+#117 cloud EXACT
+06:17:17
+-33.866390,151.208170
+ 8a34f720…
+✓
+Chain verified
+118 entries · intact
+Verify Chain
+⚗ Tamper test (copy)
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT · uptime 2 m 56 s
+INJECT
+Retry cloud
+Crash pulse
+Kill guardian
+Try a bad AI answer
+Reset (signed)
+### 2026-12-11T19:17:50Z driver restarted (header logging); page reloaded = Screen view, as after pressing X in the shot list
+### 2026-12-11T19:17:50Z BEAT 3a: Screen, click Unfollow
+[driver] /click?text=Unfollow%20Cut%20off
+2026-12-11T19:17:50.531Z clicked "Unfollow Cut off" (+35 ms)
+[driver] /wait?text=Cut%20off%20from%20the%20carmaker&ms=5000
+2026-12-11T19:17:50.554Z appeared "Cut off from the carmaker" after 10 ms
+[driver] /wait?text=Signed%20log%20verified&ms=20000
+2026-12-11T19:17:50.567Z appeared "Signed log verified" after 0 ms
+[driver] /shot?name=../beat-03a-screen-unfollow.png
+2026-12-11T19:17:50.630Z telltale/video/preflight/beat-03a-screen-unfollow.png 229082 bytes
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+YOUR LOCATION RIGHT NOW
+Cut off from the carmaker app
+
+Navigation stays exact in the car. Your insurer gets speed only. SOS is ready.
+
+INSIDE YOUR CAR
+Navigation
+Stays in the car
+Active in cabin · 20 km/h
+Exact location
+OUTSIDE YOUR CAR
+Carmaker app
+Gets nothing
+0 attempts refused
+Cut off
+Insurer
+Leaves the car
+20 km/h · last record 06:17
+Speed only
+Emergency SOS
+Only after a crash
+No location sent
+Ready
+RECENT RECORDS · SIGNED BY YOUR CAR
+one record per recipient every 30 s
+06:17
+You
+Turned on Unfollow
+06:17
+Carmaker app
+Exact location
+06:17
+Insurer
+Speed 0 km/h
+06:17
+Carmaker app
+Exact location
+Sharing
+Everyone listed above
+Discreet
+City only, no sudden stop
+Unfollow
+Cut off the carmaker app
+LAST 60 S · EVENTS FROM QNX
+one mark per event · newest on the right
+Carmaker app
+5 sent
+Insurer
+5 sent
+Emergency SOS
+none
+Your car
+1 change
+PROOF IT IS OFF
+since 06:17
+0
+locations sent to the carmaker cloud
+0
+attempts refused by your car
+✓
+Signed log verified
+1 device flagged
+◆ FLAGGED
+Bluetooth tag · 12 trips with your car (simulated)
+Port device blocked
+Review and block…
+WHAT YOUR CAR NOTICED
+synthetic demo week
+
+Telltale recorded 84 signed receipts for the cloud service on 7 nights between midnight and 5 am (receipts #11 to #112).
+
+Rule-based summary
+Show evidence
+SOS ready
+
+Emergency SOS (simulated) gets your exact location only after a crash, even in Unfollow.
+
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS
+Screen: the car's centre display (simulated in a browser) · Press X for the QNX X-ray
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+YOUR LOCATION RIGHT NOW
+Cut off from the carmaker app
+
+Navigation stays exact in the car. Your insurer gets speed only. SOS is ready.
+
+INSIDE YOUR CAR
+Navigation
+Stays in the car
+Active in cabin · 20 km/h
+Exact location
+OUTSIDE YOUR CAR
+Carmaker app
+Gets nothing
+0 attempts refused
+Cut off
+Insurer
+Leaves the car
+20 km/h · last record 06:17
+Speed only
+Emergency SOS
+Only after a crash
+No location sent
+Ready
+RECENT RECORDS · SIGNED BY YOUR CAR
+one record per recipient every 30 s
+06:17
+You
+Turned on Unfollow
+06:17
+Carmaker app
+Exact location
+06:17
+Insurer
+Speed 0 km/h
+06:17
+Carmaker app
+Exact location
+Sharing
+Everyone listed above
+Discreet
+City only, no sudden stop
+Unfollow
+Cut off the carmaker app
+LAST 60 S · EVENTS FROM QNX
+one mark per event · newest on the right
+Carmaker app
+5 sent
+Insurer
+5 sent
+Emergency SOS
+none
+Your car
+1 change
+PROOF IT IS OFF
+since 06:17
+0
+locations sent to the carmaker cloud
+0
+attempts refused by your car
+✓
+Signed log verified
+1 device flagged
+◆ FLAGGED
+Bluetooth tag · 12 trips with your car (simulated)
+Port device blocked
+Review and block…
+WHAT YOUR CAR NOTICED
+synthetic demo week
+
+Telltale recorded 84 signed receipts for the cloud service on 7 nights between midnight and 5 am (receipts #11 to #112).
+
+Rule-based summary
+Show evidence
+SOS ready
+
+Emergency SOS (simulated) gets your exact location only after a crash, even in Unfollow.
+
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS
+Screen: the car's centre display (simulated in a browser) · Press X for the QNX X-ray
+### 2026-12-11T19:17:57Z BEAT 3b: X to X-ray; FD REVOKED first, then Retry cloud
+[driver] /key?k=x
+2026-12-11T19:17:57.369Z key x
+[driver] /wait?text=EACCES&ms=8000
+2026-12-11T19:17:57.382Z appeared "EACCES" after 1 ms
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+MODE · /DEV/LOCATION-CTL
+Unfollow
+set at receipt #120
+Sharing
+Discreet
+Unfollow
+
+Tightening applies at once. Loosening is held in locd until uid 205 confirms in the car.
+
+/DEV/OBD · OBD_GW · SIMULATED DEVICES
+scanner
+○ KNOWN
+uid 270 · OBD PID vin · 7 req
+unknown-dongle
+⊘ BLOCKED
+uid 271 · OBD PID gps · 21 req
+Unblock uid 271
+/DEV/BLE · BLE_SIM (SIMULATED)
+unknown-1
+◆ FLAGGED
+trips 13 · days 4 · flagged (≥3 trips, not known)
+driver-phone, key-fob
+○ KNOWN
+known devices
+FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES
+F1
+84 receipts · 7 nights · #11–#112
+signed ledger · synthetic week (simulated)
+F2
+unknown-1 · 12 trips · 4 days
+F3
+20 req · blocked · unknown-dongle
+F2, F3: simulator counters, not signed receipts
+WHO GETS YOUR LOCATION · UNDER THE HOOD
+The cloud is cut off. Only the insurer gets speed.
+
+Unfollow bumped the generation counter: the cloud's already-open handle now gets EACCES on every read.
+
+SOURCE
+GUARDIAN · LAST VERDICT
+CLIENT · KERNEL UID
+RECIPIENT
+tt_super FIFO 30 · death pulse → respawn
+in-car control · uid 205
+→ /dev/location-confirm → locd
+gnss_sim
+simulated
+-33.8696
+151.2069
+34 km/h
+MsgSend →
+locd
+FIFO 25
+/dev/location
+pid 1413137
+UID VIA CONNECTCLIENTINFO
+✓
+IN-CABIN · EXACT
+served 200
+×
+REFUSED · UNFOLLOW
+×2 · 06:17:49
+✓
+SERVED · SPEED
+06:17:55
+↦
+REPLY-BLOCKED
+rcvid held (NOREPLY)
+VEHICLE BOUNDARY
+right of the line leaves the car
+EXACT
+nav
+ uid 210
+Driver display
+served 200
+RETRYING · 1 IN 10 S
+FD REVOKED · EACCES
+cloud
+ uid 220
+Carmaker cloud
+owner app
+served 122 · refused 2
+SPEED ONLY
+insurer
+ uid 230
+Insurer
+usage-based policy
+served 200 · refused 0
+REPLY-BLOCKED
+sos
+FIFO 35
+ uid 240
+Emergency SOS (simulated)
+only after a crash
+served 0 · reply-blocked
+crashd
+FIFO 40
+MsgSendPulse · prio 40 a crash wakes the reply-blocked SOS read first
+AI REFEREE · /DEV/DETECT-VERIFY
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+tt_detect facts
+3 · counts only
+→
+AI wording
+no digits, only {F1.count}
+→
+QNX referee
+uid 290 · renders numbers
+→
+✓ 3 shown ✕ 0 rejected
+0 AI · 3 rules
+RULES
+R1 · F1 · #11–#112 · head 123 · synthetic
+Rule-based summary (synthetic demo week): Telltale recorded …
+RULES
+R2 · F2 · no receipts · head 123
+Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag …
+RULES
+R3 · F3 · no receipts · head 123
+Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid …
+
+REJECTED · NEVER SHOWN
+No rejected answers yet. Use “Try a bad AI answer” below.
+
+PROOF IT IS OFF
+since #120
+Since Unfollow at 06:17:49
+0
+locations sent to the cloud
+1
+attempt refused by your car
+✓
+Signed log verified
+head #122 · 997bfada
+SOS · UID 240 · FIFO 35
+Ready
+⧗ REPLY-BLOCKED
+
+Its read is held in locd (_RESMGR_NOREPLY) until a crash pulse.
+
+LOCD · WATCHED BY TT_SUPER
+Running
+pid 1413137 · restarts 0
+
+Fail-closed: if it dies, tt_super respawns it; the saved mode is reloaded before anyone is served.
+
+RECEIPTS · SIGNED BEFORE LOCATION LEAVES THE CAR
+30 s lease per recipient · /dev/location-ledger · HMAC-SHA256 chain
+#120 driver MODE
+06:17:49
+unfollow
+PROOF ANCHOR
+#118 insurer SPEED
+06:17:36
+0km/h
+ 7ba2614b…
+#119 cloud EXACT
+06:17:47
+-33.867270,151.209760
+ 8e3dd628…
+#121 insurer SPEED
+06:17:49
+0km/h
+ 8fe28de7…
+#122 guardian REFUSED
+06:17:49
+cloud:1
+ 997bfada…
+✓
+Chain verified
+123 entries · intact
+Verify Chain
+⚗ Tamper test (copy)
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT · uptime 3 m 21 s
+INJECT
+Retry cloud
+Crash pulse
+Kill guardian
+Try a bad AI answer
+Reset (signed)
+[driver] /shot?name=logs/beat-03b-pre-fd-revoked.png
+2026-12-11T19:17:57.453Z telltale/video/preflight/logs/logs/beat-03b-pre-fd-revoked.png 382482 bytes
+[driver] /click?text=Retry%20cloud
+2026-12-11T19:17:57.717Z clicked "Retry cloud" (+252 ms)
+[driver] /wait?text=RETRYING&ms=10000
+2026-12-11T19:17:57.736Z appeared "RETRYING" after 1 ms
+[driver] /wait?text=keeps%20retrying&ms=5000
+2026-12-11T19:17:58.370Z appeared "keeps retrying" after 614 ms
+[driver] /shot?name=../beat-03b-xray-noncompliant.png
+2026-12-11T19:18:02.476Z telltale/video/preflight/beat-03b-xray-noncompliant.png 403141 bytes
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+MODE · /DEV/LOCATION-CTL
+Unfollow
+set at receipt #120
+Sharing
+Discreet
+Unfollow
+
+Tightening applies at once. Loosening is held in locd until uid 205 confirms in the car.
+
+/DEV/OBD · OBD_GW · SIMULATED DEVICES
+scanner
+○ KNOWN
+uid 270 · OBD PID vin · 7 req
+unknown-dongle
+⊘ BLOCKED
+uid 271 · OBD PID gps · 21 req
+Unblock uid 271
+/DEV/BLE · BLE_SIM (SIMULATED)
+unknown-1
+◆ FLAGGED
+trips 13 · days 4 · flagged (≥3 trips, not known)
+driver-phone, key-fob
+○ KNOWN
+known devices
+FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES
+F1
+84 receipts · 7 nights · #11–#112
+signed ledger · synthetic week (simulated)
+F2
+unknown-1 · 13 trips · 4 days
+F3
+21 req · blocked · unknown-dongle
+F2, F3: simulator counters, not signed receipts
+WHO GETS YOUR LOCATION · UNDER THE HOOD
+The carmaker app keeps retrying. Every read is refused.
+
+Each attempt arrives with kernel uid 220 and gets EACCES from locd. Refusals are signed in 30 s summaries.
+
+SOURCE
+GUARDIAN · LAST VERDICT
+CLIENT · KERNEL UID
+RECIPIENT
+tt_super FIFO 30 · death pulse → respawn
+in-car control · uid 205
+→ /dev/location-confirm → locd
+gnss_sim
+simulated
+-33.8666
+151.2091
+46 km/h
+MsgSend →
+locd
+FIFO 25
+/dev/location
+pid 1413137
+UID VIA CONNECTCLIENTINFO
+✓
+IN-CABIN · EXACT
+served 205
+×
+REFUSED · UNFOLLOW
+×21 · 06:18:01
+✓
+SERVED · SPEED
+06:18:00
+↦
+REPLY-BLOCKED
+rcvid held (NOREPLY)
+VEHICLE BOUNDARY
+right of the line leaves the car
+EXACT
+nav
+ uid 210
+Driver display
+served 205
+RETRYING · 19 IN 10 S
+FD REVOKED · EACCES
+cloud
+ uid 220
+Carmaker cloud
+owner app
+served 122 · refused 21
+SPEED ONLY
+insurer
+ uid 230
+Insurer
+usage-based policy
+served 205 · refused 0
+REPLY-BLOCKED
+sos
+FIFO 35
+ uid 240
+Emergency SOS (simulated)
+only after a crash
+served 0 · reply-blocked
+crashd
+FIFO 40
+MsgSendPulse · prio 40 a crash wakes the reply-blocked SOS read first
+AI REFEREE · /DEV/DETECT-VERIFY
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+tt_detect facts
+3 · counts only
+→
+AI wording
+no digits, only {F1.count}
+→
+QNX referee
+uid 290 · renders numbers
+→
+✓ 3 shown ✕ 0 rejected
+0 AI · 3 rules
+RULES
+R1 · F1 · #11–#112 · head 123 · synthetic
+Rule-based summary (synthetic demo week): Telltale recorded …
+RULES
+R2 · F2 · no receipts · head 123
+Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag …
+RULES
+R3 · F3 · no receipts · head 123
+Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid …
+
+REJECTED · NEVER SHOWN
+No rejected answers yet. Use “Try a bad AI answer” below.
+
+PROOF IT IS OFF
+since #120
+Since Unfollow at 06:17:49
+0
+locations sent to the cloud
+17
+attempts refused by your car
+✓
+Signed log verified
+head #122 · 997bfada
+SOS · UID 240 · FIFO 35
+Ready
+⧗ REPLY-BLOCKED
+
+Its read is held in locd (_RESMGR_NOREPLY) until a crash pulse.
+
+LOCD · WATCHED BY TT_SUPER
+Running
+pid 1413137 · restarts 0
+
+Fail-closed: if it dies, tt_super respawns it; the saved mode is reloaded before anyone is served.
+
+RECEIPTS · SIGNED BEFORE LOCATION LEAVES THE CAR
+30 s lease per recipient · /dev/location-ledger · HMAC-SHA256 chain
+#120 driver MODE
+06:17:49
+unfollow
+PROOF ANCHOR
+#118 insurer SPEED
+06:17:36
+0km/h
+ 7ba2614b…
+#119 cloud EXACT
+06:17:47
+-33.867270,151.209760
+ 8e3dd628…
+#121 insurer SPEED
+06:17:49
+0km/h
+ 8fe28de7…
+#122 guardian REFUSED
+06:17:49
+cloud:1
+ 997bfada…
+✓
+Chain verified
+123 entries · intact
+Verify Chain
+⚗ Tamper test (copy)
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT · uptime 3 m 26 s
+INJECT
+Retry cloud
+Crash pulse
+Kill guardian
+Try a bad AI answer
+Reset (signed)
+### 2026-12-11T19:18:09Z BEAT 4a: X-ray, click Crash pulse
+[driver] /click?text=Crash%20pulse
+2026-12-11T19:18:09.746Z clicked "Crash pulse" (+7 ms)
+[driver] /wait?text=Crash:%20SOS%20has&ms=8000
+2026-12-11T19:18:09.862Z appeared "Crash: SOS has" after 105 ms
+[driver] /wait?text=emulated&ms=5000
+2026-12-11T19:18:09.875Z appeared "emulated" after 1 ms
+[driver] /wait?text=CLOUD%20STILL&ms=3000
+2026-12-11T19:18:09.887Z appeared "CLOUD STILL" after 1 ms
+[driver] /shot?name=../beat-04a-xray-crash-sos.png
+2026-12-11T19:18:09.956Z telltale/video/preflight/beat-04a-xray-crash-sos.png 411974 bytes
+[driver] /text
+Telltale
+LOCATION OUT
+SOS only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Released
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+MODE · /DEV/LOCATION-CTL
+Unfollow
+set at receipt #120
+Sharing
+Discreet
+Unfollow
+
+Tightening applies at once. Loosening is held in locd until uid 205 confirms in the car.
+
+/DEV/OBD · OBD_GW · SIMULATED DEVICES
+scanner
+○ KNOWN
+uid 270 · OBD PID speed · 8 req
+unknown-dongle
+⊘ BLOCKED
+uid 271 · OBD PID gps · 22 req
+Unblock uid 271
+/DEV/BLE · BLE_SIM (SIMULATED)
+unknown-1
+◆ FLAGGED
+trips 13 · days 4 · flagged (≥3 trips, not known)
+driver-phone, key-fob
+○ KNOWN
+known devices
+FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES
+F1
+84 receipts · 7 nights · #11–#112
+signed ledger · synthetic week (simulated)
+F2
+unknown-1 · 13 trips · 4 days
+F3
+22 req · blocked · unknown-dongle
+F2, F3: simulator counters, not signed receipts
+WHO GETS YOUR LOCATION · UNDER THE HOOD
+Crash: SOS has your exact location. The cloud is still cut off.
+
+crashd's FIFO 40 pulse woke locd, which replied to the reply-blocked SOS read with the exact fix.
+
+SOURCE
+GUARDIAN · LAST VERDICT
+CLIENT · KERNEL UID
+RECIPIENT
+tt_super FIFO 30 · death pulse → respawn
+in-car control · uid 205
+→ /dev/location-confirm → locd
+gnss_sim
+simulated
+-33.8700
+151.2079
+38 km/h
+MsgSend →
+locd
+FIFO 25
+/dev/location
+pid 1413137
+UID VIA CONNECTCLIENTINFO
+✓
+IN-CABIN · EXACT
+served 213
+×
+REFUSED · UNFOLLOW
+×50 · 06:18:08
+✓
+SERVED · SPEED
+06:18:08
+✓
+RELEASED · EXACT
+06:18:08
+VEHICLE BOUNDARY
+right of the line leaves the car
+EXACT
+nav
+ uid 210
+Driver display
+served 213
+RETRYING · 30 IN 10 S
+FD REVOKED · EACCES
+cloud
+ uid 220
+Carmaker cloud
+owner app
+served 122 · refused 50
+SPEED ONLY
+insurer
+ uid 230
+Insurer
+usage-based policy
+served 213 · refused 0
+MSGREPLY · EXACT
+sos
+FIFO 35
+ uid 240
+Emergency SOS (simulated)
+released by crash pulse
+served 2 · refused 0
+crashd
+FIFO 40
+MsgSendPulse · prio 40 → locd releases SOS with MsgReply · 182 µs (emulated)
+AI REFEREE · /DEV/DETECT-VERIFY
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+tt_detect facts
+3 · counts only
+→
+AI wording
+no digits, only {F1.count}
+→
+QNX referee
+uid 290 · renders numbers
+→
+✓ 3 shown ✕ 0 rejected
+0 AI · 3 rules
+RULES
+R1 · F1 · #11–#112 · head 124 · synthetic
+Rule-based summary (synthetic demo week): Telltale recorded …
+RULES
+R2 · F2 · no receipts · head 124
+Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag …
+RULES
+R3 · F3 · no receipts · head 124
+Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid …
+
+REJECTED · NEVER SHOWN
+No rejected answers yet. Use “Try a bad AI answer” below.
+
+SOS · UID 240 · FIFO 35
+SOS has your exact location
+
+crashd pulse → locd MsgReply to the reply-blocked sos read
+
+Pulse → guardian release
+182 µs (emulated)
+Crash → SOS app has coordinates
+426 µs (emulated)
+⊘ CLOUD STILL CUT OFF
+0
+PROOF IT IS OFF · SINCE #120
+sent to the cloud · 48 refused
+Signed log verified ✓
+LOCD · WATCHED BY TT_SUPER
+Running
+pid 1413137 · restarts 0
+
+Fail-closed: if it dies, tt_super respawns it; the saved mode is reloaded before anyone is served.
+
+RECEIPTS · SIGNED BEFORE LOCATION LEAVES THE CAR
+30 s lease per recipient · /dev/location-ledger · HMAC-SHA256 chain
+#120 driver MODE
+06:17:49
+unfollow
+PROOF ANCHOR
+#119 cloud EXACT
+06:17:47
+-33.867270,151.209760
+ 8e3dd628…
+#121 insurer SPEED
+06:17:49
+0km/h
+ 8fe28de7…
+#122 guardian REFUSED
+06:17:49
+cloud:1
+ 997bfada…
+#123 sos EXACT
+06:18:08
+-33.870050,151.207900
+ 74ff196b…
+✓
+Chain verified
+124 entries · intact
+Verify Chain
+⚗ Tamper test (copy)
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT · uptime 3 m 34 s
+INJECT
+Retry cloud
+Crash pulse
+Kill guardian
+Try a bad AI answer
+Reset (signed)
+[GET /api/state]
+{"source":"qnx","mode":"unfollow","sos_released":true,"uptime_s":214,"position":{"lat":-33.870050,"lon":151.207900,"kmh":38,"trip":16},"flows":[{"client":"navigation","precision":"exact","served":213,"refused":0,"leaves_car":false},{"client":"cloud","precision":"none","served":122,"refused":50,"leaves_car":true},{"client":"insurer","precision":"speed","served":213,"refused":0,"leaves_car":true},{"client":"sos","precision":"exact","served":1,"refused":0,"leaves_car":true}],"guardian":{"pid":1413137,"restarts":0,"last_restart_ms":null},"obd":[{"device":"scanner","uid":270,"requests":8,"last_pid":"speed","status":"known"},{"device":"unknown-dongle","uid":271,"requests":22,"last_pid":"gps","status":"blocked"}],"ble":[{"tag":"driver-phone","trips_seen":17,"days":4,"known":true,"status":"known"},{"tag":"key-fob","trips_seen":17,"days":4,"known":true,"status":"known"},{"tag":"unknown-1","trips_seen":13,"days":4,"known":false,"status":"flagged"}],"last_crash":{"latency_us":182,"e2e_latency_us":426,"ts_ms":1797016688818},"proof":{"since_seq":120,"since_ts_ms":1797016669601,"refused":49,"cloud_disclosures":0,"verified":true}}
+### 2026-12-11T19:18:13Z BEAT 4b: X to Screen
+[driver] /key?k=x
+2026-12-11T19:18:13.676Z key x
+[driver] /wait?text=SOS%20has%20your%20exact&ms=3000
+2026-12-11T19:18:13.689Z appeared "SOS has your exact" after 1 ms
+[driver] /shot?name=../beat-04b-screen-crash-sos.png
+2026-12-11T19:18:13.760Z telltale/video/preflight/beat-04b-screen-crash-sos.png 226289 bytes
+[driver] /text
+Telltale
+LOCATION OUT
+SOS only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Released
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+YOUR LOCATION RIGHT NOW
+SOS has your exact location
+
+The carmaker app stays cut off.
+
+INSIDE YOUR CAR
+Navigation
+Stays in the car
+Active in cabin · 40 km/h
+Exact location
+OUTSIDE YOUR CAR
+Carmaker app
+Gets nothing
+58 attempts refused
+Cut off
+Insurer
+Leaves the car
+40 km/h · last record 06:18
+Speed only
+Emergency SOS
+Released
+Sent at 06:18
+Exact location
+RECENT RECORDS · SIGNED BY YOUR CAR
+one record per recipient every 30 s
+06:17
+You
+Turned on Unfollow
+06:18
+Insurer
+Speed 34 km/h
+06:18
+Emergency SOS
+Exact location
+06:17
+Your car
+Refused the carmaker app 1 time
+Sharing
+Everyone listed above
+Discreet
+City only, no sudden stop
+Unfollow
+Cut off the carmaker app
+LAST 60 S · EVENTS FROM QNX
+one mark per event · newest on the right
+Carmaker app
+5 sent · 64 refused
++41
+Insurer
+28 sent
+Emergency SOS
+1 sent · 2 changes
+Your car
+1 change
+EMERGENCY SOS
+SOS has your exact location
+
+Released by the crash signal to Emergency SOS (simulated).
+
+GPS FIX SENT
+-33.8686, 151.2061
+⊘ CARMAKER APP STILL CUT OFF
+0
+PROOF IT IS OFF
+sent to the carmaker cloud · 58 refused
+✓ Verified
+1 device flagged
+◆ FLAGGED
+Bluetooth tag · 13 trips with your car (simulated)
+Port device blocked
+Review and block…
+WHAT YOUR CAR NOTICED
+synthetic demo week
+
+Telltale recorded 84 signed receipts for the cloud service on 7 nights between midnight and 5 am (receipts #11 to #112).
+
+Rule-based summary
+Show evidence
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS
+Screen: the car's centre display (simulated in a browser) · Press X for the QNX X-ray
+### 2026-12-11T19:18:22Z BEAT 4b retake 1.5 s after the X view switch (first frame was mid-transition, dimmed)
+[driver] /shot?name=../beat-04b-screen-crash-sos.png
+2026-12-11T19:18:22.223Z telltale/video/preflight/beat-04b-screen-crash-sos.png 236637 bytes
+### 2026-12-11T19:18:28Z BEAT 5: X to X-ray, click Kill guardian
+2026-12-11T19:18:28.896Z [ssh C] # pidin -F "%a %N" | grep -E "tt_super|locd"
+ 1392660 tt_super          
+ 1413137 locd              
+[exit=0, 0.23 s]
+[driver] /key?k=x
+2026-12-11T19:18:29.148Z key x
+[driver] /click?text=Kill%20guardian
+2026-12-11T19:18:30.697Z clicked "Kill guardian" (+13 ms)
+[driver] /wait?text=came%20back%20with%20Unfollow&ms=15000
+2026-12-11T19:18:30.816Z appeared "came back with Unfollow" after 103 ms
+[driver] /wait?text=Serving&ms=10000
+2026-12-11T19:18:30.827Z appeared "Serving" after 0 ms
+[driver] /shot?name=../beat-05-xray-guardian-restart.png
+2026-12-11T19:18:32.420Z telltale/video/preflight/beat-05-xray-guardian-restart.png 411289 bytes
+[driver] /text
+Telltale
+LOCATION OUT
+SOS only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Released
+GUARDIAN
+Restarted
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+MODE · /DEV/LOCATION-CTL
+Unfollow
+set at receipt #120
+Sharing
+Discreet
+Unfollow
+
+Tightening applies at once. Loosening is held in locd until uid 205 confirms in the car.
+
+/DEV/OBD · OBD_GW · SIMULATED DEVICES
+scanner
+○ KNOWN
+uid 270 · OBD PID speed · 8 req
+unknown-dongle
+⊘ BLOCKED
+uid 271 · OBD PID gps · 24 req
+Unblock uid 271
+/DEV/BLE · BLE_SIM (SIMULATED)
+unknown-1
+◆ FLAGGED
+trips 14 · days 4 · flagged (≥3 trips, not known)
+driver-phone, key-fob
+○ KNOWN
+known devices
+FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES
+F1
+84 receipts · 7 nights · #11–#112
+signed ledger · synthetic week (simulated)
+F2
+unknown-1 · 14 trips · 4 days
+F3
+24 req · blocked · unknown-dongle
+F2, F3: simulator counters, not signed receipts
+WHO GETS YOUR LOCATION · UNDER THE HOOD
+The guardian was killed and came back with Unfollow still on.
+
+tt_super saw locd die and respawned it. locd reloaded the saved mode before serving any read (fail-closed).
+
+SOURCE
+GUARDIAN · LAST VERDICT
+CLIENT · KERNEL UID
+RECIPIENT
+tt_super FIFO 30 · death pulse → respawned
+in-car control · uid 205
+→ /dev/location-confirm → locd
+gnss_sim
+simulated
+-33.8666
+151.2091
+46 km/h
+MsgSend →
+locd
+FIFO 25
+/dev/location
+pid 2039825
+UID VIA CONNECTCLIENTINFO
+✓ RESTARTED · UNFOLLOW
+✓
+IN-CABIN · EXACT
+served 0
+×
+REFUSED · UNFOLLOW
+×6 · 06:18:31
+✓
+SERVED · SPEED
+06:18:30
+✓
+RELEASED · EXACT
+06:18:08
+VEHICLE BOUNDARY
+right of the line leaves the car
+EXACT
+nav
+ uid 210
+Driver display
+served 0
+RETRYING · 30 IN 10 S
+FD REVOKED · EACCES
+cloud
+ uid 220
+Carmaker cloud
+owner app
+served 0 · refused 6
+SPEED ONLY
+insurer
+ uid 230
+Insurer
+usage-based policy
+served 1 · refused 0
+MSGREPLY · EXACT
+sos
+FIFO 35
+ uid 240
+Emergency SOS (simulated)
+released by crash pulse
+served 0 · refused 0
+crashd
+FIFO 40
+MsgSendPulse · prio 40 → locd releases SOS with MsgReply · 182 µs (emulated)
+AI REFEREE · /DEV/DETECT-VERIFY
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+RULES
+R1 · F1 · #11–#112 · head 129 · synthetic
+Rule-based summary (synthetic demo week): Telltale recorded …
+RULES
+R2 · F2 · no receipts · head 129
+Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag …
+
+REJECTED · NEVER SHOWN
+No rejected answers yet. Use “Try a bad AI answer” below.
+
+SOS · UID 240 · FIFO 35
+SOS has your exact location
+
+crashd pulse → locd MsgReply to the reply-blocked sos read
+
+Pulse → guardian release
+182 µs (emulated)
+Crash → SOS app has coordinates
+426 µs (emulated)
+⊘ CLOUD STILL CUT OFF
+LOCD · TT_SUPER
+restarts 1
+Guardian killed and restarted. Privacy kept.
+✓
+Killed
+pid 1413137
+✓
+Respawned
+pid 2039825
+✓
+Mode reloaded
+unfollow
+✓
+Serving
+49 ms (emulated)
+
+Fail-closed: a user-space driver restarted without a reboot. Open cloud handles stay revoked.
+
+0
+PROOF IT IS OFF · SINCE #120
+sent to the cloud · 134 refused
+Signed log verified ✓
+RECEIPTS · SIGNED BEFORE LOCATION LEAVES THE CAR
+30 s lease per recipient · /dev/location-ledger · HMAC-SHA256 chain
+#120 driver MODE
+06:17:49
+unfollow
+PROOF ANCHOR
+#126 guardian REFUSED
+06:18:19
+cloud:1
+ 8b237e53…
+#127 guardian REFUSED
+06:18:29
+cloud:38
+ 1b3c7ba5…
+#128 guardian REFUSED
+06:18:29
+cloud:1
+ dfdf046c…
+#129 insurer SPEED
+06:18:30
+20km/h
+ 539a98bd…
+✓
+Chain verified
+129 entries · intact · as of #128
+Verify Chain
+⚗ Tamper test (copy)
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT · uptime 3 m 56 s
+INJECT
+Retry cloud
+Crash pulse
+Kill guardian
+Try a bad AI answer
+Reset (signed)
+2026-12-11T19:18:32.447Z [ssh C] # pidin -F "%a %N" | grep -E "tt_super|locd"
+ 1392660 tt_super          
+ 2039825 locd              
+[exit=0, 0.23 s]
+[GET /api/state]
+{"source":"qnx","mode":"unfollow","sos_released":true,"uptime_s":237,"position":{"lat":-33.868140,"lon":151.209470,"kmh":20,"trip":17},"flows":[{"client":"navigation","precision":"exact","served":1,"refused":0,"leaves_car":false},{"client":"cloud","precision":"none","served":0,"refused":7,"leaves_car":true},{"client":"insurer","precision":"speed","served":1,"refused":0,"leaves_car":true},{"client":"sos","precision":"exact","served":0,"refused":0,"leaves_car":true}],"guardian":{"pid":2039825,"restarts":1,"last_restart_ms":49},"obd":[{"device":"scanner","uid":270,"requests":8,"last_pid":"speed","status":"known"},{"device":"unknown-dongle","uid":271,"requests":24,"last_pid":"gps","status":"blocked"}],"ble":[{"tag":"driver-phone","trips_seen":18,"days":4,"known":true,"status":"known"},{"tag":"key-fob","trips_seen":18,"days":4,"known":true,"status":"known"},{"tag":"unknown-1","trips_seen":14,"days":4,"known":false,"status":"flagged"}],"last_crash":{"latency_us":182,"e2e_latency_us":426,"ts_ms":1797016688818},"proof":{"since_seq":120,"since_ts_ms":1797016669601,"refused":137,"cloud_disclosures":0,"verified":true}}
+[driver] /text
+Telltale
+LOCATION OUT
+SOS only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Released
+GUARDIAN
+Restarted
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+MODE · /DEV/LOCATION-CTL
+Unfollow
+set at receipt #120
+Sharing
+Discreet
+Unfollow
+
+Tightening applies at once. Loosening is held in locd until uid 205 confirms in the car.
+
+/DEV/OBD · OBD_GW · SIMULATED DEVICES
+scanner
+○ KNOWN
+uid 270 · OBD PID speed · 8 req
+unknown-dongle
+⊘ BLOCKED
+uid 271 · OBD PID gps · 24 req
+Unblock uid 271
+/DEV/BLE · BLE_SIM (SIMULATED)
+unknown-1
+◆ FLAGGED
+trips 14 · days 4 · flagged (≥3 trips, not known)
+driver-phone, key-fob
+○ KNOWN
+known devices
+FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES
+F1
+84 receipts · 7 nights · #11–#112
+signed ledger · synthetic week (simulated)
+F2
+unknown-1 · 14 trips · 4 days
+F3
+24 req · blocked · unknown-dongle
+F2, F3: simulator counters, not signed receipts
+WHO GETS YOUR LOCATION · UNDER THE HOOD
+The guardian was killed and came back with Unfollow still on.
+
+tt_super saw locd die and respawned it. locd reloaded the saved mode before serving any read (fail-closed).
+
+SOURCE
+GUARDIAN · LAST VERDICT
+CLIENT · KERNEL UID
+RECIPIENT
+tt_super FIFO 30 · death pulse → respawned
+in-car control · uid 205
+→ /dev/location-confirm → locd
+gnss_sim
+simulated
+-33.8688
+151.2093
+0 km/h
+MsgSend →
+locd
+FIFO 25
+/dev/location
+pid 2039825
+UID VIA CONNECTCLIENTINFO
+✓ RESTARTED · UNFOLLOW
+✓
+IN-CABIN · EXACT
+served 3
+×
+REFUSED · UNFOLLOW
+×18 · 06:18:34
+✓
+SERVED · SPEED
+06:18:33
+✓
+RELEASED · EXACT
+06:18:08
+VEHICLE BOUNDARY
+right of the line leaves the car
+EXACT
+nav
+ uid 210
+Driver display
+served 3
+RETRYING · 30 IN 10 S
+FD REVOKED · EACCES
+cloud
+ uid 220
+Carmaker cloud
+owner app
+served 0 · refused 18
+SPEED ONLY
+insurer
+ uid 230
+Insurer
+usage-based policy
+served 4 · refused 0
+MSGREPLY · EXACT
+sos
+FIFO 35
+ uid 240
+Emergency SOS (simulated)
+released by crash pulse
+served 0 · refused 0
+crashd
+FIFO 40
+MsgSendPulse · prio 40 → locd releases SOS with MsgReply · 182 µs (emulated)
+AI REFEREE · /DEV/DETECT-VERIFY
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+RULES
+R1 · F1 · #11–#112 · head 129 · synthetic
+Rule-based summary (synthetic demo week): Telltale recorded …
+RULES
+R2 · F2 · no receipts · head 129
+Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag …
+
+REJECTED · NEVER SHOWN
+No rejected answers yet. Use “Try a bad AI answer” below.
+
+SOS · UID 240 · FIFO 35
+SOS has your exact location
+
+crashd pulse → locd MsgReply to the reply-blocked sos read
+
+Pulse → guardian release
+182 µs (emulated)
+Crash → SOS app has coordinates
+426 µs (emulated)
+⊘ CLOUD STILL CUT OFF
+LOCD · TT_SUPER
+restarts 1
+Guardian killed and restarted. Privacy kept.
+✓
+Killed
+pid 1413137
+✓
+Respawned
+pid 2039825
+✓
+Mode reloaded
+unfollow
+✓
+Serving
+49 ms (emulated)
+
+Fail-closed: a user-space driver restarted without a reboot. Open cloud handles stay revoked.
+
+0
+PROOF IT IS OFF · SINCE #120
+sent to the cloud · 146 refused
+Signed log verified ✓
+RECEIPTS · SIGNED BEFORE LOCATION LEAVES THE CAR
+30 s lease per recipient · /dev/location-ledger · HMAC-SHA256 chain
+#120 driver MODE
+06:17:49
+unfollow
+PROOF ANCHOR
+#126 guardian REFUSED
+06:18:19
+cloud:1
+ 8b237e53…
+#127 guardian REFUSED
+06:18:29
+cloud:38
+ 1b3c7ba5…
+#128 guardian REFUSED
+06:18:29
+cloud:1
+ dfdf046c…
+#129 insurer SPEED
+06:18:30
+20km/h
+ 539a98bd…
+✓
+Chain verified
+130 entries · intact
+Verify Chain
+⚗ Tamper test (copy)
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT · uptime 3 m 59 s
+INJECT
+Retry cloud
+Crash pulse
+Kill guardian
+Try a bad AI answer
+Reset (signed)
+### 2026-12-11T19:18:44Z TAKE 2 prep: reset as uid 200, confirm if held, then mode unfollow
+2026-12-11T19:18:44.660Z [ssh C] # /data/telltale/ttctl as 200 /data/telltale/ttctl reset
+[exit=0, 0.26 s]
+[GET /api/state]
+{"source":"qnx","mode":"unfollow","sos_released":false,"uptime_s":250,"position":{"lat":-33.868140,"lon":151.209470,"kmh":20,"trip":18},"flows":[{"client":"navigation","precision":"exact","served":2,"refused":0,"leaves_car":false},{"client":"cloud","precision":"none","served":0,"refused":1,"leaves_car":true},{"client":"insurer","precision":"speed","served":2,"refused":0,"leaves_car":true},{"client":"sos","precision":"none","served":0,"refused":0,"leaves_car":true}],"guardian":{"pid":2039825,"restarts":0,"last_restart_ms":null},"obd":[{"device":"scanner","uid":270,"requests":9,"last_pid":"vin","status":"known"},{"device":"unknown-dongle","uid":271,"requests":26,"last_pid":"gps","status":"blocked"}],"ble":[{"tag":"driver-phone","trips_seen":18,"days":4,"known":true,"status":"known"},{"tag":"key-fob","trips_seen":18,"days":4,"known":true,"status":"known"},{"tag":"unknown-1","trips_seen":14,"days":4,"known":false,"status":"flagged"}],"last_crash":{"latency_us":182,"e2e_latency_us":426,"ts_ms":1797016688818},"proof":{"since_seq":120,"since_ts_ms":1797016669601,"refused":186,"cloud_disclosures":0,"verified":true},"pending":{"mode":"sharing","since_ts_ms":1797016723969,"seq":132}}
+2026-12-11T19:18:50.403Z [ssh C] # /data/telltale/ttctl confirm
+in-car confirm: switch to sharing (request seq=132, 9279 ms left)
+committed: mode=sharing
+[exit=0, 0.23 s]
+2026-12-11T19:18:50.658Z [ssh C] # /data/telltale/ttctl mode unfollow
+[exit=0, 0.18 s]
+[driver] /reload
+2026-12-11T19:18:51.925Z reloaded
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+YOUR LOCATION RIGHT NOW
+Cut off from the carmaker app
+
+Navigation stays exact in the car. Your insurer gets speed only. SOS is ready.
+
+INSIDE YOUR CAR
+Navigation
+Stays in the car
+Active in cabin · 34 km/h
+Exact location
+OUTSIDE YOUR CAR
+Carmaker app
+Gets nothing
+0 attempts refused
+Cut off
+Insurer
+Leaves the car
+34 km/h · last record 06:18
+Speed only
+Emergency SOS
+Only after a crash
+No location sent
+Ready
+RECENT RECORDS · SIGNED BY YOUR CAR
+one record per recipient every 30 s
+06:18
+You
+Turned on Unfollow
+06:18
+Insurer
+Speed 29 km/h
+06:18
+You
+Turned on Sharing
+06:18
+In-car control
+Confirmed the mode change
+Sharing
+Everyone listed above
+Discreet
+City only, no sudden stop
+Unfollow
+Cut off the carmaker app
+LAST 60 S · EVENTS FROM QNX
+one mark per event · newest on the right
+Carmaker app
+none
+Insurer
+2 sent
+Emergency SOS
+none
+Your car
+none
+PROOF IT IS OFF
+since 06:18
+0
+locations sent to the carmaker cloud
+0
+attempts refused by your car
+✓
+Signed log verified
+1 device flagged
+◆ FLAGGED
+Bluetooth tag · 14 trips with your car (simulated)
+Port device blocked
+Review and block…
+WHAT YOUR CAR NOTICED
+synthetic demo week
+
+Telltale recorded 84 signed receipts for the cloud service on 7 nights between midnight and 5 am (receipts #11 to #112).
+
+Rule-based summary
+Show evidence
+SOS ready
+
+Emergency SOS (simulated) gets your exact location only after a crash, even in Unfollow.
+
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS
+Screen: the car's centre display (simulated in a browser) · Press X for the QNX X-ray
+### 2026-12-11T19:19:02Z BEAT 6a: Screen, click Sharing
+[driver] /click?text=Sharing%20Everyone
+TimeoutError: locator.click: Timeout 5000ms exceeded.
+Call log:
+[2m  - waiting for getByRole('button', { name: 'Sharing Everyone' }).first()[22m
+
+[driver] /wait?text=Still%20cut%20off%20while%20waiting&ms=5000
+2026-12-11T19:19:12.377Z NOT SEEN "Still cut off while waiting" within 5000 ms
+[driver] /shot?name=../beat-06a-screen-held.png
+2026-12-11T19:19:12.429Z telltale/video/preflight/beat-06a-screen-held.png 223863 bytes
+### 2026-12-11T19:19:12Z BEAT 6b: 2nd shell uid 200 confirm (must be refused), X to X-ray
+2026-12-11T19:19:12.450Z [ssh C] # /data/telltale/ttctl as 200 /data/telltale/ttctl confirm; echo "rc=$?"
+Refused: only the in-car control identity (uid 205) may confirm. Nothing changed.
+rc=3
+[exit=0, 0.24 s]
+[driver] /key?k=x
+2026-12-11T19:19:12.713Z key x
+[driver] /wait?text=held%20at%20the%20gate&ms=4000
+2026-12-11T19:19:16.743Z NOT SEEN "held at the gate" within 4000 ms
+[driver] /shot?name=../beat-06b-xray-held-refused.png
+2026-12-11T19:19:18.050Z telltale/video/preflight/beat-06b-xray-held-refused.png 401872 bytes
+### 2026-12-11T19:19:18Z BEAT 6c: root console ttctl confirm
+2026-12-11T19:19:18.071Z [ssh C] # /data/telltale/ttctl confirm
+confirm: none
+No such file or directory
+[exit=2, 0.24 s]
+[driver] /wait?text=Sharing%20resumed&ms=5000
+2026-12-11T19:19:23.383Z NOT SEEN "Sharing resumed" within 5000 ms
+[driver] /shot?name=../beat-06c-xray-confirmed.png
+2026-12-11T19:19:23.473Z telltale/video/preflight/beat-06c-xray-confirmed.png 402147 bytes
+[GET /api/state]
+{"source":"qnx","mode":"unfollow","sos_released":false,"uptime_s":288,"position":{"lat":-33.867710,"lon":151.206440,"kmh":31,"trip":21},"flows":[{"client":"navigation","precision":"exact","served":39,"refused":0,"leaves_car":false},{"client":"cloud","precision":"none","served":0,"refused":1,"leaves_car":true},{"client":"insurer","precision":"speed","served":39,"refused":0,"leaves_car":true},{"client":"sos","precision":"none","served":0,"refused":0,"leaves_car":true}],"guardian":{"pid":2039825,"restarts":0,"last_restart_ms":null},"obd":[{"device":"scanner","uid":270,"requests":10,"last_pid":"speed","status":"known"},{"device":"unknown-dongle","uid":271,"requests":29,"last_pid":"gps","status":"blocked"}],"ble":[{"tag":"driver-phone","trips_seen":19,"days":4,"known":true,"status":"known"},{"tag":"key-fob","trips_seen":19,"days":4,"known":true,"status":"known"},{"tag":"unknown-1","trips_seen":15,"days":4,"known":false,"status":"flagged"}],"last_crash":{"latency_us":182,"e2e_latency_us":426,"ts_ms":1797016688818},"proof":{"since_seq":137,"since_ts_ms":1797016729897,"refused":0,"cloud_disclosures":0,"verified":true}}
+### 2026-12-11T19:19:32Z 6a-6c attempt 1 VOID: driver selector 'Sharing Everyone' matched no button, so nothing was requested (frames overwritten below). Retry from Screen.
+[driver] /key?k=x
+2026-12-11T19:19:32.376Z key x
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+YOUR LOCATION RIGHT NOW
+Cut off from the carmaker app
+
+Navigation stays exact in the car. Your insurer gets speed only. SOS is ready.
+
+INSIDE YOUR CAR
+Navigation
+Stays in the car
+Active in cabin · 18 km/h
+Exact location
+OUTSIDE YOUR CAR
+Carmaker app
+Gets nothing
+0 attempts refused
+Cut off
+Insurer
+Leaves the car
+18 km/h · last record 06:19
+Speed only
+Emergency SOS
+Only after a crash
+No location sent
+Ready
+RECENT RECORDS · SIGNED BY YOUR CAR
+one record per recipient every 30 s
+06:18
+You
+Turned on Unfollow
+06:19
+Insurer
+Speed 34 km/h
+06:18
+Insurer
+Speed 29 km/h
+06:18
+You
+Turned on Sharing
+Sharing
+Everyone listed above
+Discreet
+City only, no sudden stop
+Unfollow
+Cut off the carmaker app
+LAST 60 S · EVENTS FROM QNX
+one mark per event · newest on the right
+Carmaker app
+none
+Insurer
+42 sent
++14
+Emergency SOS
+none
+Your car
+1 change
+PROOF IT IS OFF
+since 06:18
+0
+locations sent to the carmaker cloud
+0
+attempts refused by your car
+✓
+Signed log verified
+1 device flagged
+◆ FLAGGED
+Bluetooth tag · 14 trips with your car (simulated)
+Port device blocked
+Review and block…
+WHAT YOUR CAR NOTICED
+synthetic demo week
+
+Telltale recorded 84 signed receipts for the cloud service on 7 nights between midnight and 5 am (receipts #11 to #112).
+
+Rule-based summary
+Show evidence
+SOS ready
+
+Emergency SOS (simulated) gets your exact location only after a crash, even in Unfollow.
+
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS
+Screen: the car's centre display (simulated in a browser) · Press X for the QNX X-ray
+### 2026-12-11T19:19:33Z BEAT 6a: Screen, click Sharing
+[driver] /click?text=Sharing
+2026-12-11T19:19:33.977Z clicked "Sharing" (+30 ms)
+[driver] /wait?text=Still%20cut%20off%20while%20waiting&ms=5000
+2026-12-11T19:19:33.992Z appeared "Still cut off while waiting" after 2 ms
+[driver] /shot?name=../beat-06a-screen-held.png
+2026-12-11T19:19:34.689Z telltale/video/preflight/beat-06a-screen-held.png 236895 bytes
+### 2026-12-11T19:19:34Z BEAT 6b: 2nd shell uid 200 confirm (must be refused), X to X-ray
+2026-12-11T19:19:34.710Z [ssh C] # /data/telltale/ttctl as 200 /data/telltale/ttctl confirm; echo "rc=$?"
+Refused: only the in-car control identity (uid 205) may confirm. Nothing changed.
+rc=3
+[exit=0, 0.25 s]
+[driver] /key?k=x
+2026-12-11T19:19:34.979Z key x
+[driver] /wait?text=held%20at%20the%20gate&ms=4000
+2026-12-11T19:19:34.991Z appeared "held at the gate" after 1 ms
+[driver] /shot?name=../beat-06b-xray-held-refused.png
+2026-12-11T19:19:36.292Z telltale/video/preflight/beat-06b-xray-held-refused.png 386158 bytes
+### 2026-12-11T19:19:36Z BEAT 6c: root console ttctl confirm
+2026-12-11T19:19:36.313Z [ssh C] # /data/telltale/ttctl confirm
+in-car confirm: switch to sharing (request seq=140, 12419 ms left)
+committed: mode=sharing
+[exit=0, 0.26 s]
+[driver] /wait?text=Sharing%20resumed&ms=5000
+2026-12-11T19:19:36.698Z appeared "Sharing resumed" after 103 ms
+[driver] /shot?name=../beat-06c-xray-confirmed.png
+2026-12-11T19:19:36.767Z telltale/video/preflight/beat-06c-xray-confirmed.png 376392 bytes
+[GET /api/state]
+{"source":"qnx","mode":"sharing","sos_released":false,"uptime_s":301,"position":{"lat":-33.868610,"lon":151.206100,"kmh":40,"trip":22},"flows":[{"client":"navigation","precision":"exact","served":52,"refused":0,"leaves_car":false},{"client":"cloud","precision":"exact","served":0,"refused":1,"leaves_car":true},{"client":"insurer","precision":"speed","served":52,"refused":0,"leaves_car":true},{"client":"sos","precision":"none","served":0,"refused":0,"leaves_car":true}],"guardian":{"pid":2039825,"restarts":0,"last_restart_ms":null},"obd":[{"device":"scanner","uid":270,"requests":11,"last_pid":"vin","status":"known"},{"device":"unknown-dongle","uid":271,"requests":31,"last_pid":"gps","status":"blocked"}],"ble":[{"tag":"driver-phone","trips_seen":20,"days":4,"known":true,"status":"known"},{"tag":"key-fob","trips_seen":20,"days":4,"known":true,"status":"known"},{"tag":"unknown-1","trips_seen":15,"days":4,"known":false,"status":"flagged"}],"last_crash":{"latency_us":182,"e2e_latency_us":426,"ts_ms":1797016688818}}
+2026-12-11T19:19:50.362Z [ssh C] # slog2info 2>/dev/null | grep -iE "confirm|expires|refus" | tail -8; grep -rl "Confirm from the in-car control" /data/telltale/*.log /data/telltale/runtime 2>/dev/null | head -3
+Dec 11 19:18:43.976                   locd.2039825                 slog*     0  [Telltale] Turn tracking back on (sharing)? Request #132. Confirm from the in-car control: ttctl confirm (expires in 15 s)
+Dec 11 19:18:49.700                   locd.2039825                 slog      0  [Telltale] Request #132 (switch to sharing) confirmed by the in-car control (uid 205)
+Dec 11 19:19:33.052                   locd.2039825                 slog      0  [Telltale] Turn tracking back on (sharing)? Request #140. Confirm from the in-car control: ttctl confirm (expires in 15 s)
+Dec 11 19:19:35.636                   locd.2039825                 slog      0  [Telltale] Request #140 (switch to sharing) confirmed by the in-car control (uid 205)
+[exit=0, 0.34 s]
+### 2026-12-11T19:19:57Z BEAT 7a: X-ray, click Unfollow, then Verify Chain
+[driver] /click?text=Unfollow&exact=1
+2026-12-11T19:19:57.243Z clicked "Unfollow" (+20 ms)
+[driver] /wait?text=PROOF%20ANCHOR&ms=5000
+2026-12-11T19:19:57.357Z appeared "PROOF ANCHOR" after 102 ms
+[driver] /click?text=Verify%20Chain
+2026-12-11T19:19:57.392Z clicked "Verify Chain" (+24 ms)
+[driver] /wait?text=intact&ms=10000
+2026-12-11T19:19:57.405Z appeared "intact" after 1 ms
+[driver] /shot?name=../beat-07a-xray-verified.png
+2026-12-11T19:19:58.516Z telltale/video/preflight/beat-07a-xray-verified.png 404870 bytes
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+MODE · /DEV/LOCATION-CTL
+Unfollow
+set at receipt #146
+Sharing
+Discreet
+Unfollow
+
+Tightening applies at once. Loosening is held in locd until uid 205 confirms in the car.
+
+/DEV/OBD · OBD_GW · SIMULATED DEVICES
+scanner
+○ KNOWN
+uid 270 · OBD PID vin · 11 req
+unknown-dongle
+⊘ BLOCKED
+uid 271 · OBD PID gps · 33 req
+Unblock uid 271
+/DEV/BLE · BLE_SIM (SIMULATED)
+unknown-1
+◆ FLAGGED
+trips 16 · days 4 · flagged (≥3 trips, not known)
+driver-phone, key-fob
+○ KNOWN
+known devices
+FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES
+F1
+84 receipts · 7 nights · #11–#112
+signed ledger · synthetic week (simulated)
+F2
+unknown-1 · 16 trips · 4 days
+F3
+33 req · blocked · unknown-dongle
+F2, F3: simulator counters, not signed receipts
+WHO GETS YOUR LOCATION · UNDER THE HOOD
+The cloud is cut off. Only the insurer gets speed.
+
+Unfollow bumped the generation counter: the cloud's already-open handle now gets EACCES on every read.
+
+SOURCE
+GUARDIAN · LAST VERDICT
+CLIENT · KERNEL UID
+RECIPIENT
+tt_super FIFO 30 · death pulse → respawn
+in-car control · uid 205
+→ /dev/location-confirm → locd
+Earlier: uid 200 confirm refused (EACCES) at 06:19:34
+gnss_sim
+simulated
+-33.8688
+151.2093
+0 km/h
+MsgSend →
+locd
+FIFO 25
+/dev/location
+pid 2039825
+UID VIA CONNECTCLIENTINFO
+✓
+IN-CABIN · EXACT
+served 73
+×
+REFUSED · UNFOLLOW
+×2 · 06:19:57
+✓
+SERVED · SPEED
+06:19:57
+↦
+REPLY-BLOCKED
+rcvid held (NOREPLY)
+VEHICLE BOUNDARY
+right of the line leaves the car
+EXACT
+nav
+ uid 210
+Driver display
+served 73
+RETRYING · 1 IN 10 S
+FD REVOKED · EACCES
+cloud
+ uid 220
+Carmaker cloud
+owner app
+served 21 · refused 2
+SPEED ONLY
+insurer
+ uid 230
+Insurer
+usage-based policy
+served 74 · refused 0
+REPLY-BLOCKED
+sos
+FIFO 35
+ uid 240
+Emergency SOS (simulated)
+only after a crash
+served 0 · reply-blocked
+crashd
+FIFO 40
+MsgSendPulse · prio 40 a crash wakes the reply-blocked SOS read first
+AI REFEREE · /DEV/DETECT-VERIFY
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+tt_detect facts
+3 · counts only
+→
+AI wording
+no digits, only {F1.count}
+→
+QNX referee
+uid 290 · renders numbers
+→
+✓ 3 shown ✕ 0 rejected
+0 AI · 3 rules
+RULES
+R1 · F1 · #11–#112 · head 148 · synthetic
+Rule-based summary (synthetic demo week): Telltale recorded …
+RULES
+R2 · F2 · no receipts · head 148
+Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag …
+RULES
+R3 · F3 · no receipts · head 148
+Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid …
+
+REJECTED · NEVER SHOWN
+No rejected answers yet. Use “Try a bad AI answer” below.
+
+PROOF IT IS OFF
+since #146
+Since Unfollow at 06:19:56
+0
+locations sent to the cloud
+0
+attempts refused by your car
+✓
+Signed log verified
+head #147 · 927b1cef
+SOS · UID 240 · FIFO 35
+Ready
+⧗ REPLY-BLOCKED
+
+Its read is held in locd (_RESMGR_NOREPLY) until a crash pulse.
+
+LOCD · WATCHED BY TT_SUPER
+Running
+pid 2039825 · restarts 0
+
+Fail-closed: if it dies, tt_super respawns it; the saved mode is reloaded before anyone is served.
+
+RECEIPTS · SIGNED BEFORE LOCATION LEAVES THE CAR
+30 s lease per recipient · /dev/location-ledger · HMAC-SHA256 chain
+#146 driver MODE
+06:19:56
+unfollow
+PROOF ANCHOR
+#143 driver MODE
+06:19:35
+sharing
+MODE CHANGE
+#144 cloud EXACT
+06:19:36
+-33.868610,151.206100
+ 16fd571d…
+#145 insurer SPEED
+06:19:50
+31km/h
+ c6888d91…
+#147 insurer SPEED
+06:19:56
+0km/h
+ 927b1cef…
+✓
+Chain verified
+148 entries · intact
+Verify Chain
+⚗ Tamper test (copy)
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT · uptime 5 m 22 s
+INJECT
+Retry cloud
+Crash pulse
+Kill guardian
+Try a bad AI answer
+Reset (signed)
+### 2026-12-11T19:20:05Z BEAT 7b: Tamper test (copy), then Verify Chain
+[driver] /click?text=Tamper%20test%20(copy)
+2026-12-11T19:20:05.292Z clicked "Tamper test (copy)" (+15 ms)
+[driver] /wait?text=edited%20copy&ms=8000
+2026-12-11T19:20:05.406Z appeared "edited copy" after 103 ms
+[driver] /wait?text=MAC%20MISMATCH&ms=3000
+2026-12-11T19:20:05.420Z appeared "MAC MISMATCH" after 1 ms
+[driver] /click?text=Verify%20Chain
+2026-12-11T19:20:05.458Z clicked "Verify Chain" (+26 ms)
+[driver] /shot?name=../beat-07b-xray-tamper.png
+2026-12-11T19:20:06.766Z telltale/video/preflight/beat-07b-xray-tamper.png 404791 bytes
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+MODE · /DEV/LOCATION-CTL
+Unfollow
+set at receipt #146
+Sharing
+Discreet
+Unfollow
+
+Tightening applies at once. Loosening is held in locd until uid 205 confirms in the car.
+
+/DEV/OBD · OBD_GW · SIMULATED DEVICES
+scanner
+○ KNOWN
+uid 270 · OBD PID speed · 12 req
+unknown-dongle
+⊘ BLOCKED
+uid 271 · OBD PID gps · 34 req
+Unblock uid 271
+/DEV/BLE · BLE_SIM (SIMULATED)
+unknown-1
+◆ FLAGGED
+trips 16 · days 4 · flagged (≥3 trips, not known)
+driver-phone, key-fob
+○ KNOWN
+known devices
+FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES
+F1
+84 receipts · 7 nights · #11–#112
+signed ledger · synthetic week (simulated)
+F2
+unknown-1 · 16 trips · 4 days
+F3
+33 req · blocked · unknown-dongle
+F2, F3: simulator counters, not signed receipts
+WHO GETS YOUR LOCATION · UNDER THE HOOD
+The cloud is cut off. Only the insurer gets speed.
+
+Unfollow bumped the generation counter: the cloud's already-open handle now gets EACCES on every read.
+
+SOURCE
+GUARDIAN · LAST VERDICT
+CLIENT · KERNEL UID
+RECIPIENT
+tt_super FIFO 30 · death pulse → respawn
+in-car control · uid 205
+→ /dev/location-confirm → locd
+Earlier: uid 200 confirm refused (EACCES) at 06:19:34
+gnss_sim
+simulated
+-33.8677
+151.2064
+31 km/h
+MsgSend →
+locd
+FIFO 25
+/dev/location
+pid 2039825
+UID VIA CONNECTCLIENTINFO
+✓
+IN-CABIN · EXACT
+served 81
+×
+REFUSED · UNFOLLOW
+×2 · 06:19:57
+✓
+SERVED · SPEED
+06:20:05
+↦
+REPLY-BLOCKED
+rcvid held (NOREPLY)
+VEHICLE BOUNDARY
+right of the line leaves the car
+EXACT
+nav
+ uid 210
+Driver display
+served 81
+RETRYING · 1 IN 10 S
+FD REVOKED · EACCES
+cloud
+ uid 220
+Carmaker cloud
+owner app
+served 21 · refused 2
+SPEED ONLY
+insurer
+ uid 230
+Insurer
+usage-based policy
+served 82 · refused 0
+REPLY-BLOCKED
+sos
+FIFO 35
+ uid 240
+Emergency SOS (simulated)
+only after a crash
+served 0 · reply-blocked
+crashd
+FIFO 40
+MsgSendPulse · prio 40 a crash wakes the reply-blocked SOS read first
+AI REFEREE · /DEV/DETECT-VERIFY
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+tt_detect facts
+3 · counts only
+→
+AI wording
+no digits, only {F1.count}
+→
+QNX referee
+uid 290 · renders numbers
+→
+✓ 3 shown ✕ 0 rejected
+0 AI · 3 rules
+RULES
+R1 · F1 · #11–#112 · head 149 · synthetic
+Rule-based summary (synthetic demo week): Telltale recorded …
+RULES
+R2 · F2 · no receipts · head 149
+Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag …
+RULES
+R3 · F3 · no receipts · head 149
+Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid …
+
+REJECTED · NEVER SHOWN
+No rejected answers yet. Use “Try a bad AI answer” below.
+
+PROOF IT IS OFF
+since #146
+Since Unfollow at 06:19:56
+0
+locations sent to the cloud
+1
+attempt refused by your car
+✓
+Signed log verified
+head #148 · 761221d7
+SOS · UID 240 · FIFO 35
+Ready
+⧗ REPLY-BLOCKED
+
+Its read is held in locd (_RESMGR_NOREPLY) until a crash pulse.
+
+LOCD · WATCHED BY TT_SUPER
+Running
+pid 2039825 · restarts 0
+
+Fail-closed: if it dies, tt_super respawns it; the saved mode is reloaded before anyone is served.
+
+RECEIPTS · SIGNED BEFORE LOCATION LEAVES THE CAR
+30 s lease per recipient · /dev/location-ledger · HMAC-SHA256 chain
+#146 driver MODE
+06:19:56
+unfollow
+PROOF ANCHOR
+#144 cloud EXACT
+06:19:36
+-33.868610,151.206100
+ 16fd571d…
+#145 insurer SPEED
+06:19:50
+31km/h
+ c6888d91…
+#147 insurer SPEED
+06:19:56
+0km/h
+ 927b1cef…
+#148 guardian REFUSED
+06:19:57
+cloud:1
+ 761221d7…
+✓
+Chain verified
+149 entries · intact
+Verify Chain
+⚗ Tamper test (copy)
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT · uptime 5 m 30 s
+INJECT
+Retry cloud
+Crash pulse
+Kill guardian
+Try a bad AI answer
+Reset (signed)
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+MODE · /DEV/LOCATION-CTL
+Unfollow
+set at receipt #146
+Sharing
+Discreet
+Unfollow
+
+Tightening applies at once. Loosening is held in locd until uid 205 confirms in the car.
+
+/DEV/OBD · OBD_GW · SIMULATED DEVICES
+scanner
+○ KNOWN
+uid 270 · OBD PID speed · 12 req
+unknown-dongle
+⊘ BLOCKED
+uid 271 · OBD PID gps · 34 req
+Unblock uid 271
+/DEV/BLE · BLE_SIM (SIMULATED)
+unknown-1
+◆ FLAGGED
+trips 16 · days 4 · flagged (≥3 trips, not known)
+driver-phone, key-fob
+○ KNOWN
+known devices
+FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES
+F1
+84 receipts · 7 nights · #11–#112
+signed ledger · synthetic week (simulated)
+F2
+unknown-1 · 16 trips · 4 days
+F3
+33 req · blocked · unknown-dongle
+F2, F3: simulator counters, not signed receipts
+WHO GETS YOUR LOCATION · UNDER THE HOOD
+The cloud is cut off. Only the insurer gets speed.
+
+Unfollow bumped the generation counter: the cloud's already-open handle now gets EACCES on every read.
+
+SOURCE
+GUARDIAN · LAST VERDICT
+CLIENT · KERNEL UID
+RECIPIENT
+tt_super FIFO 30 · death pulse → respawn
+in-car control · uid 205
+→ /dev/location-confirm → locd
+Earlier: uid 200 confirm refused (EACCES) at 06:19:34
+gnss_sim
+simulated
+-33.8677
+151.2064
+31 km/h
+MsgSend →
+locd
+FIFO 25
+/dev/location
+pid 2039825
+UID VIA CONNECTCLIENTINFO
+✓
+IN-CABIN · EXACT
+served 81
+×
+REFUSED · UNFOLLOW
+×2 · 06:19:57
+✓
+SERVED · SPEED
+06:20:05
+↦
+REPLY-BLOCKED
+rcvid held (NOREPLY)
+VEHICLE BOUNDARY
+right of the line leaves the car
+EXACT
+nav
+ uid 210
+Driver display
+served 81
+RETRYING · 1 IN 10 S
+FD REVOKED · EACCES
+cloud
+ uid 220
+Carmaker cloud
+owner app
+served 21 · refused 2
+SPEED ONLY
+insurer
+ uid 230
+Insurer
+usage-based policy
+served 82 · refused 0
+REPLY-BLOCKED
+sos
+FIFO 35
+ uid 240
+Emergency SOS (simulated)
+only after a crash
+served 0 · reply-blocked
+crashd
+FIFO 40
+MsgSendPulse · prio 40 a crash wakes the reply-blocked SOS read first
+AI REFEREE · /DEV/DETECT-VERIFY
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+tt_detect facts
+3 · counts only
+→
+AI wording
+no digits, only {F1.count}
+→
+QNX referee
+uid 290 · renders numbers
+→
+✓ 3 shown ✕ 0 rejected
+0 AI · 3 rules
+RULES
+R1 · F1 · #11–#112 · head 149 · synthetic
+Rule-based summary (synthetic demo week): Telltale recorded …
+RULES
+R2 · F2 · no receipts · head 149
+Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag …
+RULES
+R3 · F3 · no receipts · head 149
+Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid …
+
+REJECTED · NEVER SHOWN
+No rejected answers yet. Use “Try a bad AI answer” below.
+
+PROOF IT IS OFF
+since #146
+Since Unfollow at 06:19:56
+0
+locations sent to the cloud
+1
+attempt refused by your car
+✓
+Signed log verified
+head #148 · 761221d7
+SOS · UID 240 · FIFO 35
+Ready
+⧗ REPLY-BLOCKED
+
+Its read is held in locd (_RESMGR_NOREPLY) until a crash pulse.
+
+LOCD · WATCHED BY TT_SUPER
+Running
+pid 2039825 · restarts 0
+
+Fail-closed: if it dies, tt_super respawns it; the saved mode is reloaded before anyone is served.
+
+RECEIPTS · SIGNED BEFORE LOCATION LEAVES THE CAR
+30 s lease per recipient · /dev/location-ledger · HMAC-SHA256 chain
+#146 driver MODE
+06:19:56
+unfollow
+PROOF ANCHOR
+#144 cloud EXACT
+06:19:36
+-33.868610,151.206100
+ 16fd571d…
+#145 insurer SPEED
+06:19:50
+31km/h
+ c6888d91…
+#147 insurer SPEED
+06:19:56
+0km/h
+ 927b1cef…
+#148 guardian REFUSED
+06:19:57
+cloud:1
+ 761221d7…
+✓
+Chain verified
+149 entries · intact
+Verify Chain
+⚗ Tamper test (copy)
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT · uptime 5 m 30 s
+INJECT
+Retry cloud
+Crash pulse
+Kill guardian
+Try a bad AI answer
+Reset (signed)
+### 2026-12-11T19:20:16Z BEAT 7b repeat with frames: tamper -> +1 s frame -> Verify Chain -> frames at +0.3/+1.2 s
+[driver] /click?text=Tamper%20test%20(copy)
+2026-12-11T19:20:16.391Z clicked "Tamper test (copy)" (+9 ms)
+[driver] /shot?name=../beat-07b-xray-tamper.png
+2026-12-11T19:20:17.495Z telltale/video/preflight/beat-07b-xray-tamper.png 421133 bytes
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+MODE · /DEV/LOCATION-CTL
+Unfollow
+set at receipt #146
+Sharing
+Discreet
+Unfollow
+
+Tightening applies at once. Loosening is held in locd until uid 205 confirms in the car.
+
+/DEV/OBD · OBD_GW · SIMULATED DEVICES
+scanner
+○ KNOWN
+uid 270 · OBD PID speed · 12 req
+unknown-dongle
+⊘ BLOCKED
+uid 271 · OBD PID gps · 35 req
+Unblock uid 271
+/DEV/BLE · BLE_SIM (SIMULATED)
+unknown-1
+◆ FLAGGED
+trips 16 · days 4 · flagged (≥3 trips, not known)
+driver-phone, key-fob
+○ KNOWN
+known devices
+FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES
+F1
+84 receipts · 7 nights · #11–#112
+signed ledger · synthetic week (simulated)
+F2
+unknown-1 · 16 trips · 4 days
+F3
+35 req · blocked · unknown-dongle
+F2, F3: simulator counters, not signed receipts
+WHO GETS YOUR LOCATION · UNDER THE HOOD
+Tamper test: an edited copy of the log is caught at entry #144.
+
+The test changed a copy of the ledger. Its MAC no longer matches. The live ledger still verifies.
+
+SOURCE
+GUARDIAN · LAST VERDICT
+CLIENT · KERNEL UID
+RECIPIENT
+tt_super FIFO 30 · death pulse → respawn
+in-car control · uid 205
+→ /dev/location-confirm → locd
+Earlier: uid 200 confirm refused (EACCES) at 06:19:34
+gnss_sim
+simulated
+-33.8700
+151.2079
+38 km/h
+MsgSend →
+locd
+FIFO 25
+/dev/location
+pid 2039825
+UID VIA CONNECTCLIENTINFO
+✓
+IN-CABIN · EXACT
+served 92
+×
+REFUSED · UNFOLLOW
+×2 · 06:19:57
+✓
+SERVED · SPEED
+06:20:15
+↦
+REPLY-BLOCKED
+rcvid held (NOREPLY)
+VEHICLE BOUNDARY
+right of the line leaves the car
+EXACT
+nav
+ uid 210
+Driver display
+served 92
+FD REVOKED · EACCES
+cloud
+ uid 220
+Carmaker cloud
+owner app
+served 21 · refused 2
+SPEED ONLY
+insurer
+ uid 230
+Insurer
+usage-based policy
+served 92 · refused 0
+REPLY-BLOCKED
+sos
+FIFO 35
+ uid 240
+Emergency SOS (simulated)
+only after a crash
+served 0 · reply-blocked
+crashd
+FIFO 40
+MsgSendPulse · prio 40 a crash wakes the reply-blocked SOS read first
+AI REFEREE · /DEV/DETECT-VERIFY
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+tt_detect facts
+3 · counts only
+→
+AI wording
+no digits, only {F1.count}
+→
+QNX referee
+uid 290 · renders numbers
+→
+✓ 3 shown ✕ 0 rejected
+0 AI · 3 rules
+RULES
+R1 · F1 · #11–#112 · head 149 · synthetic
+Rule-based summary (synthetic demo week): Telltale recorded …
+RULES
+R2 · F2 · no receipts · head 149
+Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag …
+RULES
+R3 · F3 · no receipts · head 149
+Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid …
+
+REJECTED · NEVER SHOWN
+No rejected answers yet. Use “Try a bad AI answer” below.
+
+PROOF IT IS OFF
+since #146
+Since Unfollow at 06:19:56
+0
+locations sent to the cloud
+1
+attempt refused by your car
+✓
+Signed log verified
+head #148 · 761221d7
+⚗ Tamper test (copy): edit caught at #144
+The live log is untouched and still verifies.
+SOS · UID 240 · FIFO 35
+Ready
+⧗ REPLY-BLOCKED
+
+Its read is held in locd (_RESMGR_NOREPLY) until a crash pulse.
+
+LOCD · WATCHED BY TT_SUPER
+Running
+pid 2039825 · restarts 0
+
+Fail-closed: if it dies, tt_super respawns it; the saved mode is reloaded before anyone is served.
+
+RECEIPTS · SIGNED BEFORE LOCATION LEAVES THE CAR
+30 s lease per recipient · /dev/location-ledger · HMAC-SHA256 chain
+#142 in-car MODE-CONFIRM
+06:19:35
+sharing:140
+ 3b600c04…
+#143 driver MODE
+06:19:35
+sharing
+MODE CHANGE
+#144 cloud EXACT
+06:19:36
+-33.868610,151.206100
+× EDITED · MAC MISMATCH
+#145 insurer SPEED
+06:19:50
+31km/h
+ c6888d91…
+#146 driver MODE
+06:19:56
+unfollow
+PROOF ANCHOR
+⚗ Copy: edit caught at #144
+✓ Live chain: 149 entries intact
+Verify Chain
+⚗ Tamper test (copy)
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT · uptime 5 m 42 s
+INJECT
+Retry cloud
+Crash pulse
+Kill guardian
+Try a bad AI answer
+Reset (signed)
+[driver] /click?text=Verify%20Chain
+2026-12-11T19:20:17.523Z clicked "Verify Chain" (+4 ms)
+[driver] /shot?name=beat-07b-after-reverify-0.3s.png
+2026-12-11T19:20:17.917Z telltale/video/preflight/logs/beat-07b-after-reverify-0.3s.png 403601 bytes
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+MODE · /DEV/LOCATION-CTL
+Unfollow
+set at receipt #146
+Sharing
+Discreet
+Unfollow
+
+Tightening applies at once. Loosening is held in locd until uid 205 confirms in the car.
+
+/DEV/OBD · OBD_GW · SIMULATED DEVICES
+scanner
+○ KNOWN
+uid 270 · OBD PID speed · 12 req
+unknown-dongle
+⊘ BLOCKED
+uid 271 · OBD PID gps · 35 req
+Unblock uid 271
+/DEV/BLE · BLE_SIM (SIMULATED)
+unknown-1
+◆ FLAGGED
+trips 16 · days 4 · flagged (≥3 trips, not known)
+driver-phone, key-fob
+○ KNOWN
+known devices
+FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES
+F1
+84 receipts · 7 nights · #11–#112
+signed ledger · synthetic week (simulated)
+F2
+unknown-1 · 16 trips · 4 days
+F3
+35 req · blocked · unknown-dongle
+F2, F3: simulator counters, not signed receipts
+WHO GETS YOUR LOCATION · UNDER THE HOOD
+The cloud is cut off. Only the insurer gets speed.
+
+Unfollow bumped the generation counter: the cloud's already-open handle now gets EACCES on every read.
+
+SOURCE
+GUARDIAN · LAST VERDICT
+CLIENT · KERNEL UID
+RECIPIENT
+tt_super FIFO 30 · death pulse → respawn
+in-car control · uid 205
+→ /dev/location-confirm → locd
+Earlier: uid 200 confirm refused (EACCES) at 06:19:34
+gnss_sim
+simulated
+-33.8700
+151.2079
+38 km/h
+MsgSend →
+locd
+FIFO 25
+/dev/location
+pid 2039825
+UID VIA CONNECTCLIENTINFO
+✓
+IN-CABIN · EXACT
+served 92
+×
+REFUSED · UNFOLLOW
+×2 · 06:19:57
+✓
+SERVED · SPEED
+06:20:16
+↦
+REPLY-BLOCKED
+rcvid held (NOREPLY)
+VEHICLE BOUNDARY
+right of the line leaves the car
+EXACT
+nav
+ uid 210
+Driver display
+served 92
+FD REVOKED · EACCES
+cloud
+ uid 220
+Carmaker cloud
+owner app
+served 21 · refused 2
+SPEED ONLY
+insurer
+ uid 230
+Insurer
+usage-based policy
+served 93 · refused 0
+REPLY-BLOCKED
+sos
+FIFO 35
+ uid 240
+Emergency SOS (simulated)
+only after a crash
+served 0 · reply-blocked
+crashd
+FIFO 40
+MsgSendPulse · prio 40 a crash wakes the reply-blocked SOS read first
+AI REFEREE · /DEV/DETECT-VERIFY
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+tt_detect facts
+3 · counts only
+→
+AI wording
+no digits, only {F1.count}
+→
+QNX referee
+uid 290 · renders numbers
+→
+✓ 3 shown ✕ 0 rejected
+0 AI · 3 rules
+RULES
+R1 · F1 · #11–#112 · head 149 · synthetic
+Rule-based summary (synthetic demo week): Telltale recorded …
+RULES
+R2 · F2 · no receipts · head 149
+Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag …
+RULES
+R3 · F3 · no receipts · head 149
+Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid …
+
+REJECTED · NEVER SHOWN
+No rejected answers yet. Use “Try a bad AI answer” below.
+
+PROOF IT IS OFF
+since #146
+Since Unfollow at 06:19:56
+0
+locations sent to the cloud
+1
+attempt refused by your car
+✓
+Signed log verified
+head #148 · 761221d7
+SOS · UID 240 · FIFO 35
+Ready
+⧗ REPLY-BLOCKED
+
+Its read is held in locd (_RESMGR_NOREPLY) until a crash pulse.
+
+LOCD · WATCHED BY TT_SUPER
+Running
+pid 2039825 · restarts 0
+
+Fail-closed: if it dies, tt_super respawns it; the saved mode is reloaded before anyone is served.
+
+RECEIPTS · SIGNED BEFORE LOCATION LEAVES THE CAR
+30 s lease per recipient · /dev/location-ledger · HMAC-SHA256 chain
+#146 driver MODE
+06:19:56
+unfollow
+PROOF ANCHOR
+#144 cloud EXACT
+06:19:36
+-33.868610,151.206100
+ 16fd571d…
+#145 insurer SPEED
+06:19:50
+31km/h
+ c6888d91…
+#147 insurer SPEED
+06:19:56
+0km/h
+ 927b1cef…
+#148 guardian REFUSED
+06:19:57
+cloud:1
+ 761221d7…
+✓
+Chain verified
+149 entries · intact
+Verify Chain
+⚗ Tamper test (copy)
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT · uptime 5 m 42 s
+INJECT
+Retry cloud
+Crash pulse
+Kill guardian
+Try a bad AI answer
+Reset (signed)
+[driver] /shot?name=beat-07b-after-reverify-1.2s.png
+2026-12-11T19:20:18.908Z telltale/video/preflight/logs/beat-07b-after-reverify-1.2s.png 403462 bytes
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+MODE · /DEV/LOCATION-CTL
+Unfollow
+set at receipt #146
+Sharing
+Discreet
+Unfollow
+
+Tightening applies at once. Loosening is held in locd until uid 205 confirms in the car.
+
+/DEV/OBD · OBD_GW · SIMULATED DEVICES
+scanner
+○ KNOWN
+uid 270 · OBD PID speed · 12 req
+unknown-dongle
+⊘ BLOCKED
+uid 271 · OBD PID gps · 35 req
+Unblock uid 271
+/DEV/BLE · BLE_SIM (SIMULATED)
+unknown-1
+◆ FLAGGED
+trips 16 · days 4 · flagged (≥3 trips, not known)
+driver-phone, key-fob
+○ KNOWN
+known devices
+FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES
+F1
+84 receipts · 7 nights · #11–#112
+signed ledger · synthetic week (simulated)
+F2
+unknown-1 · 16 trips · 4 days
+F3
+35 req · blocked · unknown-dongle
+F2, F3: simulator counters, not signed receipts
+WHO GETS YOUR LOCATION · UNDER THE HOOD
+The cloud is cut off. Only the insurer gets speed.
+
+Unfollow bumped the generation counter: the cloud's already-open handle now gets EACCES on every read.
+
+SOURCE
+GUARDIAN · LAST VERDICT
+CLIENT · KERNEL UID
+RECIPIENT
+tt_super FIFO 30 · death pulse → respawn
+in-car control · uid 205
+→ /dev/location-confirm → locd
+Earlier: uid 200 confirm refused (EACCES) at 06:19:34
+gnss_sim
+simulated
+-33.8700
+151.2079
+38 km/h
+MsgSend →
+locd
+FIFO 25
+/dev/location
+pid 2039825
+UID VIA CONNECTCLIENTINFO
+✓
+IN-CABIN · EXACT
+served 92
+×
+REFUSED · UNFOLLOW
+×2 · 06:19:57
+✓
+SERVED · SPEED
+06:20:17
+↦
+REPLY-BLOCKED
+rcvid held (NOREPLY)
+VEHICLE BOUNDARY
+right of the line leaves the car
+EXACT
+nav
+ uid 210
+Driver display
+served 92
+FD REVOKED · EACCES
+cloud
+ uid 220
+Carmaker cloud
+owner app
+served 21 · refused 2
+SPEED ONLY
+insurer
+ uid 230
+Insurer
+usage-based policy
+served 94 · refused 0
+REPLY-BLOCKED
+sos
+FIFO 35
+ uid 240
+Emergency SOS (simulated)
+only after a crash
+served 0 · reply-blocked
+crashd
+FIFO 40
+MsgSendPulse · prio 40 a crash wakes the reply-blocked SOS read first
+AI REFEREE · /DEV/DETECT-VERIFY
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+tt_detect facts
+3 · counts only
+→
+AI wording
+no digits, only {F1.count}
+→
+QNX referee
+uid 290 · renders numbers
+→
+✓ 3 shown ✕ 0 rejected
+0 AI · 3 rules
+RULES
+R1 · F1 · #11–#112 · head 149 · synthetic
+Rule-based summary (synthetic demo week): Telltale recorded …
+RULES
+R2 · F2 · no receipts · head 149
+Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag …
+RULES
+R3 · F3 · no receipts · head 149
+Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid …
+
+REJECTED · NEVER SHOWN
+No rejected answers yet. Use “Try a bad AI answer” below.
+
+PROOF IT IS OFF
+since #146
+Since Unfollow at 06:19:56
+0
+locations sent to the cloud
+1
+attempt refused by your car
+✓
+Signed log verified
+head #148 · 761221d7
+SOS · UID 240 · FIFO 35
+Ready
+⧗ REPLY-BLOCKED
+
+Its read is held in locd (_RESMGR_NOREPLY) until a crash pulse.
+
+LOCD · WATCHED BY TT_SUPER
+Running
+pid 2039825 · restarts 0
+
+Fail-closed: if it dies, tt_super respawns it; the saved mode is reloaded before anyone is served.
+
+RECEIPTS · SIGNED BEFORE LOCATION LEAVES THE CAR
+30 s lease per recipient · /dev/location-ledger · HMAC-SHA256 chain
+#146 driver MODE
+06:19:56
+unfollow
+PROOF ANCHOR
+#144 cloud EXACT
+06:19:36
+-33.868610,151.206100
+ 16fd571d…
+#145 insurer SPEED
+06:19:50
+31km/h
+ c6888d91…
+#147 insurer SPEED
+06:19:56
+0km/h
+ 927b1cef…
+#148 guardian REFUSED
+06:19:57
+cloud:1
+ 761221d7…
+✓
+Chain verified
+149 entries · intact
+Verify Chain
+⚗ Tamper test (copy)
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT · uptime 5 m 42 s
+INJECT
+Retry cloud
+Crash pulse
+Kill guardian
+Try a bad AI answer
+Reset (signed)
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+MODE · /DEV/LOCATION-CTL
+Unfollow
+set at receipt #146
+Sharing
+Discreet
+Unfollow
+
+Tightening applies at once. Loosening is held in locd until uid 205 confirms in the car.
+
+/DEV/OBD · OBD_GW · SIMULATED DEVICES
+scanner
+○ KNOWN
+uid 270 · OBD PID speed · 12 req
+unknown-dongle
+⊘ BLOCKED
+uid 271 · OBD PID gps · 35 req
+Unblock uid 271
+/DEV/BLE · BLE_SIM (SIMULATED)
+unknown-1
+◆ FLAGGED
+trips 16 · days 4 · flagged (≥3 trips, not known)
+driver-phone, key-fob
+○ KNOWN
+known devices
+FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES
+F1
+84 receipts · 7 nights · #11–#112
+signed ledger · synthetic week (simulated)
+F2
+unknown-1 · 16 trips · 4 days
+F3
+35 req · blocked · unknown-dongle
+F2, F3: simulator counters, not signed receipts
+WHO GETS YOUR LOCATION · UNDER THE HOOD
+The cloud is cut off. Only the insurer gets speed.
+
+Unfollow bumped the generation counter: the cloud's already-open handle now gets EACCES on every read.
+
+SOURCE
+GUARDIAN · LAST VERDICT
+CLIENT · KERNEL UID
+RECIPIENT
+tt_super FIFO 30 · death pulse → respawn
+in-car control · uid 205
+→ /dev/location-confirm → locd
+Earlier: uid 200 confirm refused (EACCES) at 06:19:34
+gnss_sim
+simulated
+-33.8664
+151.2082
+42 km/h
+MsgSend →
+locd
+FIFO 25
+/dev/location
+pid 2039825
+UID VIA CONNECTCLIENTINFO
+✓
+IN-CABIN · EXACT
+served 97
+×
+REFUSED · UNFOLLOW
+×2 · 06:19:57
+✓
+SERVED · SPEED
+06:20:21
+↦
+REPLY-BLOCKED
+rcvid held (NOREPLY)
+VEHICLE BOUNDARY
+right of the line leaves the car
+EXACT
+nav
+ uid 210
+Driver display
+served 97
+FD REVOKED · EACCES
+cloud
+ uid 220
+Carmaker cloud
+owner app
+served 21 · refused 2
+SPEED ONLY
+insurer
+ uid 230
+Insurer
+usage-based policy
+served 98 · refused 0
+REPLY-BLOCKED
+sos
+FIFO 35
+ uid 240
+Emergency SOS (simulated)
+only after a crash
+served 0 · reply-blocked
+crashd
+FIFO 40
+MsgSendPulse · prio 40 a crash wakes the reply-blocked SOS read first
+AI REFEREE · /DEV/DETECT-VERIFY
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+tt_detect facts
+3 · counts only
+→
+AI wording
+no digits, only {F1.count}
+→
+QNX referee
+uid 290 · renders numbers
+→
+✓ 3 shown ✕ 0 rejected
+0 AI · 3 rules
+RULES
+R1 · F1 · #11–#112 · head 149 · synthetic
+Rule-based summary (synthetic demo week): Telltale recorded …
+RULES
+R2 · F2 · no receipts · head 149
+Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag …
+RULES
+R3 · F3 · no receipts · head 149
+Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid …
+
+REJECTED · NEVER SHOWN
+No rejected answers yet. Use “Try a bad AI answer” below.
+
+PROOF IT IS OFF
+since #146
+Since Unfollow at 06:19:56
+0
+locations sent to the cloud
+1
+attempt refused by your car
+✓
+Signed log verified
+head #148 · 761221d7
+SOS · UID 240 · FIFO 35
+Ready
+⧗ REPLY-BLOCKED
+
+Its read is held in locd (_RESMGR_NOREPLY) until a crash pulse.
+
+LOCD · WATCHED BY TT_SUPER
+Running
+pid 2039825 · restarts 0
+
+Fail-closed: if it dies, tt_super respawns it; the saved mode is reloaded before anyone is served.
+
+RECEIPTS · SIGNED BEFORE LOCATION LEAVES THE CAR
+30 s lease per recipient · /dev/location-ledger · HMAC-SHA256 chain
+#146 driver MODE
+06:19:56
+unfollow
+PROOF ANCHOR
+#144 cloud EXACT
+06:19:36
+-33.868610,151.206100
+ 16fd571d…
+#145 insurer SPEED
+06:19:50
+31km/h
+ c6888d91…
+#147 insurer SPEED
+06:19:56
+0km/h
+ 927b1cef…
+#148 guardian REFUSED
+06:19:57
+cloud:1
+ 761221d7…
+✓
+Chain verified
+149 entries · intact
+Verify Chain
+⚗ Tamper test (copy)
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT · uptime 5 m 46 s
+INJECT
+Retry cloud
+Crash pulse
+Kill guardian
+Try a bad AI answer
+Reset (signed)
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+MODE · /DEV/LOCATION-CTL
+Unfollow
+set at receipt #146
+Sharing
+Discreet
+Unfollow
+
+Tightening applies at once. Loosening is held in locd until uid 205 confirms in the car.
+
+/DEV/OBD · OBD_GW · SIMULATED DEVICES
+scanner
+○ KNOWN
+uid 270 · OBD PID speed · 12 req
+unknown-dongle
+⊘ BLOCKED
+uid 271 · OBD PID gps · 35 req
+Unblock uid 271
+/DEV/BLE · BLE_SIM (SIMULATED)
+unknown-1
+◆ FLAGGED
+trips 16 · days 4 · flagged (≥3 trips, not known)
+driver-phone, key-fob
+○ KNOWN
+known devices
+FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES
+F1
+84 receipts · 7 nights · #11–#112
+signed ledger · synthetic week (simulated)
+F2
+unknown-1 · 16 trips · 4 days
+F3
+35 req · blocked · unknown-dongle
+F2, F3: simulator counters, not signed receipts
+WHO GETS YOUR LOCATION · UNDER THE HOOD
+The cloud is cut off. Only the insurer gets speed.
+
+Unfollow bumped the generation counter: the cloud's already-open handle now gets EACCES on every read.
+
+SOURCE
+GUARDIAN · LAST VERDICT
+CLIENT · KERNEL UID
+RECIPIENT
+tt_super FIFO 30 · death pulse → respawn
+in-car control · uid 205
+→ /dev/location-confirm → locd
+Earlier: uid 200 confirm refused (EACCES) at 06:19:34
+gnss_sim
+simulated
+-33.8664
+151.2082
+42 km/h
+MsgSend →
+locd
+FIFO 25
+/dev/location
+pid 2039825
+UID VIA CONNECTCLIENTINFO
+✓
+IN-CABIN · EXACT
+served 97
+×
+REFUSED · UNFOLLOW
+×2 · 06:19:57
+✓
+SERVED · SPEED
+06:20:21
+↦
+REPLY-BLOCKED
+rcvid held (NOREPLY)
+VEHICLE BOUNDARY
+right of the line leaves the car
+EXACT
+nav
+ uid 210
+Driver display
+served 97
+FD REVOKED · EACCES
+cloud
+ uid 220
+Carmaker cloud
+owner app
+served 21 · refused 2
+SPEED ONLY
+insurer
+ uid 230
+Insurer
+usage-based policy
+served 98 · refused 0
+REPLY-BLOCKED
+sos
+FIFO 35
+ uid 240
+Emergency SOS (simulated)
+only after a crash
+served 0 · reply-blocked
+crashd
+FIFO 40
+MsgSendPulse · prio 40 a crash wakes the reply-blocked SOS read first
+AI REFEREE · /DEV/DETECT-VERIFY
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+tt_detect facts
+3 · counts only
+→
+AI wording
+no digits, only {F1.count}
+→
+QNX referee
+uid 290 · renders numbers
+→
+✓ 3 shown ✕ 0 rejected
+0 AI · 3 rules
+RULES
+R1 · F1 · #11–#112 · head 149 · synthetic
+Rule-based summary (synthetic demo week): Telltale recorded …
+RULES
+R2 · F2 · no receipts · head 149
+Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag …
+RULES
+R3 · F3 · no receipts · head 149
+Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid …
+
+REJECTED · NEVER SHOWN
+No rejected answers yet. Use “Try a bad AI answer” below.
+
+PROOF IT IS OFF
+since #146
+Since Unfollow at 06:19:56
+0
+locations sent to the cloud
+1
+attempt refused by your car
+✓
+Signed log verified
+head #148 · 761221d7
+SOS · UID 240 · FIFO 35
+Ready
+⧗ REPLY-BLOCKED
+
+Its read is held in locd (_RESMGR_NOREPLY) until a crash pulse.
+
+LOCD · WATCHED BY TT_SUPER
+Running
+pid 2039825 · restarts 0
+
+Fail-closed: if it dies, tt_super respawns it; the saved mode is reloaded before anyone is served.
+
+RECEIPTS · SIGNED BEFORE LOCATION LEAVES THE CAR
+30 s lease per recipient · /dev/location-ledger · HMAC-SHA256 chain
+#146 driver MODE
+06:19:56
+unfollow
+PROOF ANCHOR
+#144 cloud EXACT
+06:19:36
+-33.868610,151.206100
+ 16fd571d…
+#145 insurer SPEED
+06:19:50
+31km/h
+ c6888d91…
+#147 insurer SPEED
+06:19:56
+0km/h
+ 927b1cef…
+#148 guardian REFUSED
+06:19:57
+cloud:1
+ 761221d7…
+✓
+Chain verified
+149 entries · intact
+Verify Chain
+⚗ Tamper test (copy)
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT · uptime 5 m 46 s
+INJECT
+Retry cloud
+Crash pulse
+Kill guardian
+Try a bad AI answer
+Reset (signed)
+### 2026-12-11T19:20:33Z BEAT 8: X-ray, click Try a bad AI answer
+[driver] /click?text=Try%20a%20bad%20AI%20answer
+2026-12-11T19:20:33.441Z clicked "Try a bad AI answer" (+22 ms)
+[driver] /wait?text=rejected%20before%20it%20reached&ms=8000
+2026-12-11T19:20:33.555Z appeared "rejected before it reached" after 102 ms
+[driver] /wait?text=NEVER%20SHOWN&ms=3000
+2026-12-11T19:20:33.570Z appeared "NEVER SHOWN" after 1 ms
+[driver] /shot?name=../beat-08-xray-ai-rejected.png
+2026-12-11T19:20:34.671Z telltale/video/preflight/beat-08-xray-ai-rejected.png 422028 bytes
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+MODE · /DEV/LOCATION-CTL
+Unfollow
+set at receipt #146
+Sharing
+Discreet
+Unfollow
+
+Tightening applies at once. Loosening is held in locd until uid 205 confirms in the car.
+
+/DEV/OBD · OBD_GW · SIMULATED DEVICES
+scanner
+○ KNOWN
+uid 270 · OBD PID speed · 12 req
+unknown-dongle
+⊘ BLOCKED
+uid 271 · OBD PID gps · 36 req
+Unblock uid 271
+/DEV/BLE · BLE_SIM (SIMULATED)
+unknown-1
+◆ FLAGGED
+trips 17 · days 4 · flagged (≥3 trips, not known)
+driver-phone, key-fob
+○ KNOWN
+known devices
+FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES
+F1
+84 receipts · 7 nights · #11–#112
+signed ledger · synthetic week (simulated)
+F2
+unknown-1 · 17 trips · 4 days
+F3
+36 req · blocked · unknown-dongle
+F2, F3: simulator counters, not signed receipts
+WHO GETS YOUR LOCATION · UNDER THE HOOD
+An AI answer was rejected before it reached the driver.
+
+The QNX referee found numbers that are not placeholders for facts, so the wording is never shown.
+
+SOURCE
+GUARDIAN · LAST VERDICT
+CLIENT · KERNEL UID
+RECIPIENT
+tt_super FIFO 30 · death pulse → respawn
+in-car control · uid 205
+→ /dev/location-confirm → locd
+Earlier: uid 200 confirm refused (EACCES) at 06:19:34
+gnss_sim
+simulated
+-33.8677
+151.2064
+31 km/h
+MsgSend →
+locd
+FIFO 25
+/dev/location
+pid 2039825
+UID VIA CONNECTCLIENTINFO
+✓
+IN-CABIN · EXACT
+served 109
+×
+REFUSED · UNFOLLOW
+×2 · 06:19:57
+✓
+SERVED · SPEED
+06:20:33
+↦
+REPLY-BLOCKED
+rcvid held (NOREPLY)
+VEHICLE BOUNDARY
+right of the line leaves the car
+EXACT
+nav
+ uid 210
+Driver display
+served 109
+FD REVOKED · EACCES
+cloud
+ uid 220
+Carmaker cloud
+owner app
+served 21 · refused 2
+SPEED ONLY
+insurer
+ uid 230
+Insurer
+usage-based policy
+served 110 · refused 0
+REPLY-BLOCKED
+sos
+FIFO 35
+ uid 240
+Emergency SOS (simulated)
+only after a crash
+served 0 · reply-blocked
+crashd
+FIFO 40
+MsgSendPulse · prio 40 a crash wakes the reply-blocked SOS read first
+AI REFEREE · /DEV/DETECT-VERIFY
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+tt_detect facts
+3 · counts only
+→
+AI wording
+no digits, only {F1.count}
+→
+QNX referee
+uid 290 · renders numbers
+→
+✓ 3 shown ✕ 1 rejected
+0 AI · 3 rules
+RULES
+R1 · F1 · #11–#112 · head 150 · synthetic
+Rule-based summary (synthetic demo week): Telltale recorded …
+RULES
+R2 · F2 · no receipts · head 150
+Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag …
+RULES
+R3 · F3 · no receipts · head 150
+Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid …
+REJECTED · NEVER SHOWN
+Your car was checked 52 times overnight, on four nights.
+✕ number '52' is not from a fact (use a placeholder)
+✕ word 'times' is not in the allowed vocabulary
+✕ word 'four' is not in the allowed vocabulary
+✕ insight could not be parsed to the end by the grammar (R4A-01)
+verdict 06:20:33 · POST /api/insights → 422
+PROOF IT IS OFF
+since #146
+Since Unfollow at 06:19:56
+0
+locations sent to the cloud
+1
+attempt refused by your car
+✓
+Signed log verified
+head #149 · 90e61994
+SOS · UID 240 · FIFO 35
+Ready
+⧗ REPLY-BLOCKED
+
+Its read is held in locd (_RESMGR_NOREPLY) until a crash pulse.
+
+LOCD · WATCHED BY TT_SUPER
+Running
+pid 2039825 · restarts 0
+
+Fail-closed: if it dies, tt_super respawns it; the saved mode is reloaded before anyone is served.
+
+RECEIPTS · SIGNED BEFORE LOCATION LEAVES THE CAR
+30 s lease per recipient · /dev/location-ledger · HMAC-SHA256 chain
+#146 driver MODE
+06:19:56
+unfollow
+PROOF ANCHOR
+#145 insurer SPEED
+06:19:50
+31km/h
+ c6888d91…
+#147 insurer SPEED
+06:19:56
+0km/h
+ 927b1cef…
+#148 guardian REFUSED
+06:19:57
+cloud:1
+ 761221d7…
+#149 insurer SPEED
+06:20:26
+0km/h
+ 90e61994…
+✓
+Chain verified
+150 entries · intact
+Verify Chain
+⚗ Tamper test (copy)
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT · uptime 5 m 58 s
+INJECT
+Retry cloud
+Crash pulse
+Kill guardian
+Try a bad AI answer
+Reset (signed)
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+MODE · /DEV/LOCATION-CTL
+Unfollow
+set at receipt #146
+Sharing
+Discreet
+Unfollow
+
+Tightening applies at once. Loosening is held in locd until uid 205 confirms in the car.
+
+/DEV/OBD · OBD_GW · SIMULATED DEVICES
+scanner
+○ KNOWN
+uid 270 · OBD PID vin · 13 req
+unknown-dongle
+⊘ BLOCKED
+uid 271 · OBD PID gps · 37 req
+Unblock uid 271
+/DEV/BLE · BLE_SIM (SIMULATED)
+unknown-1
+◆ FLAGGED
+trips 17 · days 4 · flagged (≥3 trips, not known)
+driver-phone, key-fob
+○ KNOWN
+known devices
+FACTS · /API/FACTS · COUNTS ONLY, NO COORDINATES
+F1
+84 receipts · 7 nights · #11–#112
+signed ledger · synthetic week (simulated)
+F2
+unknown-1 · 17 trips · 4 days
+F3
+36 req · blocked · unknown-dongle
+F2, F3: simulator counters, not signed receipts
+WHO GETS YOUR LOCATION · UNDER THE HOOD
+An AI answer was rejected before it reached the driver.
+
+The QNX referee found numbers that are not placeholders for facts, so the wording is never shown.
+
+SOURCE
+GUARDIAN · LAST VERDICT
+CLIENT · KERNEL UID
+RECIPIENT
+tt_super FIFO 30 · death pulse → respawn
+in-car control · uid 205
+→ /dev/location-confirm → locd
+Earlier: uid 200 confirm refused (EACCES) at 06:19:34
+gnss_sim
+simulated
+-33.8666
+151.2091
+46 km/h
+MsgSend →
+locd
+FIFO 25
+/dev/location
+pid 2039825
+UID VIA CONNECTCLIENTINFO
+✓
+IN-CABIN · EXACT
+served 112
+×
+REFUSED · UNFOLLOW
+×2 · 06:19:57
+✓
+SERVED · SPEED
+06:20:35
+↦
+REPLY-BLOCKED
+rcvid held (NOREPLY)
+VEHICLE BOUNDARY
+right of the line leaves the car
+EXACT
+nav
+ uid 210
+Driver display
+served 112
+FD REVOKED · EACCES
+cloud
+ uid 220
+Carmaker cloud
+owner app
+served 21 · refused 2
+SPEED ONLY
+insurer
+ uid 230
+Insurer
+usage-based policy
+served 112 · refused 0
+REPLY-BLOCKED
+sos
+FIFO 35
+ uid 240
+Emergency SOS (simulated)
+only after a crash
+served 0 · reply-blocked
+crashd
+FIFO 40
+MsgSendPulse · prio 40 a crash wakes the reply-blocked SOS read first
+AI REFEREE · /DEV/DETECT-VERIFY
+QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+tt_detect facts
+3 · counts only
+→
+AI wording
+no digits, only {F1.count}
+→
+QNX referee
+uid 290 · renders numbers
+→
+✓ 3 shown ✕ 1 rejected
+0 AI · 3 rules
+RULES
+R1 · F1 · #11–#112 · head 150 · synthetic
+Rule-based summary (synthetic demo week): Telltale recorded …
+RULES
+R2 · F2 · no receipts · head 150
+Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag …
+RULES
+R3 · F3 · no receipts · head 150
+Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid …
+REJECTED · NEVER SHOWN
+Your car was checked 52 times overnight, on four nights.
+✕ number '52' is not from a fact (use a placeholder)
+✕ word 'times' is not in the allowed vocabulary
+✕ word 'four' is not in the allowed vocabulary
+✕ insight could not be parsed to the end by the grammar (R4A-01)
+verdict 06:20:33 · POST /api/insights → 422
+PROOF IT IS OFF
+since #146
+Since Unfollow at 06:19:56
+0
+locations sent to the cloud
+1
+attempt refused by your car
+✓
+Signed log verified
+head #149 · 90e61994
+SOS · UID 240 · FIFO 35
+Ready
+⧗ REPLY-BLOCKED
+
+Its read is held in locd (_RESMGR_NOREPLY) until a crash pulse.
+
+LOCD · WATCHED BY TT_SUPER
+Running
+pid 2039825 · restarts 0
+
+Fail-closed: if it dies, tt_super respawns it; the saved mode is reloaded before anyone is served.
+
+RECEIPTS · SIGNED BEFORE LOCATION LEAVES THE CAR
+30 s lease per recipient · /dev/location-ledger · HMAC-SHA256 chain
+#146 driver MODE
+06:19:56
+unfollow
+PROOF ANCHOR
+#145 insurer SPEED
+06:19:50
+31km/h
+ c6888d91…
+#147 insurer SPEED
+06:19:56
+0km/h
+ 927b1cef…
+#148 guardian REFUSED
+06:19:57
+cloud:1
+ 761221d7…
+#149 insurer SPEED
+06:20:26
+0km/h
+ 90e61994…
+✓
+Chain verified
+150 entries · intact
+Verify Chain
+⚗ Tamper test (copy)
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS · Prior art: carmaker privacy modes, US10531341B1, US12696094, IETF DULT · uptime 6 m 1 s
+INJECT
+Retry cloud
+Crash pulse
+Kill guardian
+Try a bad AI answer
+Reset (signed)
+### 2026-12-11T19:20:42Z BEAT 9: X to Screen (Unfollow), hold
+[driver] /key?k=x
+2026-12-11T19:20:42.121Z key x
+[driver] /shot?name=../beat-09-screen-close.png
+2026-12-11T19:20:43.718Z telltale/video/preflight/beat-09-screen-close.png 225271 bytes
+[driver] /text
+Telltale
+LOCATION OUT
+Speed only
+UNFOLLOW
+On
+TRACKERS
+1 flagged
+SOS
+Ready
+GUARDIAN
+Running
+RECEIPTS
+Verified
+Screen
+QNX X-ray
+X
+LIVE · QNX · web baf26e6
+YOUR LOCATION RIGHT NOW
+Cut off from the carmaker app
+
+Navigation stays exact in the car. Your insurer gets speed only. SOS is ready.
+
+INSIDE YOUR CAR
+Navigation
+Stays in the car
+Active in cabin · 18 km/h
+Exact location
+OUTSIDE YOUR CAR
+Carmaker app
+Gets nothing
+1 attempt refused
+Cut off
+Insurer
+Leaves the car
+18 km/h · last record 06:20
+Speed only
+Emergency SOS
+Only after a crash
+No location sent
+Ready
+RECENT RECORDS · SIGNED BY YOUR CAR
+one record per recipient every 30 s
+06:19
+You
+Turned on Unfollow
+06:20
+Insurer
+Speed 0 km/h
+06:19
+Your car
+Refused the carmaker app 1 time
+06:19
+Insurer
+Speed 0 km/h
+Sharing
+Everyone listed above
+Discreet
+City only, no sudden stop
+Unfollow
+Cut off the carmaker app
+LAST 60 S · EVENTS FROM QNX
+one mark per event · newest on the right
+Carmaker app
+14 sent · 1 refused
+Insurer
+60 sent
++32
+Emergency SOS
+none
+Your car
+1 change
+PROOF IT IS OFF
+since 06:19
+0
+locations sent to the carmaker cloud
+1
+attempt refused by your car
+✓
+Signed log verified
+1 device flagged
+◆ FLAGGED
+Bluetooth tag · 17 trips with your car (simulated)
+Port device blocked
+Review and block…
+WHAT YOUR CAR NOTICED
+synthetic demo week
+
+Telltale recorded 84 signed receipts for the cloud service on 7 nights between midnight and 5 am (receipts #11 to #112).
+
+Rule-based summary
+Show evidence
+SOS ready
+
+Emergency SOS (simulated) gets your exact location only after a crash, even in Unfollow.
+
+Counts, receipts and timings come from QNX · BLE, OBD and GNSS inputs are simulated · QEMU timings are emulated · Applies where QNX owns GNSS
+Screen: the car's centre display (simulated in a browser) · Press X for the QNX X-ray
+[GET /api/state]
+{"source":"qnx","mode":"unfollow","sos_released":false,"uptime_s":368,"position":{"lat":-33.869620,"lon":151.208410,"kmh":29,"trip":27},"flows":[{"client":"navigation","precision":"exact","served":119,"refused":0,"leaves_car":false},{"client":"cloud","precision":"none","served":21,"refused":2,"leaves_car":true},{"client":"insurer","precision":"speed","served":119,"refused":0,"leaves_car":true},{"client":"sos","precision":"none","served":0,"refused":0,"leaves_car":true}],"guardian":{"pid":2039825,"restarts":0,"last_restart_ms":null},"obd":[{"device":"scanner","uid":270,"requests":13,"last_pid":"vin","status":"known"},{"device":"unknown-dongle","uid":271,"requests":37,"last_pid":"gps","status":"blocked"}],"ble":[{"tag":"driver-phone","trips_seen":22,"days":4,"known":true,"status":"known"},{"tag":"key-fob","trips_seen":22,"days":4,"known":true,"status":"known"},{"tag":"unknown-1","trips_seen":17,"days":4,"known":false,"status":"flagged"}],"last_crash":{"latency_us":182,"e2e_latency_us":426,"ts_ms":1797016688818},"proof":{"since_seq":146,"since_ts_ms":1797016796313,"refused":1,"cloud_disclosures":0,"verified":true}}
+### 2026-12-11T19:21:04Z EXTRA: beat 2a timing measurement on a fresh state (archive + restart, then seed-week; poll API and page)
+Telltale stopped.
+archived to /data/telltale/archive-preflight-run-1797016863
+Telltale running in QNX (locd + tt_httpd :9090 ready).
+[driver] /reload
+2026-12-11T19:21:07.336Z reloaded
+[driver] /wait?text=Location&ms=1000
+2026-12-11T19:21:33.399Z NOT SEEN "Location" within 1000 ms
+2026-12-11T19:21:33.441Z [ssh C] # /data/telltale/ttctl seed-week
+[exit=0, 0.45 s]
+### 2026-12-11T19:21:34Z seed-week -> /api/insights has the F1 sentence after 0.5 s; Screen shows it after 1.6 s (no reload)
+### 2026-12-11T19:21:47Z EXTRA 2: same measurement under Take 1 conditions (fresh, Sharing confirmed, ~70 s uptime)
+Telltale stopped.
+archived to /data/telltale/archive-preflight-run-1797016907
+Telltale running in QNX (locd + tt_httpd :9090 ready).
+[driver] /reload
+2026-12-11T19:21:51.095Z reloaded
+[driver] /click?text=Sharing
+2026-12-11T19:21:54.171Z clicked "Sharing" (+39 ms)
+2026-12-11T19:21:54.189Z [ssh C] # /data/telltale/ttctl confirm
+in-car confirm: switch to sharing (request seq=3, 14720 ms left)
+committed: mode=sharing
+[exit=0, 0.28 s]
+2026-12-11T19:22:54.526Z [ssh C] # /data/telltale/ttctl seed-week
+[exit=0, 0.45 s]
+### 2026-12-11T19:22:56Z seed-week (Sharing) -> /api/insights has the F1 sentence after 0.5 s; Screen shows it after 1.5 s (no reload)
+[GET /api/state]
+{"source":"qnx","mode":"sharing","sos_released":false,"uptime_s":65,"position":{"lat":-33.866390,"lon":151.208170,"kmh":42,"trip":5},"flows":[{"client":"navigation","precision":"exact","served":64,"refused":0,"leaves_car":false},{"client":"cloud","precision":"exact","served":61,"refused":1,"leaves_car":true},{"client":"insurer","precision":"speed","served":64,"refused":0,"leaves_car":true},{"client":"sos","precision":"none","served":0,"refused":0,"leaves_car":true}],"guardian":{"pid":3784721,"restarts":0,"last_restart_ms":null},"obd":[{"device":"scanner","uid":270,"requests":3,"last_pid":"vin","status":"known"},{"device":"unknown-dongle","uid":271,"requests":7,"last_pid":"gps","status":"flagged"}],"ble":[{"tag":"driver-phone","trips_seen":12,"days":4,"known":true,"status":"known"},{"tag":"key-fob","trips_seen":12,"days":4,"known":true,"status":"known"},{"tag":"unknown-1","trips_seen":9,"days":4,"known":false,"status":"flagged"}],"last_crash":null}

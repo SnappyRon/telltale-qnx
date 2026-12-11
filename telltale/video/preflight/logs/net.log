@@ -1,0 +1,12 @@
+2026-12-11T19:15:47.357Z POST /api/control req={"action":"unfollow_off"} [Origin: undefined; Content-Type: application/json; X-Telltale-Driver: 1] -> 200 {"ok":true,"pending":true}
+2026-12-11T19:17:32.170Z POST /api/control req={"action":"obd_block"} [Origin: undefined; Content-Type: application/json; X-Telltale-Driver: 1] -> 200 {"ok":true}
+2026-12-11T19:17:50.554Z POST /api/control req={"action":"unfollow_on"} [Origin: http://localhost:9092; Content-Type: application/json; X-Telltale-Driver: 1] -> 200 {"ok":true}
+2026-12-11T19:17:57.730Z POST /api/control req={"action":"cloud_noncompliant_on"} [Origin: http://localhost:9092; Content-Type: application/json; X-Telltale-Driver: 1] -> 200 {"ok":true}
+2026-12-11T19:18:09.763Z POST /api/control req={"action":"crash"} [Origin: http://localhost:9092; Content-Type: application/json; X-Telltale-Driver: 1] -> 200 {"ok":true}
+2026-12-11T19:18:30.771Z POST /api/control req={"action":"kill_guardian"} [Origin: http://localhost:9092; Content-Type: application/json; X-Telltale-Driver: 1] -> 200 {"ok":true}
+2026-12-11T19:19:33.993Z POST /api/control req={"action":"unfollow_off"} [Origin: http://localhost:9092; Content-Type: application/json; X-Telltale-Driver: 1] -> 200 {"ok":true,"pending":true}
+2026-12-11T19:19:57.259Z POST /api/control req={"action":"unfollow_on"} [Origin: http://localhost:9092; Content-Type: application/json; X-Telltale-Driver: 1] -> 200 {"ok":true}
+2026-12-11T19:20:05.308Z POST /api/control req={"action":"tamper_demo"} [Origin: http://localhost:9092; Content-Type: application/json; X-Telltale-Driver: 1] -> 200 {"ok":true,"verify":{"ok":false,"entries":149,"bad_entry":144}}
+2026-12-11T19:20:16.408Z POST /api/control req={"action":"tamper_demo"} [Origin: http://localhost:9092; Content-Type: application/json; X-Telltale-Driver: 1] -> 200 {"ok":true,"verify":{"ok":false,"entries":149,"bad_entry":144}}
+2026-12-11T19:20:33.457Z POST /api/insights req={"text":"Your car was checked 52 times overnight, on four nights."} [Origin: http://localhost:9092; Content-Type: application/json; X-Telltale-Driver: 1] -> 422 {"accepted":false,"reasons":["number '52' is not from a fact (use a placeholder)","word 'times' is not in the allowed vocabulary","word 'four' is not in the allowed vocabulary","insight could not be parsed to the end by the grammar (R4A-01)"]}
+2026-12-11T19:21:54.188Z POST /api/control req={"action":"unfollow_off"} [Origin: http://localhost:9092; Content-Type: application/json; X-Telltale-Driver: 1] -> 200 {"ok":true,"pending":true}
