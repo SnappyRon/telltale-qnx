@@ -1,0 +1,57 @@
+# Final documentation review
+
+**Verdict — FIX.** Reviewed `tt/docs-final@8cb186c` and `tt/devpost-final@b79aef0`. The main setup path and most prior Devpost corrections are present. The alternate-target instructions still risk directing a second terminal to target A. The Devpost draft miscounts the freeze suites, cites the wrong restart lines, and points judges to evidence containing host account paths.
+
+Read-only review of the Git revisions and committed evidence. Ran a local Bash syntax check on `run.sh`. No installation, build, deployment, target, provider, publishing or video playback was performed.
+
+## Clean-clone checklist
+
+| Issue | Status | Pinned evidence |
+| --- | --- | --- |
+| 1. Clone under home | FIXED | `README.md:121–125,141`, `SETUP.md:46–47,101` explain the mount and clone placement. `tools/qnx-docker.sh:13–16,28–31` uses the selected home mount. |
+| 2. SDP activation and amd64 | FIXED | `README.md:124–125`, `SETUP.md:41–45,51–64` give the amd64/Rosetta setup and fixed container identity. Both wrappers pass `--platform linux/amd64` and the same hostname and MAC (`qsc.sh:24–31`, `tools/qnx-docker.sh:28–31`). |
+| 3. Node version | FIXED | `README.md:124,162`, `SETUP.md:3,35–40` give the tested Node 24 path. `telltale/web/package.json:9–17` confirms direct TypeScript execution for mock, verify and contract. Devpost still gives a different baseline. |
+| 4. Image rebuild side effects | FIXED | `README.md:127–131`, `SETUP.md:80–84` disclose the SSH key, target directory and destructive clean rebuild. `tools/qemu/build-image.sh:8–15,23–29` corroborates the key and image operations. |
+| 5. Boot readiness and second terminal | FIXED | `README.md:132–140`, `SETUP.md:85–95` prescribe a second terminal and `tools/qemu/ssh.sh 'uname -a'`. Preserve the chosen target in that terminal as specified below. |
+| 6. Running-VM deployment message | FIXED | `tools/qemu/run.sh:15–20` prints `telltale/qnx/deploy.sh`. Bash syntax check passed. |
+| 7. Alternate targets and forwards | PARTIAL | `README.md:149–153`, `SETUP.md:85–95,111–114` accurately name all three port pairs. They do not tell the judge to source the same env in each terminal before target operations. The README also places target selection after build and boot. `tools/qemu/config.sh:2–10` silently falls back to A in a fresh shell. |
+| 8. Mock port collision | FIXED | `README.md:160–171` uses `PORT=8088 npm run mock` and the matching URL. `telltale/web/mock/server.ts:41,1354–1358` uses `PORT` with fallback 9090. The Devpost command should match this path. |
+| 9. Judge host prerequisites | FIXED | `SETUP.md:24–47` replaces the personal machine checklist with account, Homebrew, QEMU, Node and Docker steps. Host package installation was outside the static repository-script check. |
+| 10. Architecture diagram | FIXED | `SETUP.md:5–20` shows `qsc-linux`, QEMU and the browser served by `tt_httpd`. Narrow the host-tools sentence to this repo’s workflow as noted below. |
+| 11. Single QSC procedure, installer and key | FIXED | `SETUP.md:24–28,51–72` links the download portal and describes the licence source and one Linux-QSC flow. `tools/qsc-linux/qsc.sh:42–75` corroborates installer discovery and prompts. |
+| 12. Use project QEMU scripts | FIXED | `SETUP.md:76–95` uses the repository’s build and run scripts and keeps the upstream credit. |
+| 13. No manual forwarding or hello-world detour | FIXED | `SETUP.md:85–95,111–114` uses existing forwards and project checks. `run.sh:23–32` already configures both loopback forwards. |
+| 14. No stale persistent container or internal pane layout | FIXED | `SETUP.md:13–20,99–110` uses the ephemeral container and `tools/qnx-docker.sh`. |
+| 15. Remove internal notes and use actual heading | FIXED | `SETUP.md:24–45,116` has judge-facing setup instructions and names **QNX APIs Used**, the heading at `README.md:40`. |
+
+The command pass covered `qsc.sh install/sdp`, the listed SDP paths against the recorded rehearsal and helper layout, `build-image.sh`, `run.sh`, both `ssh.sh` probes, the Docker make invocation, `deploy.sh` and `--stop`, and the npm commands and mock port. These commands exist at the stated paths and use the stated arguments. Host setup commands are a prerequisite recipe rather than repo entry points. The QNX APIs and their implementation claims remain grounded in the README inventory and QNX source. The standard intro, simulator, Unfollow, OBD, SOS, ledger and UID-205 claims match the README’s scoped description.
+
+### Exact fixes for the README and SETUP
+
+| Location | Replacement |
+| --- | --- |
+| `README.md:126–127,153` and `SETUP.md:78–80,90–95` | Before the first image command in each file, add: “Run these commands from the repository root. The default target is A (SSH 2222, dashboard 9090). To use B (SSH 2223, dashboard 9091), run `source tools/qemu/target-b.env` from the repository root in **both** terminals before using the target scripts. For C (SSH 2224, dashboard 9092), use `source tools/qemu/target-c.env` in both terminals. Use the selected dashboard port throughout.” Replace the late target-selection paragraph with: “For the target selected above, open `http://localhost:<QNX_TELEMETRY_PORT>`.” Keep the existing default URL example. |
+| `README.md:123,131` and `SETUP.md:46–47,84` | Make the custom-directory boundary explicit: “The build container mounts the selected home directory, normally `$HOME`. Keep the checkout and the QEMU target directory under that directory, including when setting `QNX_TARGET_DIR`.” `build-image.sh:23–26` enters the target directory before the Docker wrapper passes that path as its working directory. |
+| `SETUP.md:7` | “This Apple Silicon workflow runs the Linux x86-64 QNX SDP tools in Docker and boots the QNX guest in QEMU.” The repository supports this workflow and does not establish the broader upstream host-tool claim. |
+| `README.md:180` | “**Prototype scope:** Telltale is for demonstration and evaluation in QEMU.” This preserves the honest limitation without the prohibited certification wording. |
+| `README.md:195` and `SETUP.md:78` | Use “The QEMU launch flags and the `sshd-auth` image fix adapt the Apache-2.0 `qnx-macos-qemu` project. See the upstream attribution in the [image build script](tools/qemu/build-image.sh).” This keeps the credit while removing the upstream account handle from the reviewed prose. Preserve the attribution in the script. |
+
+## Devpost follow-up
+
+**Applied from the prior audit:** Scoped simulated-client tagline and Proof window (draft lines 3,24–26), low-glare wording (23,102), console UID-205 gate and trusted root (28,73,139), immediate block versus held unblock (27–28,62), local SOS and separated ledger I/O (24,69–70,91), web thread base and inheritance plus separate retry and SOS tests (71,91,100), separate protected ledger key (72), scoped AA text contrast and measured 45.13 kB build (77,102), independently allowlisted Host and Origin (78), cited 10/10 page loads (90), canned referee demo and pending Google Gemini API with counts/fixed labels and free-tier disclosure (80–84,131,140), MIT and third-party distinction plus development-assistance disclosure (142). The platform statement, QNX call-site block, judge section and both requested URL placeholders are present (5–7,21,33–53). Reviewed linked repository paths exist at the pinned draft.
+
+**Still open:** Fill both public links and replace the evidence links with sanitized public targets. The final export, GitHub About MIT display, free public access, form selections and end-card URL require publication checks. The plan targets 2:50 with live QNX footage and cleared assets. The earlier recording-plan changes remain incomplete as noted below.
+
+| Location | Fix and exact replacement |
+| --- | --- |
+| `docs/devpost/DEVPOST-DRAFT.md:6–7,21,33–53,70–71,77,90,100–102,142` | Replace every `<REPO_URL>` with the final public repository URL and `<VIDEO_URL>` with the public YouTube URL. For on-target results, publish sanitized excerpts first and use “On-target test evidence” as the link label wherever the existing raw log links cannot be kept. The linked target C summary exposes an absolute host account path at line 1 and the raw suite logs include runner headers. Verify the excerpt contains neither personal identifiers nor private host paths. |
+| `DEVPOST-DRAFT.md:13` | “Telltale explores how drivers could see which clients receive location, inspect evidence from a privacy window, and understand how privacy controls interact with a simulated crash response.” This removes ecosystem-wide claims the repo does not substantiate. |
+| `DEVPOST-DRAFT.md:36–40,130` | “Requires **Node.js 24+**. From the repository root run `cd telltale/web && npm ci && npm run build && PORT=8088 npm run mock`. Open `http://localhost:8088/` and press `X` to switch views.” Replace the Built with entry with “Node.js 24+ (contract validator, local mock server, Playwright verification).” This follows the clean-clone instructions and lockfile. |
+| `DEVPOST-DRAFT.md:42` | Replace the live-check alternatives with “After deploying to default target A, run `curl -fsS http://localhost:9090/api/state` and look for `"source":"qnx"`. For B or C, follow the README’s target selection instructions and use that target’s HTTP port.” `run_m1.sh` changes demo state and is excessive for the smoke check. |
+| `DEVPOST-DRAFT.md:44` | “The archived QNX 8.0 Target C run recorded **11 suites passed** at `5c26123`. See [on-target test evidence](<PUBLIC_EVIDENCE_URL>).” Target C's `SUMMARY.txt:13–23,28` contains 11 PASS rows and ALL PASS. |
+| `DEVPOST-DRAFT.md:52,71,101` | Replace each restart reference label and anchor `run_c1.log#L184-L185` with the sanitized excerpt of Target C `run_c1.log:224–237`. Use “The target C test recorded a new guardian PID, restored Unfollow, refused the simulated cloud client and reported 31 ms downtime in QEMU.” Lines 184–185 are the SOS timings. |
+| `DEVPOST-DRAFT.md:65` | “These simulated roles run as separate processes under dedicated UIDs. The privacy-sensitive resource-manager handlers enforce access using effective UIDs supplied by QNX.” This avoids promising a credential lookup for every possible operation even on read-only devices. The concrete `locd` checks are at 755–803,1105–1115,1156–1165. |
+| `DEVPOST-DRAFT.md:118–119` | “Porting and validating Telltale on supported physical aarch64 hardware, with real GNSS and vehicle interfaces. Exploring a dedicated in-car control and protected ledger-key storage.” No physical board or unchanged-binary compatibility is established by the QEMU build. |
+| `telltale/video/SHOTLIST.md:26,29,32` and `docs/video/SCRIPT.md:70` | Use “QNX supplies each caller’s effective UID” for the recorded X-ray identity caption, “`MsgSendPulsePtr · prio 40`” for an API caption or narration, and “The dashboard can request Sharing. QNX requires confirmation from its UID-205 console control” for the held-state explanation. If the UI shows older captions, distinguish observed UI text from the API name and verify the recording build before export. The narration at `SCRIPT.md:97` already uses the scoped console wording. |
+
+No prohibited phrases or personal email or home-path values were found in the pinned Devpost prose itself. The readiness verdict includes the prohibited wording in the README, the recording-plan follow-ups and the evidence reachable through the draft links.
