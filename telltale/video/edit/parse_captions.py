@@ -1,39 +1,30 @@
 #!/usr/bin/env python3
-"""Event-synced, balanced <=2-line caption cues for the Telltale v2 edit (2:51 / 171 s).
+"""Event-synced, balanced <=2-line caption cues for the Telltale v3 edit (2:50.7 / 170.7 s).
 
-Reads docs/video/VOICEOVER.md to verify every cue matches the approved narration,
-and emits timed cues aligned to the r2 beat timings so:
-  - each action lands on or just after its announcing caption;
-  - no cue has a 1-word orphan line or <1.5 s orphan fragment;
-  - every cue stays <= 17 characters/sec (cps);
-  - split beats center captions on the 1280 px left pane ('left');
-  - Beats 7a, 7b, 8 place captions at the top ('top') so receipts & AI cards stay uncovered;
-  - the final cue 'Open source, MIT licensed.' renders cleanly on the end card.
+Matches docs/video/VOICEOVER.md (9a61e7d, with Beat 0 cold open & shorter Beat 1) verbatim:
+  - Beat 0  (0:00.0 - 0:10.0, 10 s): cold open illustration
+  - Beat 1  (0:10.0 - 0:27.0, 17 s): 1a pidin prio (7s), 1b /dev/* (4s), 1c Z1 tiles (6s)
+  - Beat 2a (0:27.0 - 0:35.0,  8 s): Z2 merged pull-out + push to discovery card
+  - Beat 2b (0:35.0 - 0:46.0, 11 s): Z3 Block uid 271 (click lands ~0:39.2)
+  - Beat 3a (0:46.0 - 0:57.0, 11 s): Unfollow Screen (click ~0:47.9)
+  - Beat 3b (0:57.0 - 1:09.0, 12 s): Z4 A->B FD REVOKED + Retry burst
+  - Beat 4a (1:09.0 - 1:25.0, 16 s): Z5 A->B->C crashd pulse -> SOS card + us timings
+  - Beat 4b (1:25.0 - 1:31.0,  6 s): SOS Screen ("And the demo cloud? It stays cut off.")
+  - Beat 5  (1:31.0 - 1:47.0, 16 s): Z6 A->B locd pid respawn -> 4-step card (kill ~1:35.2)
+  - Beat 6a (1:47.0 - 1:51.0,  4 s): Screen held + 2.5 s lower-left Demo reset badge
+  - Beat 6b (1:51.0 - 1:56.0,  5 s): Split X-ray + uid 200 refused console
+  - Beat 6c (1:56.0 - 2:03.0,  7 s): Split X-ray + uid 205 confirm console
+  - Beat 7a (2:03.0 - 2:12.0,  9 s): Z7 Verify chain (holds into Z8)
+  - Beat 7b (2:12.0 - 2:23.0, 11 s): Z8 continuous pull-left along receipts strip -> 0.3s xfade
+  - Beat 8  (2:22.7 - 2:42.7, 20 s): Z9 A->B rejection -> pipeline + fresh I1 (0 stale)
+  - Beat 9  (2:42.7 - 2:46.7,  4 s): Screen Proof close (delogo cursor)
+  - Endcard (2:46.7 - 2:50.7,  4 s): Dark MIT card (duplicate 'Open source, MIT licensed.' cue dropped)
 """
 
 import json
 import re
 import sys
 import textwrap
-from pathlib import Path
-
-# v2 timeline (171.0 s total = 2:51, strictly <= 2:55):
-#   Beat 1  :   0.0 -  20.0  (0-10 split 1280+640, 10-20 1.5x Screen tiles)
-#   Beat 2a :  20.0 -  29.0  (Discovery + 1.8x zoom)
-#   Beat 2b :  29.0 -  40.0  (X-ray Block uid 271; click lands ~33.2 s)
-#   Beat 3a :  40.0 -  51.0  (Screen Unfollow; click lands ~41.9 s)
-#   Beat 3b :  51.0 -  65.0  (X-ray FD REVOKED + Retry burst)
-#   Beat 4a :  65.0 -  84.0  (X-ray Crash -> SOS; click lands ~68.3 s; 2x SOS 69-81 s)
-#   Beat 4b :  84.0 -  90.0  (Screen SOS released)
-#   Beat 5  :  90.0 - 106.0  (X-ray Kill guardian; click lands ~94.2 s; 2x card 95-104 s)
-#   Beat 6a : 106.0 - 110.0  (Screen held request; Take 2 start)
-#   Beat 6b : 110.0 - 115.0  (Split X-ray + uid 200 refused console)
-#   Beat 6c : 115.0 - 122.0  (Split X-ray + uid 205 confirm console)
-#   Beat 7a : 122.0 - 131.0  (X-ray Verify chain + 2x zoom)
-#   Beat 7b : 131.0 - 142.0  (X-ray Tamper copy + 1.5x zoom)
-#   Beat 8  : 142.0 - 162.0  (X-ray AI rejection + live I1 fresh + 1.71x zoom)
-#   Beat 9  : 162.0 - 166.0  (Screen Unfollow proof close)
-#   Endcard : 166.0 - 171.0  (5 s dark MIT end card with fade)
 
 MAX_LINE_CHARS = 52
 MAX_LINES = 2
@@ -50,7 +41,6 @@ def balance_two_lines(text: str, max_chars: int = MAX_LINE_CHARS) -> list[str]:
         l1 = " ".join(words[:i])
         l2 = " ".join(words[i:])
         if len(l1) <= max_chars and len(l2) <= max_chars:
-            # Penalize single-word orphans strongly and prefer balanced widths
             orphan_pen = 500 if len(words[i:]) == 1 or len(words[:i]) == 1 else 0
             score = abs(len(l1) - len(l2)) + orphan_pen
             if score < best_score:
@@ -62,66 +52,68 @@ def balance_two_lines(text: str, max_chars: int = MAX_LINE_CHARS) -> list[str]:
     return wrapped[:MAX_LINES]
 
 
-# Explicit event-synced cue schedule matching docs/video/VOICEOVER.md (077a246) verbatim
-# (with markdown italics stripped). Every cue <= 17 cps and balanced <= 2 lines.
-V2_CUES = [
-    # Beat 1 (0.0 - 20.0): 0-7.5 split pidin prio ('left'), 7.5-12.0 split /dev/* ('left'), 12.0-20.0 1.5x tiles ('bottom')
-    (1,   0.3,   3.6, "left",   "A car's location can be used to follow someone."),
-    (1,   3.8,   7.4, "left",   "Telltale runs live on QNX 8.0, in QEMU, as separate processes."),
-    (1,   7.6,  12.0, "left",   "Its guardian decides which clients get location, through QNX device paths."),
-    (1,  12.4,  17.4, "bottom", "The sensor inputs here are simulated."),
+# Format: (beat, start_s, end_s, pos, text)
+# All cues <= 17.0 cps, <= 2 balanced lines; drives BOTH burned-in captions AND voice_align.py.
+V3_CUES = [
+    # Beat 0 (0.0 - 10.0): Cold open
+    (0,   0.4,   3.2, "bottom", "A car's location can be used to follow someone."),
+    (0,   3.3,   6.8, "bottom", "Abusers have tracked partners through connected-car apps."),
+    (0,   7.0,   9.6, "bottom", "Who else can see your car?"),
 
-    # Beat 2 (20.0 - 40.0): 2a (20-29), 2b (29-40, Block click lands ~33.2 s)
-    (2,  20.2,  25.4, "bottom", "First, discovery. In this simulation, Telltale flags a Bluetooth tag seen across trips,"),
-    (2,  25.5,  28.9, "bottom", "and a dongle on the diagnostic port asking for location."),
-    (2,  29.2,  32.7, "bottom", "QNX reports each caller's user ID,"),
-    (2,  32.9,  39.4, "bottom", "so we block that one dongle."),
+    # Beat 1 (10.0 - 27.0): 1a pidin prio (10-17 left), 1b /dev/* (17-21 left), 1c Z1 tiles (21-27 bottom)
+    (1,  10.3,  16.2, "left",   "Telltale runs live on QNX 8.0, in QEMU, as separate processes."),
+    (1,  16.4,  21.0, "left",   "Its guardian decides which clients get location, through QNX device paths."),
+    (1,  21.6,  26.4, "bottom", "The sensor inputs here are simulated."),
 
-    # Beat 3 (40.0 - 65.0): 3a (40-51, Unfollow click ~41.9 s), 3b (51-65)
-    (3,  40.2,  43.2, "bottom", "Now, Unfollow. It cuts off the demo cloud."),
-    (3,  43.3,  46.5, "bottom", "Navigation stays exact; the insurer gets speed only."),
-    (3,  46.6,  50.9, "bottom", "Since Unfollow began, zero locations have been sent to the demo cloud."),
-    (3,  51.3,  57.6, "bottom", "Even the connection the cloud already had open is refused,"),
-    (3,  57.8,  64.5, "bottom", "and when the demo client retries, the guardian keeps refusing."),
+    # Beat 2 (27.0 - 46.0): 2a Z2 (27-35), 2b Z3 (35-46, Block click ~39.2)
+    (2,  27.2,  31.4, "bottom", "First, discovery. Telltale flags a Bluetooth tag seen across trips,"),
+    (2,  31.5,  34.9, "bottom", "and a dongle on the diagnostic port asking for location."),
+    (2,  35.3,  38.8, "bottom", "QNX reports each caller's user ID,"),
+    (2,  39.0,  45.2, "bottom", "so we block that one dongle."),
 
-    # Beat 4 (65.0 - 90.0): 4a (65-84, Crash click ~68.3 s; 2x SOS 69-81 s), 4b (84-90)
-    # Use bottom-right during 4a's 2x zoom so '144 us (emulated)' at bottom-left is never covered
-    (4,  65.2,  68.0, "bottom",       "But what about a crash?"),
-    (4,  68.2,  72.2, "bottom-right", "The crash process sends a high-priority QNX pulse,"),
-    (4,  72.4,  77.4, "bottom-right", "and the guardian gives the simulated SOS client the exact fix."),
-    (4,  77.6,  83.6, "bottom-right", "The timings on screen come from QEMU, so they're labelled emulated."),
-    (4,  84.3,  89.5, "bottom",       "And the demo cloud? It stays cut off."),
+    # Beat 3 (46.0 - 69.0): 3a (46-57, Unfollow click ~47.9), 3b Z4 (57-69)
+    (3,  46.2,  49.1, "bottom", "Now, Unfollow. It cuts off the demo cloud."),
+    (3,  49.2,  52.4, "bottom", "Navigation stays exact; the insurer gets speed only."),
+    (3,  52.5,  56.8, "bottom", "Since Unfollow began, zero locations have been sent to the demo cloud."),
+    (3,  57.3,  62.6, "bottom", "Even the connection the cloud already had open is refused,"),
+    (3,  62.8,  68.4, "bottom", "and when the demo client retries, the guardian keeps refusing."),
 
-    # Beat 5 (90.0 - 106.0, pre-action hold 90-91.8, Kill click ~94.2 s; 2x card 95-104 s)
-    (5,  90.2,  93.8, "bottom", "Next, we kill the guardian itself."),
-    (5,  94.0,  98.8, "bottom", "Telltale's supervisor gets a QNX death notification and restarts it."),
-    (5,  99.0, 105.5, "bottom", "The guardian reloads its saved mode, checks the signed log, and comes back still in Unfollow."),
+    # Beat 4 (69.0 - 91.0): 4a Z5 (69-85, Crash ~72.3, Z5 A 72-76, Z5 B 76-84), 4b (85-91)
+    (4,  69.3,  72.0, "bottom", "But what about a crash?"),
+    (4,  72.2,  75.4, "bottom", "The crash process sends a high-priority QNX pulse,"),
+    (4,  75.6,  79.3, "bottom", "and the guardian gives the simulated SOS client the exact fix."),
+    (4,  79.4,  84.6, "bottom", "The timings on screen come from QEMU, so they're labelled emulated."),
+    (4,  85.4,  90.6, "bottom", "And the demo cloud? It stays cut off."),
 
-    # Beat 6 (106.0 - 122.0): 6a (106-110 bottom), 6b (110-115 left), 6c (115-122 left)
-    (6, 106.3, 109.8, "bottom", "Turning sharing back on is different. The request is held."),
-    (6, 110.3, 114.8, "left",   "The dashboard's identity, user 200, is refused."),
-    (6, 115.4, 121.5, "left",   "The in-car control, user 205, confirms it."),
+    # Beat 5 (91.0 - 107.0): pre-hold 91-92.8, Kill ~95.2, Z6 A 95.2-99.8, Z6 B 99.8-105.6
+    (5,  91.3,  94.8, "bottom", "Next, we kill the guardian itself."),
+    (5,  95.0,  99.6, "bottom", "Telltale's supervisor gets a QNX death notification and restarts it."),
+    (5,  99.8, 106.4, "bottom", "The guardian reloads its saved mode, checks the signed log, and comes back still in Unfollow."),
 
-    # Beat 7 (122.0 - 142.0): 7a (122-131 top), 7b (131-142 top)
-    (7, 122.3, 126.8, "top",    "Telltale signs its disclosure records and mode changes."),
-    (7, 127.0, 130.6, "top",    "Here, the live chain verifies."),
-    (7, 131.4, 136.6, "top",    "Now we edit one byte in a copy of the log,"),
-    (7, 136.8, 141.6, "top",    "and the verifier points to the exact entry. The live log is untouched."),
+    # Beat 6 (107.0 - 123.0): 6a (107-111 bottom), 6b (111-116 left), 6c (116-123 left)
+    (6, 107.3, 110.8, "bottom", "Turning sharing back on is different. The request is held."),
+    (6, 111.3, 115.8, "left",   "The dashboard's identity, user 200, is refused."),
+    (6, 116.4, 122.4, "left",   "The in-car control, user 205, confirms it."),
 
-    # Beat 8 (142.0 - 162.0): top captions; rejection lands ~145.4 s, fresh I1 arrives ~152 s
-    (8, 142.3, 145.4, "top",    "Telltale can explain its findings with AI."),
-    (8, 145.6, 151.8, "top",    "Here, we send a bad test answer, and QNX rejects it, live."),
-    (8, 152.0, 161.4, "top",    "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown."),
+    # Beat 7 (123.0 - 142.7): 7a Z7 (123-132 top), 7b Z8 (132-142.7 top)
+    (7, 123.3, 127.6, "top",    "Telltale signs its disclosure records and mode changes."),
+    (7, 127.8, 131.6, "top",    "Here, the live chain verifies."),
+    (7, 132.2, 136.8, "top",    "Now we edit one byte in a copy of the log,"),
+    (7, 137.0, 142.2, "top",    "and the verifier points to the exact entry. The live log is untouched."),
 
-    # Beat 9 + End card (162.0 - 171.0)
-    (9, 162.3, 165.8, "bottom", "Telltale: location privacy you can check, built on QNX."),
-    (9, 166.5, 169.4, "bottom", "Open source, MIT licensed."),
+    # Beat 8 (142.7 - 162.7): Z9 A (145.7-152.7) -> Z9 B (152.7-160.3), top captions
+    (8, 143.0, 145.9, "top",    "Telltale can explain its findings with AI."),
+    (8, 146.1, 152.4, "top",    "Here, we send a bad test answer, and QNX rejects it, live."),
+    (8, 152.6, 162.0, "top",    "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown."),
+
+    # Beat 9 (162.7 - 166.7): duplicate 'Open source, MIT licensed.' cue dropped per review A6
+    (9, 163.0, 166.4, "bottom", "Telltale: location privacy you can check, built on QNX."),
 ]
 
 
 def build_cues(scale: float = 1.0) -> list[dict]:
     out = []
-    for beat, start, end, pos, text in V2_CUES:
+    for beat, start, end, pos, text in V3_CUES:
         max_w = 44 if pos == "left" else (62 if pos == "top" else 52)
         lines = balance_two_lines(text, max_chars=max_w)
         dur = (end - start) * scale
@@ -142,7 +134,6 @@ def build_cues(scale: float = 1.0) -> list[dict]:
 def main() -> None:
     scale = float(sys.argv[2]) if len(sys.argv) >= 3 else 1.0
     cues = build_cues(scale=scale)
-    # Verify reading speed <= 17 cps at 1.0x scale
     if abs(scale - 1.0) < 0.01:
         over = [c for c in cues if c["cps"] > 17.5]
         if over:

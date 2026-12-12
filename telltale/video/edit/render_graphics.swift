@@ -225,22 +225,124 @@ func renderBanner(text: String, outPath: String) {
         ]
         let attrStr = NSAttributedString(string: text, attributes: attrs)
         let sz = attrStr.size()
-        let padX: CGFloat = 20
-        let padY: CGFloat = 10
+        let padX: CGFloat = 18
+        let padY: CGFloat = 9
         let boxW = sz.width + padX * 2
         let boxH = sz.height + padY * 2
-        let boxX: CGFloat = (width - boxW) / 2.0
-        let boxY: CGFloat = height - 104 - boxH
+        // Lower-left chip (y ≈ 960 from top -> CoreGraphics boxY = 1080 - 960 - boxH = 76)
+        let boxX: CGFloat = 32
+        let boxY: CGFloat = 86
 
         let rect = CGRect(x: boxX, y: boxY, width: boxW, height: boxH)
         let path = NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10)
-        color(0x0B0E11, alpha: 0.92).setFill()
+        color(0x0B0E11, alpha: 0.88).setFill()
         path.fill()
         color(0xF5A623, alpha: 0.9).setStroke()
         path.lineWidth = 1.5
         path.stroke()
 
         attrStr.draw(at: NSPoint(x: boxX + padX, y: boxY + padY))
+    }
+    saveRepPNG(rep, to: outPath)
+}
+
+func renderColdOpenOverlay(mode: String, outPath: String) {
+    let width: CGFloat = 1920
+    let height: CGFloat = 1080
+    let rep = makeCanvas(width: Int(width), height: Int(height)) { ctx in
+        ctx.clear(CGRect(x: 0, y: 0, width: width, height: height))
+
+        if mode == "label" {
+            // Persistent top-left illustration disclosure (0-9.5 s)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: monoFont(20, weight: .bold),
+                .foregroundColor: color(0x8FA3B8)
+            ]
+            let s = NSAttributedString(string: "ILLUSTRATION · not a real incident or place", attributes: attrs)
+            let sz = s.size()
+            let rect = CGRect(x: 36, y: height - 36 - sz.height - 16, width: sz.width + 28, height: sz.height + 16)
+            let path = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
+            color(0x0B0E11, alpha: 0.82).setFill()
+            path.fill()
+            color(0x232B34).setStroke()
+            path.lineWidth = 1.0
+            path.stroke()
+            s.draw(at: NSPoint(x: rect.minX + 14, y: rect.minY + 8))
+        } else if mode == "shotb" {
+            // Shot B (3.5-6.5 s): App server box on right edge + NYT source tag bottom-left
+            let srvRect = CGRect(x: 1620, y: height - 290, width: 220, height: 84)
+            let srvPath = NSBezierPath(roundedRect: srvRect, xRadius: 12, yRadius: 12)
+            color(0x11161C, alpha: 0.94).setFill()
+            srvPath.fill()
+            color(0xF5A623).setStroke()
+            srvPath.lineWidth = 2.0
+            srvPath.stroke()
+            let srvTxt = NSAttributedString(
+                string: "App server",
+                attributes: [.font: sansFont(26, weight: .semibold), .foregroundColor: color(0xF5C26B)]
+            )
+            let ss = srvTxt.size()
+            srvTxt.draw(at: NSPoint(x: srvRect.midX - ss.width / 2, y: srvRect.midY - ss.height / 2))
+
+            // Source tag (above lower-third caption band, left-aligned)
+            let srcTxt = NSAttributedString(
+                string: "Reported: The New York Times, Dec 31, 2023",
+                attributes: [.font: sansFont(22, weight: .medium), .foregroundColor: color(0xB8C7D9)]
+            )
+            let sz = srcTxt.size()
+            let sRect = CGRect(x: 36, y: 158, width: sz.width + 28, height: sz.height + 16)
+            let sPath = NSBezierPath(roundedRect: sRect, xRadius: 8, yRadius: 8)
+            color(0x0B0E11, alpha: 0.85).setFill()
+            sPath.fill()
+            srcTxt.draw(at: NSPoint(x: sRect.minX + 14, y: sRect.minY + 8))
+        } else if mode == "shotc" {
+            // Shot C (6.5-10.5 s): Three recipient boxes + orthogonal elbow lines + center title
+            // Orthogonal lines from car dot (760, 220 from top -> y=860 CG) to 3 boxes on right
+            ctx.setStrokeColor(color(0x4B5B6B).cgColor)
+            ctx.setLineWidth(2.0)
+            let targets: [(String, CGFloat, Bool)] = [
+                ("Carmaker app", height - 220, false),
+                ("Insurer",      height - 340, false),
+                ("?",            height - 460, true)
+            ]
+            for (label, cy, isAmber) in targets {
+                ctx.beginPath()
+                ctx.setStrokeColor((isAmber ? color(0xF5A623) : color(0x4B5B6B)).cgColor)
+                ctx.move(to: CGPoint(x: 780, y: height - 220))
+                ctx.addLine(to: CGPoint(x: 1180, y: height - 220))
+                ctx.addLine(to: CGPoint(x: 1180, y: cy))
+                ctx.addLine(to: CGPoint(x: 1300, y: cy))
+                ctx.strokePath()
+
+                let bw: CGFloat = isAmber ? 110 : 250
+                let bh: CGFloat = 68
+                let bRect = CGRect(x: 1300, y: cy - bh / 2, width: bw, height: bh)
+                let bPath = NSBezierPath(roundedRect: bRect, xRadius: 12, yRadius: 12)
+                color(isAmber ? 0x241A0B : 0x11161C, alpha: 0.96).setFill()
+                bPath.fill()
+                color(isAmber ? 0xF5A623 : 0x3D4C5C).setStroke()
+                bPath.lineWidth = isAmber ? 2.5 : 1.5
+                bPath.stroke()
+
+                let txt = NSAttributedString(
+                    string: label,
+                    attributes: [
+                        .font: sansFont(isAmber ? 34 : 26, weight: .bold),
+                        .foregroundColor: color(isAmber ? 0xF5C26B : 0xDCE4EC)
+                    ]
+                )
+                let ts = txt.size()
+                txt.draw(at: NSPoint(x: bRect.midX - ts.width / 2, y: bRect.midY - ts.height / 2))
+            }
+
+            // Center title: 64 px white
+            let title = NSAttributedString(
+                string: "Who else can see your car?",
+                attributes: [.font: sansFont(64, weight: .bold), .foregroundColor: color(0xF5F7FA)]
+            )
+            let tsz = title.size()
+            title.draw(at: NSPoint(x: (width - tsz.width) / 2.0, y: 310))
+        }
     }
     saveRepPNG(rep, to: outPath)
 }
@@ -308,6 +410,9 @@ case "caption":
 case "banner":
     guard args.count >= 4 else { die("Usage: banner <text> <outPath>") }
     renderBanner(text: args[2], outPath: args[3])
+case "coldopen":
+    guard args.count >= 4 else { die("Usage: coldopen <label|shotb|shotc> <outPath>") }
+    renderColdOpenOverlay(mode: args[2], outPath: args[3])
 case "endcard":
     guard args.count >= 4 else { die("Usage: endcard <repoURL> <outPath>") }
     renderEndCard(repoURL: args[2], outPath: args[3])

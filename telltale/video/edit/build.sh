@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# Telltale 3-minute demo video edit pipeline v2 (ffmpeg, 25 fps, zero third-party assets/logos).
+# Telltale 3-minute demo video edit pipeline v3 (ffmpeg, 25 fps, bt709, zero third-party assets).
 #
-# Implements VIDEO-REVIEW.md fixes:
-#   1) Native 25 fps (matches r2 sources), bt709 color tags, zero flash-back frames
-#   2) Punch-in zooms (crop + lanczos) + 1.5 s amber drawbox outline on the single proof per beat
-#   3) Split beats use crop=1280:1080:0:0 (no letterbox), LIVE QNX chip overlay, >=20 px clean
-#      console panels stripped of capture metadata and timed so future log lines never leak
-#   4) Positioned captions (left pane on split beats, top on Beats 7a/7b/8, bottom elsewhere),
-#      <= 2 balanced lines, <= 17 cps, final 'Open source, MIT licensed.' rendered cleanly
-#   5) Event-synced timings (pre-action holds on 2b/4a/5, Beat 4 timing cue in 4a, Beat 8 +2 s
-#      from Beat 5, Beat 8 cut strictly before '· stale' at +16.3 s)
-#   6) Honest Take-2 transition badge ('Demo reset · same QNX 8.0 target')
-#   7) Two-pass loudnorm (-16 LUFS, TP -1.5 dB) + silence trim + 10 ms afade for voice files
-#   8) Redesigned 5 s dark MIT end card with fade-in and <REPO_URL> placeholder (total 2:51 <= 2:55)
+# Implements VIDEO-REVIEW-v2.md:
+#   1) Cue-driven voice placement (voice_align.py: silencedetect sentence split, cue_start - 0.3 s
+#      J-cuts, 10 ms afade, two-pass loudnorm -16 LUFS / TP -1.5 dB; silent AAC if no VO files)
+#   2) Eased smoothstep + log-space zooms (scale=3840:2160 + zoompan, all 16:9, max 2.09x)
+#      with multi-stage direction fixes (Z2 merged, Z4 A->B, Z5 A->B->C, Z6 A->B, Z7->Z8 pull-left, Z9 A->B)
+#   3) 10 s illustrated Beat 0 cold open (original ffmpeg shapes, ILLUSTRATION label, NYT source tag,
+#      "Who else can see your car?", 0.5 s xfade into Beat 1) + review trims -> total 170.7 s (<= 175 s)
+#   4) Beat 1 real QNX uname + pidin priority table (40f/35f/30f/20f/10o) + eased prio box;
+#      retarged 1.5 s outline boxes 0.2 s after zoom settles; fixed 6b console box (y=138:h=96)
+#   5) 7b->8 0.3 s xfade, Beat 9 cursor delogo, 2.5 s lower-left Demo reset badge,
+#      duplicate end caption dropped, <REPO_URL> placeholder variable.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -26,7 +25,6 @@ OUT_VOICE="${OUT_VOICE:-}"
 VOICEOVER_MD="${VOICEOVER_MD:-$REPO_ROOT/docs/video/VOICEOVER.md}"
 REPO_URL="${REPO_URL:-https://github.com/YOUR_ORG/telltale-qnx}"
 CLIP_BEAT8="${CLIP_BEAT8:-}"
-SCALE_DUR="${SCALE_DUR:-1.0}"
 NO_CAPTIONS=0
 CAPTIONS_ONLY=0
 
@@ -39,12 +37,11 @@ while [[ $# -gt 0 ]]; do
     --out-voice)     OUT_VOICE="$2"; shift 2 ;;
     --repo-url)      REPO_URL="$2"; shift 2 ;;
     --clip-beat8)    CLIP_BEAT8="$2"; shift 2 ;;
-    --scale-dur)     SCALE_DUR="$2"; shift 2 ;;
     --no-captions)   NO_CAPTIONS=1; shift ;;
     --captions-only) CAPTIONS_ONLY=1; shift ;;
     -h|--help)
-      sed -n '2,16p' "$0"
-      echo "Flags: --capture-dir DIR --vo-dir DIR --out-dir DIR --out-captions FILE --out-voice FILE --repo-url URL --clip-beat8 FILE --scale-dur F --no-captions --captions-only"
+      sed -n '2,15p' "$0"
+      echo "Flags: --capture-dir DIR --vo-dir DIR --out-dir DIR --out-captions FILE --out-voice FILE --repo-url URL --clip-beat8 FILE --no-captions --captions-only"
       exit 0
       ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
@@ -56,20 +53,25 @@ for bin in ffmpeg ffprobe python3 swiftc; do
 done
 
 mkdir -p "$OUT_DIR"
-[[ -n "$OUT_CAPTIONS" ]] || OUT_CAPTIONS="$OUT_DIR/telltale-captions-v2.mp4"
-[[ -n "$OUT_VOICE" ]] || OUT_VOICE="$OUT_DIR/telltale-voice-v2.mp4"
+[[ -n "$OUT_CAPTIONS" ]] || OUT_CAPTIONS="$OUT_DIR/telltale-captions-v3.mp4"
+[[ -n "$OUT_VOICE" ]] || OUT_VOICE="$OUT_DIR/telltale-voice-v3.mp4"
 
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/telltale-edit2.XXXXXX")"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/telltale-edit3.XXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 RENDERER="$WORK_DIR/render_graphics"
-echo "[edit2] Compiling macOS CoreGraphics helper..."
+echo "[edit3] Compiling macOS CoreGraphics helper..."
 swiftc -O "$SCRIPT_DIR/render_graphics.swift" -o "$RENDERER"
 
 CONS_DIR="$WORK_DIR/console"
 python3 "$SCRIPT_DIR/prep_console.py" "$CAPTURE_DIR" "$CONS_DIR"
 
-ENC_FLAGS=(-c:v libx264 -preset fast -crf 17 -pix_fmt yuv420p -r 25 -x264-params colorprim=bt709:transfer=bt709:colormatrix=bt709 -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv -an)
+ENC_FLAGS=(-c:v libx264 -preset fast -crf 17 -pix_fmt yuv420p -r 25 -video_track_timescale 12800 -x264-params colorprim=bt709:transfer=bt709:colormatrix=bt709 -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv -an)
+CONSOLE_HDR="QNX 8.0 · ssh shell (captured output, target C)"
+
+zp_expr() {
+  python3 "$SCRIPT_DIR/zp_helper.py" "$1"
+}
 
 find_clip() {
   local id="$1"
@@ -92,15 +94,6 @@ find_clip() {
   return 1
 }
 
-find_vo() {
-  local num="$1"
-  local pad="0$num"
-  for name in "beat-${num}.m4a" "beat-${pad}.m4a" "beat-${num}.wav" "beat-${pad}.wav" "beat-${num}.mp3"; do
-    [[ -f "$VO_DIR/$name" ]] && { echo "$VO_DIR/$name"; return 0; }
-  done
-  return 1
-}
-
 probe_duration() {
   ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$1" 2>/dev/null || echo "0"
 }
@@ -109,285 +102,234 @@ CONCAT_LIST="$WORK_DIR/video_concat.txt"
 : > "$CONCAT_LIST"
 add_seg() { echo "file '$1'" >> "$CONCAT_LIST"; }
 
-echo "[edit2] Building 25 fps segments from $CAPTURE_DIR..."
+echo "[edit3] Building Beat 0 cold open + 25 fps eased segments from $CAPTURE_DIR..."
 
-# ---- Beat 1 (0:00-0:20, 20.0 s) ----
-# 0:00-0:07.5: split 1280+640 (crop=1280:1080:0:0 + chip + uname/pidin prio console + 1.5s amber box on prio col 5.2..6.7s)
-# 0:07.5-0:12.0: split 1280+640 (crop=1280:1080:0:0 + chip + /dev/* console + 1.5s amber box on /dev/* 2.3..3.8s = 9.8..11.3s)
-# 0:12.0-0:20.0: 1.5x punch-in on Screen headline + 4 tiles (crop=1280:720:0:95)
+# ---- Beat 0 (0:00.0 - 0:10.5, xfade 0.5 s into Beat 1a at 10.0 s) ----
+python3 "$SCRIPT_DIR/render_beat0.py" "$RENDERER" "$WORK_DIR" "$WORK_DIR/seg-0.mp4" 10.5
+echo "  beat-0: 10.5s (illustrated cold open -> 0.5s xfade into Beat 1)"
+
+# ---- Beat 1a (0:10.0 - 0:17.0, 7.0 s: split uname+pidin prio + prio box 2.5..4.0 s) ----
 B1_CLIP="$(find_clip 1)"
-CONSOLE_HDR="QNX 8.0 · ssh shell (captured output, target C)"
 "$RENDERER" console "$CONS_DIR/beat-1-pidin.txt" "$CONSOLE_HDR" "$WORK_DIR/c1a.png"
 "$RENDERER" console "$CONS_DIR/beat-1-devs.txt"  "$CONSOLE_HDR" "$WORK_DIR/c1b.png"
 
 ffmpeg -y -hide_banner -loglevel error \
-  -i "$B1_CLIP" -loop 1 -t 7.5 -i "$WORK_DIR/c1a.png" \
-  -filter_complex "[0:v]trim=0.5:8.0,setpts=PTS-STARTPTS,fps=25,split=2[main][src];[main]crop=1280:1080:0:0[left];[src]crop=174:44:1714:22[chip];[left][chip]overlay=1092:22[leftc];[1:v]fps=25,scale=640:1080,drawbox=x=270:y=220:w=52:h=260:color=0xF5A623:t=4:enable='between(t,5.2,6.7)'[right];[leftc][right]hstack=inputs=2,setsar=1[v]" \
-  -map "[v]" -t 7.5 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-1a.mp4"
-add_seg "$WORK_DIR/seg-1a.mp4"
+  -i "$B1_CLIP" -loop 1 -t 7.0 -i "$WORK_DIR/c1a.png" \
+  -filter_complex "[0:v]trim=0.5:7.5,setpts=PTS-STARTPTS,fps=25,split=2[main][src];[main]crop=1280:1080:0:0[left];[src]crop=174:44:1714:22[chip];[left][chip]overlay=1092:22[leftc];[1:v]fps=25,scale=640:1080,drawbox=x=270:y=220:w=52:h=260:color=0xF5A623:t=4:enable='between(t,2.5,4.0)'[right];[leftc][right]hstack=inputs=2,setsar=1[v]" \
+  -map "[v]" -t 7.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-1a.mp4"
 
+# Cross-fade Beat 0 (10.5 s) into Beat 1a (7.0 s) -> 17.0 s combined (0:00.0 - 0:17.0)
 ffmpeg -y -hide_banner -loglevel error \
-  -i "$B1_CLIP" -loop 1 -t 4.5 -i "$WORK_DIR/c1b.png" \
-  -filter_complex "[0:v]trim=8.0:12.5,setpts=PTS-STARTPTS,fps=25,split=2[main][src];[main]crop=1280:1080:0:0[left];[src]crop=174:44:1714:22[chip];[left][chip]overlay=1092:22[leftc];[1:v]fps=25,scale=640:1080,drawbox=x=14:y=218:w=612:h=316:color=0xF5A623:t=4:enable='between(t,2.3,3.8)'[right];[leftc][right]hstack=inputs=2,setsar=1[v]" \
-  -map "[v]" -t 4.5 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-1b.mp4"
-add_seg "$WORK_DIR/seg-1b.mp4"
+  -i "$WORK_DIR/seg-0.mp4" -i "$WORK_DIR/seg-1a.mp4" \
+  -filter_complex "[0:v][1:v]xfade=transition=fade:duration=0.5:offset=10.0,setsar=1[v]" \
+  -map "[v]" -t 17.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-0-1a.mp4"
+add_seg "$WORK_DIR/seg-0-1a.mp4"
+echo "  beat-0+1a: 17.0s (0-10 cold open, 0.5s xfade, 10-17 split uname+pidin prio)"
 
+# ---- Beat 1b (0:17.0 - 0:21.0, 4.0 s: split /dev/* + box 1.8..3.3 s) ----
+ffmpeg -y -hide_banner -loglevel error \
+  -i "$B1_CLIP" -loop 1 -t 4.0 -i "$WORK_DIR/c1b.png" \
+  -filter_complex "[0:v]trim=7.5:11.5,setpts=PTS-STARTPTS,fps=25,split=2[main][src];[main]crop=1280:1080:0:0[left];[src]crop=174:44:1714:22[chip];[left][chip]overlay=1092:22[leftc];[1:v]fps=25,scale=640:1080,drawbox=x=14:y=218:w=612:h=316:color=0xF5A623:t=4:enable='between(t,1.8,3.3)'[right];[leftc][right]hstack=inputs=2,setsar=1[v]" \
+  -map "[v]" -t 4.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-1b.mp4"
+add_seg "$WORK_DIR/seg-1b.mp4"
+echo "  beat-1b: 4.0s (17-21 split /dev/*)"
+
+# ---- Beat 1c (0:21.0 - 0:27.0, 6.0 s: Z1 wide -> eased 0.2..0.7 to (0,0,1280) 1.5x, excludes mode bar) ----
+ZP_Z1="$(zp_expr '{"kf":[[0.2,0.5,[0,0,1280]]]}')"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B1_CLIP" \
-  -vf "trim=12.5:20.5,setpts=PTS-STARTPTS,fps=25,crop=1280:720:0:95,scale=1920:1080:flags=lanczos,setsar=1" \
-  -t 8.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-1c.mp4"
+  -vf "trim=11.5:17.5,setpts=PTS-STARTPTS,fps=25,${ZP_Z1},setsar=1" \
+  -t 6.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-1c.mp4"
 add_seg "$WORK_DIR/seg-1c.mp4"
-echo "  beat-1: 20.0s (0-7.5 split uname+pidin prio, 7.5-12 split /dev/*, 12-20 1.5x tiles)"
+echo "  beat-1c: 6.0s (21-27 Z1 eased 1.5x tiles)"
 
-# ---- Beat 2a (0:20-0:29, 9.0 s) ----
-# 0-2 s full Screen -> 2-9 s 1.8x zoom on Discovery card + 1.5 s amber outline
+# ---- Beat 2a (0:27.0 - 0:35.0, 8.0 s: Z2 merged from Z1 -> wide 0..0.5 -> discovery (940,80,980) 0.9..1.5) ----
 B2A_CLIP="$(find_clip 2a)"
+ZP_Z2="$(zp_expr '{"start":[0,0,1280],"kf":[[0.0,0.5,[0,0,1920]],[0.9,0.6,[940,80,980]]]}')"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B2A_CLIP" \
-  -filter_complex "[0:v]trim=1.5:10.5,setpts=PTS-STARTPTS,fps=25,split=2[a][b];[a]trim=0:2.0,setpts=PTS-STARTPTS,setsar=1[a1];[b]trim=2.0:9.0,setpts=PTS-STARTPTS,crop=1067:600:853:80,scale=1920:1080:flags=lanczos,drawbox=x=778:y=46:w=1080:h=860:color=0xF5A623:t=4:enable='lt(t,1.5)',setsar=1[b1];[a1][b1]concat=n=2:v=1:a=0[v]" \
-  -map "[v]" -t 9.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-2a.mp4"
+  -vf "trim=1.5:9.5,setpts=PTS-STARTPTS,fps=25,${ZP_Z2},drawbox=x=735:y=500:w=1075:h=100:color=0xF5A623:t=4:enable='between(t,1.7,3.2)',drawbox=x=735:y=625:w=1075:h=100:color=0xF5A623:t=4:enable='between(t,5.0,6.5)',setsar=1" \
+  -t 8.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-2a.mp4"
 add_seg "$WORK_DIR/seg-2a.mp4"
-echo "  beat-2a: 9.0s (2s full -> 7s 1.8x discovery zoom)"
+echo "  beat-2a: 8.0s (27-35 Z2 merged move -> 1.96x discovery + BT/Port row boxes)"
 
-# ---- Beat 2b (0:29-0:40, 11.0 s) ----
-# ss=1.65 (past +1.53s X-toggle, zero flash), 1.8 s pre-block clone -> click lands ~4.2 s in beat (0:33.2)
-# 2.5-9.5 s: 2.0x zoom on unknown-dongle uid 271 (crop=960:540:0:240) + 1.5 s amber outline on BLOCKED
+# ---- Beat 2b (0:35.0 - 0:46.0, 11.0 s: Z3 eased to (0,168,960) 2.0x + BLOCKED badge box + ease out) ----
 B2B_CLIP="$(find_clip 2b)"
+ZP_Z3="$(zp_expr '{"kf":[[2.0,0.5,[0,168,960]],[9.4,0.5,[0,0,1920]]]}')"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B2B_CLIP" \
-  -filter_complex "[0:v]trim=1.65:10.85,setpts=PTS-STARTPTS,fps=25,tpad=start_mode=clone:start_duration=1.8,trim=0:11.0,setpts=PTS-STARTPTS,split=3[a][b][c];[a]trim=0:2.5,setpts=PTS-STARTPTS,setsar=1[a1];[b]trim=2.5:9.5,setpts=PTS-STARTPTS,crop=960:540:0:240,scale=1920:1080:flags=lanczos,drawbox=x=38:y=235:w=660:h=215:color=0xF5A623:t=4:enable='between(t,1.6,3.1)',setsar=1[b1];[c]trim=9.5:11.0,setpts=PTS-STARTPTS,setsar=1[c1];[a1][b1][c1]concat=n=3:v=1:a=0[v]" \
-  -map "[v]" -t 11.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-2b.mp4"
+  -vf "trim=1.65:10.85,setpts=PTS-STARTPTS,fps=25,tpad=start_mode=clone:start_duration=1.8,trim=0:11.0,setpts=PTS-STARTPTS,${ZP_Z3},drawbox=x=516:y=386:w=180:h=64:color=0xF5A623:t=4:enable='between(t,4.4,5.9)',setsar=1" \
+  -t 11.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-2b.mp4"
 add_seg "$WORK_DIR/seg-2b.mp4"
-echo "  beat-2b: 11.0s (ss=1.65 + 1.8s pre-hold, 2.0x zoom on uid 271 BLOCKED)"
+echo "  beat-2b: 11.0s (35-46 Z3 eased 2.0x uid 271 BLOCKED badge)"
 
-# ---- Beat 3a (0:40-0:51, 11.0 s) ----
-# ss=1.65 (past +1.51s X-toggle, zero flash), Unfollow click lands at 1.9 s (0:41.9)
-# 1.5 s amber outline on green Proof card at 6.5..8.0 s (0:46.5-0:48.0)
+# ---- Beat 3a (0:46.0 - 0:57.0, 11.0 s: full Screen + Proof card box 6.5..8.0) ----
 B3A_CLIP="$(find_clip 3a)"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B3A_CLIP" \
   -vf "trim=1.65:12.65,setpts=PTS-STARTPTS,fps=25,drawbox=x=1295:y=108:w=594:h=270:color=0xF5A623:t=4:enable='between(t,6.5,8.0)',setsar=1" \
   -t 11.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-3a.mp4"
 add_seg "$WORK_DIR/seg-3a.mp4"
-echo "  beat-3a: 11.0s (ss=1.65, full Screen + 1.5s Proof card outline)"
+echo "  beat-3a: 11.0s (46-57 full Screen + Proof card box)"
 
-# ---- Beat 3b (0:51-1:05, 14.0 s) ----
-# ss=1.65 (past +1.52s X-toggle, zero flash)
-# 0-2 s full X-ray -> 2-12 s 1.65x zoom on FD REVOKED / RETRYING / cloud refused + 1.5 s amber outline -> 12-14 s full
+# ---- Beat 3b (0:57.0 - 1:09.0, 12.0 s: Z4 A (510,180,960) -> B (960,100,960) -> wide) ----
 B3B_CLIP="$(find_clip 3b)"
+ZP_Z4="$(zp_expr '{"kf":[[1.2,0.5,[510,180,960]],[5.6,0.6,[960,100,960]],[10.8,0.6,[0,0,1920]]]}')"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B3B_CLIP" \
-  -filter_complex "[0:v]trim=1.65:15.65,setpts=PTS-STARTPTS,fps=25,split=3[a][b][c];[a]trim=0:2.0,setpts=PTS-STARTPTS,setsar=1[a1];[b]trim=2.0:12.0,setpts=PTS-STARTPTS,crop=1160:653:720:90,scale=1920:1080:flags=lanczos,drawbox=x=66:y=420:w=480:h=140:color=0xF5A623:t=4:enable='lt(t,1.5)',setsar=1[b1];[c]trim=12.0:14.0,setpts=PTS-STARTPTS,setsar=1[c1];[a1][b1][c1]concat=n=3:v=1:a=0[v]" \
-  -map "[v]" -t 14.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-3b.mp4"
+  -vf "trim=1.65:13.65,setpts=PTS-STARTPTS,fps=25,${ZP_Z4},drawbox=x=0:y=30:w=270:h=115:color=0x0B0E11:t=fill:enable='between(t,6.0,11.0)',drawbox=x=505:y=372:w=290:h=80:color=0xF5A623:t=4:enable='between(t,1.9,3.4)',drawbox=x=1110:y=420:w=700:h=100:color=0xF5A623:t=4:enable='between(t,6.4,7.9)',setsar=1" \
+  -t 12.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-3b.mp4"
 add_seg "$WORK_DIR/seg-3b.mp4"
-echo "  beat-3b: 14.0s (ss=1.65, 1.65x zoom on FD REVOKED + Retry burst)"
+echo "  beat-3b: 12.0s (57-69 Z4 A->B FD REVOKED + attempts)"
 
-# ---- Beat 4a (1:05-1:24, 19.0 s) ----
-# ss=0.5 + 1.8 s pre-crash clone -> crash click (+2.02 s) lands at 3.3 s (1:08.3)
-# 4.0-17.0 s (1:09-1:22): 2.0x zoom on red SOS card (crop=960:540:960:90) + 1.5 s amber outline
+# ---- Beat 4a (1:09.0 - 1:25.0, 16.0 s: Z5 A crashd/pulse -> B SOS card -> C us rows box -> wide) ----
 B4A_CLIP="$(find_clip 4a)"
+ZP_Z5="$(zp_expr '{"kf":[[3.0,0.5,[500,330,1120]],[6.6,0.6,[1000,70,920]],[14.6,0.6,[0,0,1920]]]}')"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B4A_CLIP" \
-  -filter_complex "[0:v]trim=0.5:17.7,setpts=PTS-STARTPTS,fps=25,tpad=start_mode=clone:start_duration=1.8,trim=0:19.0,setpts=PTS-STARTPTS,split=3[a][b][c];[a]trim=0:4.0,setpts=PTS-STARTPTS,setsar=1[a1];[b]trim=4.0:17.0,setpts=PTS-STARTPTS,crop=960:540:960:90,scale=1920:1080:flags=lanczos,drawbox=x=1085:y=36:w=770:h=650:color=0xF5A623:t=4:enable='lt(t,1.5)',setsar=1[b1];[c]trim=17.0:19.0,setpts=PTS-STARTPTS,setsar=1[c1];[a1][b1][c1]concat=n=3:v=1:a=0[v]" \
-  -map "[v]" -t 19.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-4a.mp4"
+  -vf "trim=0.5:14.7,setpts=PTS-STARTPTS,fps=25,tpad=start_mode=clone:start_duration=1.8,trim=0:16.0,setpts=PTS-STARTPTS,${ZP_Z5},drawbox=x=0:y=80:w=1040:h=140:color=0x0B0E11:t=fill:enable='between(t,7.0,14.8)',drawbox=x=1075:y=470:w=775:h=170:color=0xF5A623:t=4:enable='between(t,10.5,12.0)',setsar=1" \
+  -t 16.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-4a.mp4"
 add_seg "$WORK_DIR/seg-4a.mp4"
-echo "  beat-4a: 19.0s (ss=0.5 + 1.8s pre-hold, 2.0x zoom on SOS timings 1:09-1:22)"
+echo "  beat-4a: 16.0s (69-85 Z5 A->B->C crashd pulse -> SOS card + us box)"
 
-# ---- Beat 4b (1:24-1:30, 6.0 s) ----
-# ss=1.65 (past +1.51s X-toggle, zero flash)
+# ---- Beat 4b (1:25.0 - 1:31.0, 6.0 s: full Screen SOS) ----
 B4B_CLIP="$(find_clip 4b)"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B4B_CLIP" \
   -vf "trim=1.65:7.65,setpts=PTS-STARTPTS,fps=25,setsar=1" \
   -t 6.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-4b.mp4"
 add_seg "$WORK_DIR/seg-4b.mp4"
-echo "  beat-4b: 6.0s (ss=1.65, full Screen SOS)"
+echo "  beat-4b: 6.0s (85-91 full Screen SOS)"
 
-# ---- Beat 5 (1:30-1:46, 16.0 s) ----
-# ss=1.65 (past +1.51s X-toggle, zero flash) + 1.8 s pre-kill clone -> Kill click lands at 4.2 s (1:34.2)
-# 5.0-14.0 s (1:35-1:44): 2.0x zoom on cyan 4-step restart card (crop=960:540:960:340) + 1.5 s amber outline
+# ---- Beat 5 (1:31.0 - 1:47.0, 16.0 s: Z6 A locd pid+chip -> B 4-step card -> wide) ----
 B5_CLIP="$(find_clip 5)"
+ZP_Z6="$(zp_expr '{"kf":[[4.2,0.5,[500,180,960]],[8.8,0.6,[960,330,960]],[14.6,0.6,[0,0,1920]]]}')"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B5_CLIP" \
-  -filter_complex "[0:v]trim=1.65:15.85,setpts=PTS-STARTPTS,fps=25,tpad=start_mode=clone:start_duration=1.8,trim=0:16.0,setpts=PTS-STARTPTS,split=3[a][b][c];[a]trim=0:5.0,setpts=PTS-STARTPTS,setsar=1[a1];[b]trim=5.0:14.0,setpts=PTS-STARTPTS,crop=960:540:960:340,scale=1920:1080:flags=lanczos,drawbox=x=1085:y=205:w=770:h=605:color=0xF5A623:t=4:enable='lt(t,1.5)',setsar=1[b1];[c]trim=14.0:16.0,setpts=PTS-STARTPTS,setsar=1[c1];[a1][b1][c1]concat=n=3:v=1:a=0[v]" \
-  -map "[v]" -t 16.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-5.mp4"
+  -vf "trim=1.65:15.85,setpts=PTS-STARTPTS,fps=25,tpad=start_mode=clone:start_duration=1.8,trim=0:16.0,setpts=PTS-STARTPTS,${ZP_Z6},drawbox=x=56:y=190:w=465:h=120:color=0xF5A623:t=4:enable='between(t,4.9,6.4)',drawbox=x=1110:y=490:w=700:h=180:color=0xF5A623:t=4:enable='between(t,9.6,11.1)',setsar=1" \
+  -t 16.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-5.mp4"
 add_seg "$WORK_DIR/seg-5.mp4"
-echo "  beat-5: 16.0s (ss=1.65 + 1.8s pre-hold, 2.0x zoom on restart card)"
+echo "  beat-5: 16.0s (91-107 Z6 A->B locd pid respawn -> 4-step card)"
 
-# ---- Beat 6a (1:46-1:50, 4.0 s; Take 2 start with honest 2 s 'Demo reset' badge) ----
+# ---- Beat 6a (1:47.0 - 1:51.0, 4.0 s: Take 2 start + 2.5 s lower-left Demo reset badge) ----
 B6_CLIP="$(find_clip 6a)"
 "$RENDERER" banner "Demo reset · same QNX 8.0 target" "$WORK_DIR/reset_banner.png"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B6_CLIP" -i "$WORK_DIR/reset_banner.png" \
-  -filter_complex "[0:v]trim=1.2:5.2,setpts=PTS-STARTPTS,fps=25[base];[base][1:v]overlay=0:0:eof_action=repeat:shortest=0:enable='lt(t,2.0)',setsar=1[v]" \
+  -filter_complex "[0:v]trim=1.2:5.2,setpts=PTS-STARTPTS,fps=25[base];[base][1:v]overlay=0:0:eof_action=repeat:shortest=0:enable='lt(t,2.5)',setsar=1[v]" \
   -map "[v]" -t 4.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-6a.mp4"
 add_seg "$WORK_DIR/seg-6a.mp4"
-echo "  beat-6a: 4.0s (ss=1.2..5.2, Screen held + 2s Demo reset badge)"
+echo "  beat-6a: 4.0s (107-111 Screen held + 2.5s lower-left Demo reset badge)"
 
-# ---- Beat 6b (1:50-1:55, 5.0 s; split crop=1280:1080:0:0 + chip + clean uid 200 refused console) ----
-# ss=5.45 (past +5.32s X-toggle, ends 9.85 before +10.0s confirm, +0.6s clean hold = 5.0s)
+# ---- Beat 6b (1:51.0 - 1:56.0, 5.0 s: split + fixed console box y=138:h=96) ----
 "$RENDERER" console "$CONS_DIR/beat-6b.txt" "$CONSOLE_HDR" "$WORK_DIR/c6b.png"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B6_CLIP" -loop 1 -t 5.0 -i "$WORK_DIR/c6b.png" \
-  -filter_complex "[0:v]trim=5.45:9.85,setpts=PTS-STARTPTS,fps=25,tpad=stop_mode=clone:stop_duration=0.7,trim=0:5.0,split=2[main][src];[main]crop=1280:1080:0:0[left];[src]crop=174:44:1714:22[chip];[left][chip]overlay=1092:22[leftc];[1:v]fps=25,scale=640:1080,drawbox=x=14:y=124:w=612:h=130:color=0xF5A623:t=4:enable='between(t,0.5,2.0)'[right];[leftc][right]hstack=inputs=2,setsar=1[v]" \
+  -filter_complex "[0:v]trim=5.45:9.85,setpts=PTS-STARTPTS,fps=25,tpad=stop_mode=clone:stop_duration=0.7,trim=0:5.0,split=2[main][src];[main]crop=1280:1080:0:0[left];[src]crop=174:44:1714:22[chip];[left][chip]overlay=1092:22[leftc];[1:v]fps=25,scale=640:1080,drawbox=x=14:y=138:w=612:h=96:color=0xF5A623:t=4:enable='between(t,0.5,2.0)'[right];[leftc][right]hstack=inputs=2,setsar=1[v]" \
   -map "[v]" -t 5.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-6b.mp4"
 add_seg "$WORK_DIR/seg-6b.mp4"
-echo "  beat-6b: 5.0s (ss=5.45..9.85, split crop 1280+640 uid-200 refused)"
+echo "  beat-6b: 5.0s (111-116 split uid-200 refused, fixed box y=138:h=96)"
 
-# ---- Beat 6c (1:55-2:02, 7.0 s; split crop=1280:1080:0:0 + chip + uid 205 confirm console) ----
-# ss=9.85..16.85 (sits squarely inside +10.26..+16 s 'Sharing resumed' window)
+# ---- Beat 6c (1:56.0 - 2:03.0, 7.0 s: split uid-205 confirm) ----
 "$RENDERER" console "$CONS_DIR/beat-6c.txt" "$CONSOLE_HDR" "$WORK_DIR/c6c.png"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B6_CLIP" -loop 1 -t 7.0 -i "$WORK_DIR/c6c.png" \
   -filter_complex "[0:v]trim=9.85:16.85,setpts=PTS-STARTPTS,fps=25,split=2[main][src];[main]crop=1280:1080:0:0[left];[src]crop=174:44:1714:22[chip];[left][chip]overlay=1092:22[leftc];[1:v]fps=25,scale=640:1080,drawbox=x=14:y=152:w=612:h=72:color=0xF5A623:t=4:enable='between(t,0.4,1.9)'[right];[leftc][right]hstack=inputs=2,setsar=1[v]" \
   -map "[v]" -t 7.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-6c.mp4"
 add_seg "$WORK_DIR/seg-6c.mp4"
-echo "  beat-6c: 7.0s (ss=9.85..16.85, split crop 1280+640 uid-205 confirm)"
+echo "  beat-6c: 7.0s (116-123 split uid-205 confirm)"
 
-# ---- Beat 7a (2:02-2:11, 9.0 s) ----
-# 0-3 s full X-ray -> 3-9 s 2.0x zoom on Chain verified (crop=960:540:960:540) + 1.5 s amber outline
+# ---- Beat 7a (2:03.0 - 2:12.0, 9.0 s: Z7 eased to (880,495,1040) 1.85x, NO pull-out -> flows into Z8) ----
 B7A_CLIP="$(find_clip 7a)"
+ZP_Z7="$(zp_expr '{"kf":[[2.7,0.5,[880,495,1040]]]}')"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B7A_CLIP" \
-  -filter_complex "[0:v]trim=1.2:10.2,setpts=PTS-STARTPTS,fps=25,split=2[a][b];[a]trim=0:3.0,setpts=PTS-STARTPTS,setsar=1[a1];[b]trim=3.0:9.0,setpts=PTS-STARTPTS,crop=960:540:960:540,scale=1920:1080:flags=lanczos,drawbox=x=1260:y=735:w=570:h=130:color=0xF5A623:t=4:enable='lt(t,1.5)',setsar=1[b1];[a1][b1]concat=n=2:v=1:a=0[v]" \
-  -map "[v]" -t 9.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-7a.mp4"
+  -vf "trim=1.2:10.2,setpts=PTS-STARTPTS,fps=25,${ZP_Z7},drawbox=x=1335:y=770:w=520:h=120:color=0xF5A623:t=4:enable='between(t,3.4,4.9)',setsar=1" \
+  -t 9.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-7a.mp4"
 add_seg "$WORK_DIR/seg-7a.mp4"
-echo "  beat-7a: 9.0s (3s full -> 6s 2.0x Chain verified zoom)"
+echo "  beat-7a: 9.0s (123-132 Z7 eased 1.85x Chain verified, holds into Z8)"
 
-# ---- Beat 7b (2:11-2:22, 11.0 s) ----
-# 0-2 s full X-ray -> 2-10.5 s 1.5x zoom on red #141 ticket + Copy edit caught (crop=1280:720:640:360) + 1.5 s amber outline -> 10.5-11 s full
+# ---- Beat 7b (2:12.0 - 2:23.0, 11.0 s) + 0.3 s xfade -> Beat 8 (2:22.7 - 2:42.7, 20.0 s) ----
 B7B_CLIP="$(find_clip 7b)"
+ZP_Z8="$(zp_expr '{"start":[880,495,1040],"kf":[[0.3,0.6,[640,360,1280]],[10.2,0.6,[0,0,1920]]]}')"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B7B_CLIP" \
-  -filter_complex "[0:v]trim=1.0:12.0,setpts=PTS-STARTPTS,fps=25,split=3[a][b][c];[a]trim=0:2.0,setpts=PTS-STARTPTS,setsar=1[a1];[b]trim=2.0:10.5,setpts=PTS-STARTPTS,crop=1280:720:640:360,scale=1920:1080:flags=lanczos,drawbox=x=20:y=820:w=475:h=160:color=0xF5A623:t=4:enable='lt(t,1.5)',setsar=1[b1];[c]trim=10.5:11.0,setpts=PTS-STARTPTS,setsar=1[c1];[a1][b1][c1]concat=n=3:v=1:a=0[v]" \
-  -map "[v]" -t 11.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-7b.mp4"
-add_seg "$WORK_DIR/seg-7b.mp4"
-echo "  beat-7b: 11.0s (2s full -> 8.5s 1.5x tamper #141 zoom)"
+  -vf "trim=1.0:12.0,setpts=PTS-STARTPTS,fps=25,${ZP_Z8},drawbox=x=20:y=820:w=475:h=160:color=0xF5A623:t=4:enable='between(t,1.8,3.3)',setsar=1" \
+  -t 11.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-7b.mp4"
 
-# ---- Beat 8 (2:22-2:42, 20.0 s; +2 s headroom, NEVER shows '· stale') ----
-# r2 beat-8.webm: rejection at +2.63s, fresh I1 arrives at +9.11s, stale at +16.36s.
-# Use +0.5..+16.1s (15.6s real) + 1.4s pre-hold + 3.0s clean hold at +16.1s (fresh I1 + rejection) = 20.0s!
-# 0-3.5 s full X-ray -> 3.5-18.5 s 1.71x zoom (crop=1120:630:380:410) + 1.5 s amber outline -> 18.5-20 s full
 B8_CLIP="$(find_clip 8)"
+ZP_Z9="$(zp_expr '{"kf":[[3.0,0.5,[760,517,1000]],[10.0,0.6,[380,450,1120]],[17.6,0.6,[0,0,1920]]]}')"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B8_CLIP" \
-  -filter_complex "[0:v]trim=0.5:16.1,setpts=PTS-STARTPTS,fps=25,tpad=start_mode=clone:start_duration=1.4:stop_mode=clone:stop_duration=3.2,trim=0:20.0,setpts=PTS-STARTPTS,split=3[a][b][c];[a]trim=0:3.5,setpts=PTS-STARTPTS,setsar=1[a1];[b]trim=3.5:18.5,setpts=PTS-STARTPTS,crop=1120:630:380:410,scale=1920:1080:flags=lanczos,drawbox=x=1040:y=460:w=790:h=340:color=0xF5A623:t=4:enable='between(t,0.3,1.8)',setsar=1[b1];[c]trim=18.5:20.0,setpts=PTS-STARTPTS,setsar=1[c1];[a1][b1][c1]concat=n=3:v=1:a=0[v]" \
-  -map "[v]" -t 20.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-8.mp4"
-add_seg "$WORK_DIR/seg-8.mp4"
-echo "  beat-8: 20.0s (ss=0.5..16.1 fresh window, 1.71x zoom on AI I1 + rejection, 0 stale)"
+  -vf "trim=0.5:16.1,setpts=PTS-STARTPTS,fps=25,tpad=start_mode=clone:start_duration=1.4:stop_mode=clone:stop_duration=3.2,trim=0:20.0,setpts=PTS-STARTPTS,${ZP_Z9},drawbox=x=428:y=391:w=907:h=312:color=0xF5A623:t=4:enable='between(t,3.7,5.2)',drawbox=x=20:y=372:w=1745:h=88:color=0xF5A623:t=4:enable='between(t,10.8,12.3)',setsar=1" \
+  -t 20.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-8.mp4"
 
-# ---- Beat 9 (2:42-2:46, 4.0 s; fade out last 0.4 s into end card) ----
-# ss=1.65 (past +1.51s X-toggle, zero flash)
+# Join 7b (11.0 s) -> 8 (20.0 s) with 0.3 s cross-fade = 30.7 s combined (2:12.0 - 2:42.7)
+ffmpeg -y -hide_banner -loglevel error \
+  -i "$WORK_DIR/seg-7b.mp4" -i "$WORK_DIR/seg-8.mp4" \
+  -filter_complex "[0:v][1:v]xfade=transition=fade:duration=0.3:offset=10.7,setsar=1[v]" \
+  -map "[v]" -t 30.7 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-7b-8.mp4"
+add_seg "$WORK_DIR/seg-7b-8.mp4"
+echo "  beat-7b+8: 30.7s (132-162.7 Z8 continuous pull-left, 0.3s xfade, Z9 A->B 0 stale)"
+
+# ---- Beat 9 (2:42.7 - 2:46.7, 4.0 s: delogo cursor over footer + 0.4 s fade-out) ----
 B9_CLIP="$(find_clip 9)"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B9_CLIP" \
-  -vf "trim=1.65:5.65,setpts=PTS-STARTPTS,fps=25,fade=t=out:st=3.6:d=0.4:color=0x0B0E11,setsar=1" \
+  -vf "trim=1.65:5.65,setpts=PTS-STARTPTS,fps=25,delogo=x=1640:y=1045:w=40:h=30:enable='between(t,0,4)',fade=t=out:st=3.6:d=0.4:color=0x0B0E11,setsar=1" \
   -t 4.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-9.mp4"
 add_seg "$WORK_DIR/seg-9.mp4"
-echo "  beat-9: 4.0s (ss=1.65, Screen Proof close + 0.4s fade-out)"
+echo "  beat-9: 4.0s (162.7-166.7 Screen close + cursor delogo + fade-out)"
 
-# ---- End card (2:46-2:51, 5.0 s; 0.5 s fade-in from #0B0E11) ----
+# ---- End card (2:46.7 - 2:50.7, 4.0 s: 0.5 s fade-in, duplicate caption dropped) ----
 "$RENDERER" endcard "$REPO_URL" "$WORK_DIR/endcard.png"
 ffmpeg -y -hide_banner -loglevel error \
-  -loop 1 -t 5.0 -i "$WORK_DIR/endcard.png" \
+  -loop 1 -t 4.0 -i "$WORK_DIR/endcard.png" \
   -vf "fps=25,scale=1920:1080,fade=t=in:st=0:d=0.5:color=0x0B0E11,setsar=1" \
-  -t 5.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-endcard.mp4"
+  -t 4.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-endcard.mp4"
 add_seg "$WORK_DIR/seg-endcard.mp4"
+echo "  endcard: 4.0s (166.7-170.7 dark MIT card + 0.5s fade-in, total 170.7s = 2:50.7)"
 
-# Also build a captioned endcard variant so 'Open source, MIT licensed.' renders cleanly 0.5..3.4 s
-"$RENDERER" caption bottom "$WORK_DIR/cap-final.png" "Open source, MIT licensed."
-ffmpeg -y -hide_banner -loglevel error \
-  -loop 1 -t 5.0 -i "$WORK_DIR/endcard.png" -i "$WORK_DIR/cap-final.png" \
-  -filter_complex "[0:v]fps=25,scale=1920:1080,fade=t=in:st=0:d=0.5:color=0x0B0E11[bg];[bg][1:v]overlay=0:0:eof_action=repeat:shortest=0:enable='between(t,0.5,3.4)',setsar=1[v]" \
-  -map "[v]" -t 5.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-endcard-cap.mp4"
-echo "  endcard: 5.0s (dark MIT card + 0.5s fade-in, total 171.0s = 2:51)"
-
-# Concatenate all 25 fps video segments (base_video for voice cut; base_video_cap uses captioned endcard)
+# Concatenate all segments cleanly via concat filter (eliminates any xfade/zoompan timescale drift)
 BASE_VIDEO="$WORK_DIR/base_video.mp4"
-ffmpeg -y -hide_banner -loglevel error \
-  -f concat -safe 0 -i "$CONCAT_LIST" \
-  -c copy "$BASE_VIDEO"
+python3 - "$CONCAT_LIST" "$BASE_VIDEO" <<'PYEOF'
+import re, subprocess, sys
+from pathlib import Path
 
-CONCAT_CAP="$WORK_DIR/video_concat_cap.txt"
-sed "s|seg-endcard.mp4|seg-endcard-cap.mp4|g" "$CONCAT_LIST" > "$CONCAT_CAP"
-BASE_VIDEO_CAP="$WORK_DIR/base_video_cap.mp4"
-ffmpeg -y -hide_banner -loglevel error \
-  -f concat -safe 0 -i "$CONCAT_CAP" \
-  -c copy "$BASE_VIDEO_CAP"
-
-# ---- Audio track: 9 beats (total 171.0 s), silence-trimmed, <=1.08x fit, 2-pass loudnorm (-16 LUFS, TP -1.5 dB) ----
-VOICE_BEATS=("1:20" "2:20" "3:25" "4:25" "5:16" "6:16" "7:20" "8:20" "9:9")
-AUDIO_LIST="$WORK_DIR/audio_concat.txt"
-: > "$AUDIO_LIST"
-VO_FOUND=0
-
-echo "[edit2] Building audio track from $VO_DIR..."
-for entry in "${VOICE_BEATS[@]}"; do
-  IFS=':' read -r bnum bdur <<< "$entry"
-  aseg="$WORK_DIR/aud-${bnum}.wav"
-  if vfile="$(find_vo "$bnum")"; then
-    VO_FOUND=$((VO_FOUND + 1))
-    # Trim up to 1 s lead & tail silence first
-    trimmed="$WORK_DIR/vo-trim-${bnum}.wav"
-    ffmpeg -y -hide_banner -loglevel error \
-      -i "$vfile" \
-      -af "highpass=f=80,silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse,aresample=48000,aformat=channel_layouts=stereo" \
-      "$trimmed"
-    vdur="$(probe_duration "$trimmed")"
-    read -r tempo warn <<< "$(python3 -c "
-vd=float('$vdur'); bd=float('$bdur')
-if vd <= bd or vd <= 0:
-    print('1.0000 0')
-else:
-    r = vd / bd
-    print(('1.0800 1') if r > 1.08 else f'{r:.4f} 0')
-")"
-    if [[ "$warn" -eq 1 ]]; then
-      echo "  [WARN] beat-${bnum} trimmed voice (${vdur}s) > 1.08x of ${bdur}s; capped at 1.08x." >&2
-    fi
-    fade_out_st="$(python3 -c "print(f'{max(0.0, float($bdur)-0.015):.3f}')")"
-    if [[ "$tempo" == "1.0000" ]]; then
-      af="afade=t=in:st=0:d=0.01,apad=whole_dur=${bdur},atrim=0:${bdur},afade=t=out:st=${fade_out_st}:d=0.01"
-    else
-      af="atempo=${tempo},afade=t=in:st=0:d=0.01,apad=whole_dur=${bdur},atrim=0:${bdur},afade=t=out:st=${fade_out_st}:d=0.01"
-    fi
-    ffmpeg -y -hide_banner -loglevel error -i "$trimmed" -af "$af" "$aseg"
-    echo "  audio beat-${bnum}: voice (${vdur}s trimmed -> ${bdur}s, tempo=${tempo}x)"
-  else
-    ffmpeg -y -hide_banner -loglevel error \
-      -f lavfi -i "anullsrc=r=48000:cl=stereo" -t "$bdur" "$aseg"
-  fi
-  echo "file '$aseg'" >> "$AUDIO_LIST"
-done
-
-RAW_AUDIO="$WORK_DIR/raw_audio.wav"
-ffmpeg -y -hide_banner -loglevel error \
-  -f concat -safe 0 -i "$AUDIO_LIST" -c:a pcm_s16le "$RAW_AUDIO"
-
-FULL_AUDIO="$WORK_DIR/full_audio.m4a"
-if [[ "$VO_FOUND" -gt 0 ]]; then
-  echo "[edit2] Running two-pass loudnorm (I=-16 LUFS, TP=-1.5 dB, LRA=11)..."
-  STATS="$(ffmpeg -hide_banner -i "$RAW_AUDIO" -af "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json" -f null - 2>&1)"
-  LN_FILTER="$(python3 - "$STATS" <<'PYEOF'
-import json, re, sys
-m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", sys.argv[1], re.S)
-if not m:
-    print("loudnorm=I=-16:TP=-1.5:LRA=11")
-else:
-    d = json.loads(m.group(0))
-    print(
-        f"loudnorm=I=-16:TP=-1.5:LRA=11:measured_I={d['input_i']}:measured_TP={d['input_tp']}:"
-        f"measured_LRA={d['input_lra']}:measured_thresh={d['input_thresh']}:offset={d['target_offset']}:linear=true"
-    )
+segs = [
+    m.group(1)
+    for line in Path(sys.argv[1]).read_text().splitlines()
+    if (m := re.match(r"^file '(.+)'$", line.strip()))
+]
+out_mp4 = sys.argv[2]
+cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
+for s in segs:
+    cmd.extend(["-i", s])
+parts = [f"[{i}:v]fps=25,setpts=PTS-STARTPTS,setsar=1[s{i}]" for i in range(len(segs))]
+inputs = "".join(f"[s{i}]" for i in range(len(segs)))
+parts.append(f"{inputs}concat=n={len(segs)}:v=1:a=0[v]")
+cmd.extend([
+    "-filter_complex", ";".join(parts),
+    "-map", "[v]",
+    "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p", "-r", "25",
+    "-video_track_timescale", "12800",
+    "-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709",
+    "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
+    "-an", out_mp4,
+])
+subprocess.run(cmd, check=True)
 PYEOF
-)"
-  ffmpeg -y -hide_banner -loglevel error \
-    -i "$RAW_AUDIO" -af "$LN_FILTER" -ar 48000 -ac 2 -c:a aac -b:a 192k "$FULL_AUDIO"
-else
-  echo "  (no voice files in $VO_DIR -> silent 48 kHz stereo AAC track)"
-  ffmpeg -y -hide_banner -loglevel error \
-    -i "$RAW_AUDIO" -ar 48000 -ac 2 -c:a aac -b:a 192k "$FULL_AUDIO"
-fi
+TOTAL_DUR="$(probe_duration "$BASE_VIDEO")"
+
+# Generate cue table (drives BOTH captions AND cue-aligned voice placement)
+CUES_JSON="$WORK_DIR/cues.json"
+python3 "$SCRIPT_DIR/parse_captions.py" "$VOICEOVER_MD" 1.0 > "$CUES_JSON"
+
+# ---- Audio: sentence-level cue-aligned placement + two-pass loudnorm (-16 LUFS, TP -1.5 dB) ----
+FULL_AUDIO="$WORK_DIR/full_audio.m4a"
+echo "[edit3] Building cue-aligned audio track from $VO_DIR (total=${TOTAL_DUR}s)..."
+VO_STATS="$(python3 "$SCRIPT_DIR/voice_align.py" --cues "$CUES_JSON" --vo-dir "$VO_DIR" --total-dur "$TOTAL_DUR" --out "$FULL_AUDIO" --work "$WORK_DIR")"
+echo "  audio stats: $VO_STATS"
 
 # 1. Clean voice cut (no burned-in captions)
 if [[ "$CAPTIONS_ONLY" -eq 0 ]]; then
@@ -396,21 +338,17 @@ if [[ "$CAPTIONS_ONLY" -eq 0 ]]; then
     -map 0:v:0 -map 1:a:0 \
     -c:v copy -c:a copy -movflags +faststart \
     "$OUT_VOICE"
-  echo "[edit2] Wrote $OUT_VOICE"
+  echo "[edit3] Wrote $OUT_VOICE"
 fi
 
-# 2. Captions cut (positioned captions from parse_captions.py)
+# 2. Captions cut
 if [[ "$NO_CAPTIONS" -eq 0 ]]; then
-  echo "[edit2] Rendering positioned captions..."
-  CUES_JSON="$WORK_DIR/cues.json"
-  python3 "$SCRIPT_DIR/parse_captions.py" "$VOICEOVER_MD" 1.0 > "$CUES_JSON"
-
-  python3 - "$CUES_JSON" "$WORK_DIR" "$RENDERER" "$BASE_VIDEO_CAP" "$FULL_AUDIO" "$OUT_CAPTIONS" <<'PYEOF'
+  echo "[edit3] Rendering positioned captions..."
+  python3 - "$CUES_JSON" "$WORK_DIR" "$RENDERER" "$BASE_VIDEO" "$FULL_AUDIO" "$OUT_CAPTIONS" <<'PYEOF'
 import json, subprocess, sys
 from pathlib import Path
 
-# Cues >= 166.0 s ('Open source, MIT licensed.') are already rendered on seg-endcard-cap.mp4
-cues = [c for c in json.loads(Path(sys.argv[1]).read_text()) if c["start"] < 166.0]
+cues = json.loads(Path(sys.argv[1]).read_text())
 work = Path(sys.argv[2])
 renderer = sys.argv[3]
 base_video = sys.argv[4]
@@ -445,7 +383,7 @@ cmd.extend([
 ])
 subprocess.run(cmd, check=True)
 PYEOF
-  echo "[edit2] Wrote $OUT_CAPTIONS"
+  echo "[edit3] Wrote $OUT_CAPTIONS"
 fi
 
 verify_mp4() {
