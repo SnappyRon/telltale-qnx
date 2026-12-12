@@ -160,3 +160,29 @@ proof since_seq=596 refused=3 cloud_disclosures=0 verified=1
 {"type":"guardian_restart","pid":53866535,"downtime_ms":31,"mode_restored":"unfollow"}
 PASS A5
 ```
+
+## SOS timing under load
+
+In the emulated target B QEMU study, the in-memory release and arrival at the simulated SOS client were measured separately. The two lower-priority load conditions each included 20 trials.
+
+Source `telltale/qnx/test/SOS_LOAD_RESULTS.md:137–140`, final run output recorded in `cb07f0b` on build `bea0880` plus working-tree SOS fixes.
+
+```text
+loaded_hog34x1         latency_us     n=20 min=38 median=44.0 p95=49 max=86
+loaded_hog34x1         e2e_latency_us n=20 min=938 median=57224.5 p95=59014 max=60061
+saturated_hog34x2      latency_us     n=20 min=42 median=47.5 p95=58 max=62
+saturated_hog34x2      e2e_latency_us n=20 min=1032 median=5767.5 p95=60897 max=62067
+```
+
+## Guardian recovery across 40 restarts
+
+In the emulated target C QEMU freeze run, 40 measured guardian restarts across four conditions ranged from 32 to 141 ms.
+
+Source `telltale/qnx/logs/freeze/c/20261209T101057Z-5c26123/run_c5.log:67–70`, recorded in `a736635` on build `5c26123`.
+
+```text
+idle             restart_ms n=10 min=32 median=41.5 p95=141 max=141
+http_flood       restart_ms n=10 min=38 median=43.5 p95=52 max=52
+crash_in_flight  restart_ms n=10 min=39 median=68.5 p95=79 max=79
+verify_in_flight restart_ms n=10 min=39 median=53.0 p95=72 max=72
+```
