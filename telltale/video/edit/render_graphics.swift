@@ -476,9 +476,76 @@ func renderTamperSideBySide(leftText: String, rightText: String, outPath: String
     saveRepPNG(rep, to: outPath)
 }
 
+// Full-resolution typography stays outside the 3D colour transform.
+func renderIntro(_ shot: String, _ line: String, _ output: String) {
+    let rep = makeCanvas(width: 1920, height: 1080) { ctx in
+        func scrim(_ start: CGFloat, _ end: CGFloat) {
+            let grad = NSGradient(starting: color(0x050D18, alpha: 0.99),
+                                  ending: color(0x050D18, alpha: 0))!
+            grad.draw(from: NSPoint(x: 0, y: start), to: NSPoint(x: 0, y: end), options: [])
+        }
+        func type(_ s: String, _ x: CGFloat, _ top: CGFloat, _ f: NSFont,
+                  _ hue: UInt32 = 0xF5F7FA, _ anchor: CGFloat = 0.5) {
+            let a = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: color(hue)])
+            let origin = x - anchor * a.size().width
+            precondition(origin >= 32 && origin + a.size().width <= 1888)
+            a.draw(at: NSPoint(x: origin, y: 1080 - top - a.size().height / 2))
+        }
+        scrim(1080, 886)
+        scrim(0, 266)
+        type("ILLUSTRATION · not a real incident or place", 64, 66, monoFont(23, weight: .bold), 0xFFFFFF, 0)
+        if ["street", "link", "follow"].contains(shot) {
+            type("Reported: The New York Times, Dec 31, 2023", 1856, 66, sansFont(26, weight: .medium), 0xFFFFFF, 1)
+        }
+        if shot == "link" || shot == "follow" {
+            type("Carmaker app", 1466, 246, sansFont(36, weight: .bold))
+        }
+        if shot == "lamp" {
+            type("Who gets your location?", 960, 620, sansFont(76, weight: .bold))
+        }
+        if shot == "screen" {
+            type("Prototype  ·  simulated inputs", 1856, 66, sansFont(26, weight: .medium), 0xFFFFFF, 1)
+        }
+        if shot == "street" {
+            type(line, 960, 945, sansFont(82, weight: .bold))
+        } else {
+            type(line, 960, 974, sansFont(46, weight: .semibold))
+        }
+    }
+    saveRepPNG(rep, to: output)
+}
+
+// Evidence sits between the header and caption rails, never behind the words.
+func renderPlate(_ title: String, _ labels: [String], _ output: String) {
+    let rep = makeCanvas(width: 1920, height: 1080) { ctx in
+        func text(_ s: String, _ x: CGFloat, _ y: CGFloat, _ font: NSFont,
+                  _ hue: UInt32, _ anchor: CGFloat = 0) {
+            let a = NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: color(hue)])
+            let origin = x - anchor * a.size().width
+            precondition(origin >= 32 && origin + a.size().width <= 1888)
+            a.draw(at: NSPoint(x: origin, y: 1080 - y - a.size().height / 2))
+        }
+        color(0x283747).setFill()
+        ctx.fill(CGRect(x: 40, y: 982, width: 1840, height: 2))
+        color(0xFFA944).setFill()
+        ctx.fill(CGRect(x: 40, y: 1003, width: 5, height: 36))
+        text(title, 66, 58, sansFont(34, weight: .bold), 0xF5F7FA)
+        text("QNX 8.0   ·   Sensors simulated   ·   QEMU timings emulated", 1874, 58,
+             sansFont(23, weight: .medium), 0xBAD0E1, 1)
+        for spec in labels {
+            let parts = spec.components(separatedBy: "|")
+            guard parts.count == 5, let x = Double(parts[0]), let y = Double(parts[1]),
+                  let size = Double(parts[2]), let hue = UInt32(parts[3], radix: 16)
+                else { die("Invalid label") }
+            text(parts[4], x, y, sansFont(size, weight: .semibold), hue, 0.5)
+        }
+    }
+    saveRepPNG(rep, to: output)
+}
+
 let args = CommandLine.arguments
 if args.count < 2 {
-    die("Usage: render_graphics.swift <console|caption|banner|badge|tamper_sbs|coldopen|endcard> ...")
+    die("Usage: render_graphics.swift <console|caption|banner|badge|tamper_sbs|coldopen|intro|plate|endcard> ...")
 }
 
 switch args[1] {
@@ -502,6 +569,12 @@ case "badge":
 case "tamper_sbs":
     guard args.count >= 5 else { die("Usage: tamper_sbs <leftText> <rightText> <outPath>") }
     renderTamperSideBySide(leftText: args[2], rightText: args[3], outPath: args[4])
+case "plate":
+    guard args.count >= 4 else { die("Usage: plate title output [labels ...]") }
+    renderPlate(args[2], Array(args.dropFirst(4)), args[3])
+case "intro":
+    guard args.count == 5 else { die("Usage: intro shot line output") }
+    renderIntro(args[2], args[3], args[4])
 case "coldopen":
     guard args.count >= 4 else { die("Usage: coldopen <label|source|shotb|shotc> <outPath>") }
     renderColdOpenOverlay(mode: args[2], outPath: args[3])

@@ -1,4 +1,33 @@
-# Telltale Video Edit Pipeline (`ffmpeg`)
+# Telltale demo video
+
+## V4 · silent captions cut
+
+The [edit notes](../../../docs/video/EDIT-v4-NOTES.md) give the recording windows, source trims and review points. Use the **r2** recordings and console transcripts. The editor reads them from `~/Desktop/telltale-capture/r2`. All generated intermediates stay in the ignored `out/` directory. This build uses no voice files and always creates silent stereo AAC.
+
+Run from this directory on macOS with Blender 5.3 (EEVEE and Metal), Python 3.11+, FFmpeg with libx264 and ffprobe, and the Swift compiler. The tested versions were Blender 5.3.1, Python 3.15 and FFmpeg 9.1. The renderer reuses the existing system sans and Menlo fonts.
+
+```bash
+# Once if needed
+brew install --cask blender
+
+# Render the original miniatures. Reuse these frames on subsequent edits.
+for shot in street link lamp screen; do
+  blender -b --factory-startup --python-exit-code 1 -P intro3d/scene.py -- "$shot" || break
+done
+
+# Make and review out/telltale-captions-v4.mp4
+python3 build_v4.py
+python3 review_v4.py
+```
+
+For a single checkpoint render use `-- street --still 21` after the scene path. The Swift overlays are applied in the edit. The lamp animates for 25 frames before the hold. The empty cockpit screen needs just one frame because the inset uses moving capture pixels.
+
+- `python3 build_v4.py --dest ~/Desktop/telltale-out` writes the movie there. Use `python3 review_v4.py ~/Desktop/telltale-out` to verify that movie and generate its `frames-v4/` review set. The script checks all decoded pictures for format changes, the illustration tag, body margins and caption presence, and checks every decoded audio sample for silence. Inspect the evidence and edit points visually as well.
+- `--capture DIR` changes the recording directory. `--repo-url URL` adds the published URL once known. A blank value omits the link.
+- `--only timings restored` rebuilds named shots using other existing segments in `out/v4/`. Rebuild without this flag before delivery. The frame list, local review stills, cue timings for future narration and edit segments are under `out/v4/`.
+- `build_v4.py` keeps simultaneous dashboard excerpts on the same source frame as the recording plays. All UI dimensions are tied to the 1920×1080 r2 layout. Recheck the crops and the confirmation frame if the captures change.
+
+## Earlier edit pipeline
 
 Deterministic, script-driven edit pipeline for the 3-minute Telltale demo video.
 Uses `ffmpeg` only — no CapCut, no stock music, no third-party assets, no logos.
