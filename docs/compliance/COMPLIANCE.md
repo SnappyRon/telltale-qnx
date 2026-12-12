@@ -10,8 +10,8 @@ Legend: ✅ satisfied (with evidence) · 🟡 in progress · ⏳ due later · �
 
 | # | Requirement | Status | Evidence / action |
 |---|---|---|---|
-| A1 | Entrant is 18+ at time of entry | ✅ | Operator confirmed (24), Dec 4 |
-| A2 | Not resident in a prohibited/OFAC-sanctioned country | ✅ | Operator resides in the Philippines (not in the rules' list or comprehensively sanctioned), confirmed Dec 4 |
+| A1 | Entrant is 18+ at time of entry | ✅ | Operator confirmed, Dec 4 |
+| A2 | Not resident in a prohibited/OFAC-sanctioned country | ✅ | Operator confirmed an eligible country of residence (not in the rules' list or comprehensively sanctioned), Dec 4 |
 | A3 | Not an employee/agent/family of BlackBerry, QNX, Devpost or a judge | ✅ | Operator confirmed none, Dec 4 |
 | A4 | No financial or preferential support or commercial license from the sponsor (§4) | ✅ | Free non-commercial QNX Everywhere SDP license only |
 | A5 | One submission; registered on Devpost ("Join hackathon") | ✅ | Operator confirmed registration and plans one submission in Automotive & Mobility (the official rules allow multiple distinct submissions; one submission is a project choice) |
@@ -33,7 +33,7 @@ Legend: ✅ satisfied (with evidence) · 🟡 in progress · ⏳ due later · �
 
 | # | Requirement | Status | Evidence / action |
 |---|---|---|---|
-| C1 | Public GitHub repo with all source, assets and instructions | ⏳ | Make `SnappyRon/qnx-self-healing-cockpit` public before submitting (consider renaming to `telltale`) |
+| C1 | Public GitHub repo with all source, assets and instructions | ⏳ | Make `SnappyRon/telltale-qnx` public before submitting (publish only the sanitized release branch) |
 | C2 | OSI license **detected in the GitHub About section** | 🟡 | Root MIT `LICENSE` is checked in; verify the GitHub About panel shows "MIT" once public |
 | C3 | Repo **shows it genuinely builds/runs on QNX 8.0** (not just named) | 🟡 | Makefile using `qcc -Vgcc_ntoaarch64le`, QNX headers/APIs, a test script with real on-target output |
 | C4 | Build and run instructions: **QNX version, target, toolchain** | ⏳ | README: QNX SDP 8.0, QEMU aarch64le (TCG) via mkqnximage, qcc/gcc_ntoaarch64le, host macOS + Linux container |
