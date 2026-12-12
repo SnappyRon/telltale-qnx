@@ -1,5 +1,32 @@
 # Telltale demo video
 
+## V5 · The Other Side of the Bridge
+
+See the [recording and camera notes](../../../docs/video/EDIT-v5-NOTES.md). This build replaces frames 0–499. It uses the original first 100 frames of the r2 Sharing capture in the illustrated bezel and stream-copies the approved v4 picture from frame 500 to the end. Leave `telltale-captions-v4.mp4` in the destination directory. The v4 instructions below can rebuild that source if needed.
+
+Run from this directory on macOS with Blender 5.3.1 and Metal, Python 3.11+, Swift with AppKit, FFmpeg with libx264 and ffprobe. The Swift renderer supplies the system-font texture before Blender runs. No external scene files or downloaded graphics are used.
+
+```bash
+dest="$HOME/Desktop/telltale-out"
+python3 build_v5.py --prepare
+
+# Six seconds at 480 x 270, 25 fps. Inspect frames-v5/lift-test.mp4 at normal speed.
+blender -b --factory-startup --python-exit-code 1 -P intro3d/bridge.py -- lift --test --samples 12
+python3 build_v5.py --test --dest "$dest"
+
+# Full size, EEVEE at 64 samples. The screen is the existing v4 bezel.
+blender -b --factory-startup --python-exit-code 1 -P intro3d/bridge.py -- lift
+blender -b --factory-startup --python-exit-code 1 -P intro3d/bridge.py -- map
+blender -b --factory-startup --python-exit-code 1 -P intro3d/scene.py -- screen
+
+python3 build_v5.py --dest "$dest"
+python3 review_v5.py "$dest"
+```
+
+The scene accepts a zero-based `--still N` or inclusive `--start N --end M` within a shot. The 150 lift frames and 79 map frames are in `out/v5/full/`. The map stays on the last rendered position for the rest of its 200 frames. Pass `--capture DIR` to the editor for a different r2 folder. The complete cue list is in `out/v5/cues.json`. The build defaults to `out/` for delivery when `--dest` is omitted.
+
+The reviewer checks encoded timestamps, colour tags, silent audio, both illustration labels, all opening captions, the amber line and the selected Sharing state. It compares decoded picture hashes and timestamps for the entire body against v4. It writes the indexed quarter-second contact sheet, transition frames and beat stills to `frames-v5/`.
+
 ## V4 · silent captions cut
 
 The [edit notes](../../../docs/video/EDIT-v4-NOTES.md) give the recording windows, source trims and review points. Use the **r2** recordings and console transcripts. The editor reads them from `~/Desktop/telltale-capture/r2`. All generated intermediates stay in the ignored `out/` directory. This build uses no voice files and always creates silent stereo AAC.

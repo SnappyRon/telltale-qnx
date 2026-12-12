@@ -9,17 +9,20 @@ import sys
 import bpy
 from mathutils import Vector
 
-parser = argparse.ArgumentParser()
-parser.add_argument('shot', choices=['street', 'link', 'lamp', 'screen'])
-parser.add_argument('--still', type=int)
-parser.add_argument('--samples', type=int, default=24)
-args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
-out = Path(__file__).resolve().parents[1] / 'out' / 'intro'
-out.mkdir(exist_ok=True, parents=True)
+# The v5 bridge imports the miniature workshop without starting a v4 render.
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('shot', choices=['street', 'link', 'lamp', 'screen'])
+    parser.add_argument('--still', type=int)
+    parser.add_argument('--samples', type=int, default=24)
+    args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
+    out = Path(__file__).resolve().parents[1] / 'out' / 'intro'
+    out.mkdir(exist_ok=True, parents=True)
+
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.render.engine = 'BLENDER_EEVEE'
-scene.eevee.taa_render_samples = args.samples
+scene.eevee.taa_render_samples = 64 if __name__ != "__main__" else args.samples
 scene.render.resolution_x, scene.render.resolution_y = 1920, 1080
 scene.render.resolution_percentage = 100
 scene.render.fps = 25
@@ -31,7 +34,8 @@ scene.view_settings.look = 'AgX - Medium High Contrast'
 scene.world = bpy.data.worlds.new('Twilight')
 scene.world.color = (.027, .041, .084)
 scene.frame_start = 1
-scene.frame_end = {"street": 100, "link": 200, "lamp": 25, "screen": 1}[args.shot]
+if __name__ == "__main__":
+    scene.frame_end = {"street": 100, "link": 200, "lamp": 25, "screen": 1}[args.shot]
 rng = random.Random(406)
 collection = scene.collection.objects
 
@@ -414,14 +418,15 @@ def cockpit():
                      .49,lamp,pivot)
 
 
-if args.shot in ('street', 'link'):
-    street()
-else:
-    cockpit()
-scene.render.filepath = str(out / (args.shot+'-####.png'))
-if args.still:
-    scene.frame_set(args.still)
-    scene.render.filepath = str(out / f'{args.shot}-{args.still:04}.png')
-    bpy.ops.render.render(write_still=True)
-else:
-    bpy.ops.render.render(animation=True)
+if __name__ == '__main__':
+    if args.shot in ('street', 'link'):
+        street()
+    else:
+        cockpit()
+    scene.render.filepath = str(out / (args.shot+'-####.png'))
+    if args.still:
+        scene.frame_set(args.still)
+        scene.render.filepath = str(out / f'{args.shot}-{args.still:04}.png')
+        bpy.ops.render.render(write_still=True)
+    else:
+        bpy.ops.render.render(animation=True)
