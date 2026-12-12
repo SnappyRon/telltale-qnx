@@ -81,7 +81,19 @@ correct insight              HTTP 200 {"accepted":true,"insight":{"id":"I1","sou
 wrong number                 HTTP 422 {"accepted":false,"reasons":["number '47' is not from a fact (use a placeholder)","word 'times' is not in the allowed vocabulary","insight could not be parsed to the end by the grammar (R4A-01)"]}
 ```
 
-These are referee fixtures. The optional external provider is separate, and no committed raw log of its live call was found at the reviewed baseline.
+These are referee fixtures. See the [separate live Gemini check](#live-gemini-call-and-qnx-readback).
+
+## Live Gemini call and QNX readback
+
+Google Gemini returned HTTP 200, QNX accepted the generated template, and the insight readback listed I1 as AI-sourced.
+
+Source `telltale/video/capture/evidence/I4-gemini-r2-beat8.log:3,29,31` at recording commit `ef0809a`. The last excerpt is the I1 object from the readback.
+
+```text
+[diag] gemini 200 {
+Insight accepted by QNX
+{"id":"I1","source":"ai","facts":"F1,F2,F3","text":"Telltale recorded 84 signed receipts for the cloud on 7 nights between midnight and 5 am. An unknown tag was seen on 13 trips across 4 days. An unknown device made 22 location requests.","verified":"numbers-and-receipts","synthetic":true,"evidence":"mixed","chain_head":146,"receipts":"#8-#109","stale":false,"ts_ms":1797047871833}
+```
 
 ## Local simulated SOS reply
 
