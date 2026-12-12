@@ -627,7 +627,7 @@ async function main() {
     // D8: pending wording (sub-line, body, demo note) and the Screen toggle label.
     const pendText = (await page.textContent('[data-testid="driver-view"]')) ?? '';
     for (const want of [
-      "Turning tracking back on needs the in-car control, so it can't be done through the car's app or web service.",
+      'Turning tracking back on waits for confirmation on the in-car control. This screen can only send the request.',
       'Confirm on the in-car control to resume.',
       'Demo: the QNX console stands in for the in-car control.',
     ]) {
@@ -957,13 +957,13 @@ async function main() {
       // D8 wording: same rule and words as the mode loosening.
       for (const want of [
         'Unblock requested',
-        "needs the in-car control, so it can't be done through the car's app or web service",
-        'Confirm on the in-car control to unblock it',
+        'Unblocking the port device waits for confirmation on the in-car control.',
+        'This screen can only send the request; until then it stays blocked.',
         'Demo: the QNX console stands in for the in-car control.',
       ]) {
         if (!driverPend.includes(want)) throw new Error(`W26/D8 FAIL: Driver OBD pending text lacks "${want}": "${driverPend}"`);
       }
-      console.log('[W26] OBD unblock held: {ok,pending}; device stays blocked; X-ray "held in locd" + Screen "Unblock requested · … needs the in-car control" (D8).');
+      console.log('[W26] OBD unblock held: {ok,pending}; device stays blocked; X-ray "held in locd" + Screen "Unblock requested · … waits for confirmation on the in-car control" (D8).');
 
       if (!externalTarget) {
         resetDemoState?.(false);

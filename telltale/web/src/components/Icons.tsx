@@ -237,7 +237,7 @@ export function PinIcon({ size = 13, className }: IconProps) {
   );
 }
 
-/** DQ W5: kernel-verified uid badge (replaces the platform 🛡 emoji, which is third-party glyph art). */
+/** DQ W5: QNX-reported uid badge (replaces the platform 🛡 emoji, which is third-party glyph art). */
 export function ShieldIcon({ size = 12, className }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">

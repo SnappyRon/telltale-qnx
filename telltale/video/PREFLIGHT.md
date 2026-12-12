@@ -38,6 +38,8 @@ Frames are in `preflight/`. Frames over 400 KB are gitignored and kept locally: 
 
 **Summary:** 9 PASS and 6 DIFF. None of the DIFFs blocks recording; each has a workaround below. The 2b and 6c headline text is the known "QNX-reported" copy fix.
 
+**Copy note (2026-12-12):** After this preflight run, the Beat 6a sub-line in `DriverView.tsx` was updated to *"Turning tracking back on waits for confirmation on the in-car control. This screen can only send the request."* (the table above preserves the text recorded during preflight).
+
 **SOS window:** the crash was at 19:18:09Z and the Take 2 reset at 19:18:44Z. Right after the reset, `/api/state` read `"sos_released":false`, so the reset clears the 60 s SOS window as the shot list expects.
 
 ## Command sequence that worked (for target A)
