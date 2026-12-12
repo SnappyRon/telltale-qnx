@@ -1,8 +1,8 @@
+import { DEFAULT_GEMINI_MODEL } from './config.js';
 import { ExplainerError } from './http.js';
 import { decodeTemplate, firstText, requestProvider, type Provider } from './provider.js';
 import { isRecord } from './types.js';
 
-const DEFAULT_MODEL = 'gemini-2.5-flash';
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
 
 export class GeminiClient implements Provider {
@@ -10,7 +10,7 @@ export class GeminiClient implements Provider {
 
   constructor(
     private readonly apiKey: string | undefined,
-    model = DEFAULT_MODEL,
+    model = DEFAULT_GEMINI_MODEL,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {
     if (!/^gemini-[a-z0-9][a-z0-9.-]*$/.test(model) || model.length > 80) {

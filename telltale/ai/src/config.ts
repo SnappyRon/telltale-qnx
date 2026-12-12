@@ -5,6 +5,8 @@ import { parseEnv } from 'node:util';
 import { ExplainerError } from './http.js';
 import type { AIConfig } from './types.js';
 
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
 export function resolveGeminiKey(
   env: NodeJS.ProcessEnv,
   readFile: (file: string, encoding: 'utf8') => string = readFileSync,
@@ -38,6 +40,6 @@ export function createConfigFromEnv(env: NodeJS.ProcessEnv): AIConfig {
     insightsUrl: env.INSIGHTS_URL || factsUrl,
     pollIntervalMs,
     provider,
-    geminiModel: env.GEMINI_MODEL,
+    geminiModel: env.GEMINI_MODEL ?? DEFAULT_GEMINI_MODEL,
   };
 }

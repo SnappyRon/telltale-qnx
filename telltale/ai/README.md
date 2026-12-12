@@ -14,7 +14,7 @@ Use Node.js 22+ and run `npm ci` and `npm run build` in `telltale/ai`. The defau
 | `EXPLAINER_PROVIDER` | `gemini` | Select `gemini` or `claude`. |
 | `GEMINI_API_KEY` | Read from the key file if unset | Gemini credential, supplied by the Operator. |
 | `GEMINI_ENV_FILE` | `~/.config/telltale/gemini.env` | Optional override for the dotenv file containing the `GEMINI_API_KEY` assignment. Keep the file outside Git and readable only by its owner. |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model identifier. |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model identifier. |
 | `ANTHROPIC_API_KEY` | Unset | Credential for the optional provider. |
 | `AI_MOCK` | `0` | Set to `1` for the offline fixture run. |
 
@@ -26,7 +26,7 @@ Missing keys, rate limits and transport failures leave the rules fallback availa
 
 Run `npm test`, `npm run typecheck` and `AI_MOCK=1 npm start`. Mock mode skips credential loading and all HTTP requests. It checks four canned templates locally and expects one accepted and three rejected (wrong number, unknown fact ID and coordinates). See [RESULTS-D10r3.md](RESULTS-D10r3.md) for the R4-aligned checks.
 
-After R4 merges and the Captain clears the target-B gate, seed a signed F1 fact and run `npm start -- --referee-fixtures` with the approved QNX origins and the target guard and lock in place. This mode calls only QNX, submits the same four fixtures directly to the referee, and exits successfully only when the expected case is accepted and the three invalid cases are rejected. Capture its output and QNX's corresponding verdicts in [RESULTS.md](RESULTS.md) for I1. The live gate and the Captain's single real provider run remain pending.
+After R4 merges and the Captain clears the target-B gate, seed a signed F1 fact and run `npm start -- --referee-fixtures` with the approved QNX origins and the target guard and lock in place. This mode calls only QNX, submits the same four fixtures directly to the referee, and exits successfully only when the expected case is accepted and the three invalid cases are rejected. Capture its output and QNX's corresponding verdicts in [RESULTS.md](RESULTS.md) for I1. In a separate live check on target C, the Captain confirmed that `gemini-3.5-flash-lite` returned HTTP 200 and the QNX referee accepted the insight.
 
 ## Third-party API disclosure
 
