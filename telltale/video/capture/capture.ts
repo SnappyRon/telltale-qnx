@@ -3,6 +3,9 @@
 //
 //   node telltale/video/capture/capture.ts take1   # prep + beats 1-5, then the Take 2 reset; stops
 //   node telltale/video/capture/capture.ts take2   # beats 6-9 (run after the real AI call)
+//   CAPTURE_ONLY=8 node telltale/video/capture/capture.ts take2
+//       # beat 8 retake (beat-8-r2.webm): opens the X-ray, writes READY-AI, waits for GO-AI (the
+//       # Captain's real AI call happens in between; this script never calls a provider), then records.
 //
 // - Headless local Chrome (channel "chrome"), 1920x1080. The context records the whole take
 //   (recordVideo -> takeN-full.webm); page.screencast records one clip per beat (beat-*.webm),
@@ -28,6 +31,9 @@ if (PHASE !== 'take1' && PHASE !== 'take2') {
   console.error('usage: capture.ts take1|take2');
   process.exit(2);
 }
+const ONLY8 = process.env.CAPTURE_ONLY === '8';
+if (process.env.CAPTURE_ONLY && !ONLY8) { console.error('CAPTURE_ONLY supports only 8'); process.exit(2); }
+const RUN = ONLY8 ? 'beat8-r2' : PHASE;
 const OUT = process.env.CAPTURE_OUT ?? path.join(os.homedir(), 'Desktop/telltale-capture');
 const ENV_FILE = path.join(ROOT, 'tools/qemu/target-c.env');
 const MAIN_ENV = '/Users/ronalbert/Personal Projects/QNX-hackathon/tools/qemu/target-c.env';
@@ -44,12 +50,15 @@ const guard = execFileSync('bash', ['-c',
 const [sshPort, httpPort, ...dirParts] = guard;
 const targetDir = dirParts.join(' ');
 if (sshPort !== '2224' || httpPort !== '9092') throw new Error(`REFUSE: target-c.env gave ${sshPort}/${httpPort}`);
-const owner = fs.readFileSync(path.join(targetDir, 'LOCK/owner'), 'utf8').trim();
-if (owner !== 'tt-qnx-principal-claude') throw new Error(`REFUSE: C LOCK owner is ${owner}`);
+// The beat-8 retake runs with C's lock released (the Captain makes the AI call meanwhile); it only
+// clicks the dashboard's own buttons. Every other run needs the lock held by this agent.
+const lockOwnerPath = path.join(targetDir, 'LOCK/owner');
+const owner = fs.existsSync(lockOwnerPath) ? fs.readFileSync(lockOwnerPath, 'utf8').trim() : '(no lock)';
+if (!ONLY8 && owner !== 'tt-qnx-principal-claude') throw new Error(`REFUSE: C LOCK owner is ${owner}`);
 
 fs.mkdirSync(OUT, { recursive: true });
 const utc = () => new Date().toISOString();
-const logPath = path.join(OUT, `capture-log-${PHASE}.jsonl`);
+const logPath = path.join(OUT, `capture-log-${RUN}.jsonl`);
 const log = (rec: Record<string, unknown>) => {
   fs.appendFileSync(logPath, JSON.stringify({ utc: utc(), ...rec }) + '\n');
   console.log(`${utc()} ${JSON.stringify(rec)}`);
@@ -71,7 +80,8 @@ function ssh(cmd: string): Promise<{ out: string; code: number; startUtc: string
 
 // ---- browser -----------------------------------------------------------------------------
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
-const context = await browser.newContext({ viewport: SIZE, recordVideo: { dir: OUT, size: SIZE } });
+// The retake waits up to 10 min for GO-AI, so it records only its screencast clip.
+const context = await browser.newContext(ONLY8 ? { viewport: SIZE } : { viewport: SIZE, recordVideo: { dir: OUT, size: SIZE } });
 const page = await context.newPage();
 const net: string[] = [];
 page.on('response', async (res: any) => {
@@ -83,7 +93,7 @@ page.on('response', async (res: any) => {
   const line = `${utc()} POST ${new URL(req.url()).pathname} ${req.postData()} [Origin: ${h['origin']}; ` +
     `Content-Type: ${h['content-type']}; X-Telltale-Driver: ${h['x-telltale-driver']}] -> ${res.status()} ${body}`;
   net.push(line);
-  fs.appendFileSync(path.join(OUT, `net-${PHASE}.log`), line + '\n');
+  fs.appendFileSync(path.join(OUT, `net-${RUN}.log`), line + '\n');
 });
 
 const text = (): Promise<string> => page.evaluate(() => document.body.innerText);
@@ -106,7 +116,7 @@ log({ step: 'page', chip: `LIVE · QNX · web ${SHA}`, state: await apiState() }
 await page.screencast.showActions({ cursor: 'pointer', duration: 500, style: { title: 'display:none' } });
 
 // ---- one clip per beat --------------------------------------------------------------------
-type Clip = { at: (s: number) => Promise<void>; mark: (what: string) => void; check: (label: string, want: string[]) => Promise<void>;
+type Clip = { off: () => string; at: (s: number) => Promise<void>; mark: (what: string) => void; check: (label: string, want: string[]) => Promise<void>;
   console: (cmd: string, file?: string) => Promise<{ out: string; code: number }> };
 
 async function beat(name: string, seconds: number, want: string[], body: (c: Clip) => Promise<void>) {
@@ -116,6 +126,7 @@ async function beat(name: string, seconds: number, want: string[], body: (c: Cli
   const marks: string[] = [];
   const consoleFiles = new Map<string, string[]>();
   const c: Clip = {
+    off,
     at: async (s) => { const d = t0 + s * 1000 - Date.now(); if (d > 0) await page.waitForTimeout(d); },
     mark: (what) => { marks.push(`+${off()} s ${what}`); },
     check: async (label, w) => {
@@ -204,8 +215,78 @@ if (PHASE === 'take1') {
   log({ step: 'take2 prep done', state: await apiState() });
 }
 
+// ---- Beat 8 retake (CAPTURE_ONLY=8) ------------------------------------------------------------
+if (PHASE === 'take2' && ONLY8) {
+  log({ step: 'beat8-r2 start', lock: owner, state: await apiState() });
+  await page.keyboard.press('x');
+  if (!(await waitText('WHO GETS YOUR LOCATION', 5000))) throw new Error('X-ray did not open');
+  await page.waitForTimeout(1500); // the view fade
+  await page.mouse.move(1400, 960);
+  const ready = path.join(OUT, 'READY-AI');
+  const go = path.join(OUT, 'GO-AI');
+  if (fs.existsSync(go)) fs.renameSync(go, `${go}.old-${Date.now()}`);
+  fs.writeFileSync(ready, `${utc()} X-ray open on ${BASE} (web ${SHA}); touch GO-AI to start recording beat-8-r2\n`);
+  log({ step: 'READY-AI written', path: ready });
+  const waitStart = Date.now();
+  while (!fs.existsSync(go)) {
+    if (Date.now() - waitStart > 10 * 60 * 1000) {
+      log({ step: 'GO-AI timeout after 10 min; nothing recorded' });
+      await browser.close();
+      process.exit(3);
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  log({ step: 'GO-AI seen', waitedS: ((Date.now() - waitStart) / 1000).toFixed(1) });
+
+  const SECONDS = 20;
+  const staleLog: string[] = [];
+  await beat('beat-8-r2', SECONDS, ['An AI answer was rejected before it reached the driver.', 'REJECTED · NEVER SHOWN', 'POST /api/insights → 422'], async (c) => {
+    // Stale monitor: the API flag and the on-screen provenance, every 200 ms, transitions only.
+    let aiId = '';
+    let lastApi = '', lastDom = '';
+    let running = true;
+    const monitor = (async () => {
+      while (running) {
+        try {
+          const j = await (await fetch(`${BASE}api/insights`)).json();
+          const ai = j.insights.find((i: any) => i.source === 'ai');
+          if (ai) aiId = ai.id;
+          const api = ai ? `${ai.id} stale:${ai.stale}` : 'no AI insight';
+          if (api !== lastApi) { staleLog.push(`+${c.off()} s ${utc()} API ${api}`); lastApi = api; }
+          const dom = aiId ? await page.evaluate((id: string) => {
+            const el = document.querySelector(`[data-insight-id="${id}"] [data-testid="insight-provenance"]`);
+            return el ? el.textContent!.trim() : 'row not shown';
+          }, aiId) : 'no AI row';
+          if (dom !== lastDom) { staleLog.push(`+${c.off()} s ${utc()} SCREEN "${dom}"`); lastDom = dom; }
+        } catch (e) { staleLog.push(`+${c.off()} s monitor error ${String(e).slice(0, 120)}`); }
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    })();
+    if (!(await waitText('1 AI ·', 4000))) {
+      c.mark('"1 AI ·" not on screen after 4 s; reloading');
+      await page.reload({ waitUntil: 'load' });
+      await page.keyboard.press('x');
+      await waitText('1 AI ·', 4000);
+    }
+    await c.check('accepted AI insight', ['1 AI ·']);
+    await c.at(1);
+    const row = page.locator('[data-testid="xray-insight-row"]', { has: page.locator('.ll-ai-src.is-ai') }).first();
+    await row.locator('button.ll-ai-text').click(); c.mark(`click AI row (${aiId}) -> full wording`);
+    const full = (await row.locator('button.ll-ai-text').textContent())?.trim() ?? '';
+    const prov = (await row.locator('[data-testid="insight-provenance"]').textContent())?.trim() ?? '';
+    c.mark(`AI row: "${prov}" / "${full}" -> ${/stale/.test(prov) ? 'STALE' : 'not stale'}`);
+    await c.at(4); await btn('Try a bad AI answer').click(); c.mark('click Try a bad AI answer');
+    await waitText('rejected before it reached', 3000); c.mark('headline shown');
+    await c.check('I1 next to the rejection', ['REJECTED · NEVER SHOWN', full.slice(0, 40)]);
+    await c.at(SECONDS - 0.1);
+    running = false;
+    await monitor;
+  });
+  log({ step: 'stale timeline (beat-8-r2.webm offsets)', staleLog });
+}
+
 // ---- Take 2 ---------------------------------------------------------------------------------
-if (PHASE === 'take2') {
+if (PHASE === 'take2' && !ONLY8) {
   const ins = await (await fetch(`${BASE}api/insights`)).json();
   const ai = ins.insights.filter((i: any) => i.source === 'ai');
   log({ step: 'take2 start', state: await apiState(), aiInsights: ai.map((i: any) => ({ id: i.id, text: i.text, stale: i.stale })) });
@@ -252,5 +333,6 @@ if (PHASE === 'take2') {
 const video = page.video();
 await context.close();
 if (video) await video.saveAs(path.join(OUT, `${PHASE}-full.webm`)).then(() => video.delete());
+if (ONLY8) fs.rmSync(path.join(OUT, 'READY-AI'), { force: true });
 await browser.close();
-log({ step: 'done', phase: PHASE, posts: net.length });
+log({ step: 'done', phase: RUN, posts: net.length });

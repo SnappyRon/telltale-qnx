@@ -162,6 +162,55 @@ returned 422. All 4 carried `Origin: http://localhost:9092` and `X-Telltale-Driv
    30 s. No POST was sent, and the mode stayed Unfollow with nothing pending. The duration was set to
    500 ms, and every recorded action then took about 0.9 s.
 
+## Beat 8 retake: `beat-8-r2.webm` (2026-12-12, build 95ad633)
+
+The retake was needed because I1 showed "· stale" in Take 2's beat 8 (DIFF 1). `beat-8.webm` is kept.
+
+**Prep** (`deploy-c-r2.log`), with C's lock held from 02:32:15 to 02:34:08Z:
+
+| Step | Result |
+|---|---|
+| Build from a detached worktree of 95ad633 | 0 diagnostics, exit 0 |
+| `deploy.sh --stop`, then archive | Moved to `/data/telltale/archive-video-r2-pre-1797042765` |
+| `TT_RELEASE=1 deploy.sh` | Exit 0. The chip reads `dashboard build 95ad633`. |
+| `ttctl seed-week`, first try | `Resource temporarily unavailable`, exit 2. locd returns EAGAIN until it has a valid GNSS fix, which it did not have just after the start. |
+| `ttctl seed-week`, retry | Exit 0 |
+| Check state | Insights R1, R2, R3 (rules only). Mode Unfollow, nothing pending, `sos_released:false`. |
+
+The lock was released before the capture. During the capture the target received only the page's own reads
+and one POST.
+
+**Run** (`CAPTURE_ONLY=8 CAPTURE_SHA=95ad633 … capture.ts take2`, log `capture-log-beat8-r2.jsonl`):
+
+| UTC | Step |
+|---|---|
+| 02:35:13.666 | X-ray open, READY-AI written |
+| 02:35:15.284 | GO-AI seen, after the Captain's real Gemini call. This script made no provider call. |
+
+The clip started at 02:35:15.286 and is 21.4 s long, 1920×1080 at 25 fps.
+
+| Offset | What happens / what is on screen |
+|---|---|
+| +0.32 | Seen: "1 AI ·", in the pipeline row "✓ 4 shown ✕ 0 rejected · 1 AI · 3 rules". While a row is open the pipeline row is hidden; it returns with the rejection. |
+| +0.46 | I1's row is on screen: "I1 · F1+F2+F3 · #6–#107 · head 112 · synthetic", not stale |
+| +1.54 | Click on I1, which opens the full wording: "Telltale recorded 84 signed receipts for the cloud on 7 nights between midnight and 5 am (receipts #6 to #107). An unknown tag was seen on 12 trips across 4 days. An unknown device made 15 location requests." |
+| +4.54 | Click **Try a bad AI answer**. `POST /api/insights` returned 422 (`net-beat8-r2.log`). |
+| +4.64 | "An AI answer was rejected before it reached the driver." and "REJECTED · NEVER SHOWN" appear next to I1's open wording |
+| +5.24 | The API reports I1 `stale:true` (02:35:20.522) |
+| **+5.65** | The screen shows "I1 · … · synthetic · **stale**" (02:35:20.932). It stays stale until the end of the clip. |
+| +20.0 | Seen: "An AI answer was rejected before it reached the driver.", "REJECTED · NEVER SHOWN", "POST /api/insights → 422" |
+
+**Editor:** cut beat-8-r2 before **+5.6 s**. These are the usable stretches:
+
+| Stretch | What is on screen |
+|---|---|
+| +1.6 to +5.6 s (about 4 s) | I1's full wording, with no stale tag |
+| +4.7 to +5.6 s (about 1 s) | I1's full wording and the rejection card side by side, with no stale tag |
+
+The live F2/F3 counts in the left rail move during the clip. F3 reads 15 req at +3 s, which matches the
+wording, and 16 req at +5.2 s. The cause is the same as in DIFF 1: I1 cites F2 and F3, which are live
+simulator counters.
+
 ## C left clean (`c-left-clean.log`)
 
 | UTC | Step | Result |
