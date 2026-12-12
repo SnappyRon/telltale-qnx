@@ -1,0 +1,32 @@
+# Captain's real Gemini call for beat 8 r2 full re-record, 2026-12-12T03:57:51Z, default model from main 50bbd94
+[diag] GET /api/facts 200
+[diag] gemini 200 {
+  "candidates": [
+    {
+      "content": {
+        "parts": [
+          {
+            "text": "{\n  \"text\": \"Telltale recorded {F1.count} for the cloud on {F1.nights} between {F1.window_start_h} and {F1.window_end_h}. An unknown tag was seen on {F2.trips} across {F2.days}. An unknown device made {F3.requests}.\"\n}",
+            "thoughtSignature": "EqQBCqEBAVjVB3svenIkiBlpcDiEcT6wqEA0bY/ss1TCXm9QEd9Tq5LXmXV5lJCUivXOTTlGw2lT5IyNiKeQNFcdj9yWNF9O2F0UpJuaBMBJfBhSdUwpr7+pFkart77cMSpuSZoN2+8mOsqUkjzh5U+F3M7KlYPWoSeDX2Tn+S/G9sH89neEJZvuAIuf+4X0x8B0Lh6Vw8GDLfSzclC5VpXFUX6AUB8="
+          }
+        ],
+        "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 599,
+    "candidatesTokenCount": 82,
+    "totalTokenCount": 681,
+    "promptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 599
+  
+[diag] POST /api/insights 200
+Insight accepted by QNX
+# GO-AI touched 2026-12-12T03:57:52.3NZ
+{"insights":[{"id":"R1","source":"rules","facts":"F1","text":"Rule-based summary (synthetic demo week): Telltale recorded 84 signed receipts for the cloud service on 7 nights between midnight and 5 am (receipts #8 to #109).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":146,"receipts":"#8-#109","stale":false,"ts_ms":1797047868852},{"id":"R2","source":"rules","facts":"F2","text":"Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag (unknown-1) was seen on 13 trips over 4 days.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":146,"receipts":"","stale":false,"ts_ms":1797047868852},{"id":"R3","source":"rules","facts":"F3","text":"Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid 271) made 22 location requests; status: blocked.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":146,"receipts":"","stale":false,"ts_ms":1797047868852},{"id":"I1","source":"ai","facts":"F1,F2,F3","text":"Telltale recorded 84 signed receipts for the cloud on 7 nights between midnight and 5 am. An unknown tag was seen on 13 trips across 4 days. An unknown device made 22 location requests.","verified":"numbers-and-receipts","synthetic":true,"evidence":"mixed","chain_head":146,"receipts":"#8-#109","stale":false,"ts_ms":1797047871833}]}
+[exited with code 0]
