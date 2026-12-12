@@ -180,7 +180,7 @@ Then open `http://localhost:8088` in a browser.
 - **Simulated Emergency SOS**: Crash-triggered SOS delivery is a local simulated client (`tt_client sos`) receiving the fix over QNX IPC inside the QEMU target, not an external cellular eCall dispatch.
 - **Emulated QEMU timings**: Measured crash-to-SOS and supervisor-recovery timings come from `qemu-system-aarch64` with TCG software emulation, not bare-metal automotive silicon.
 - **Prototype scope:** Telltale is for demonstration and evaluation in QEMU.
-- **Bounded AI wording**: QNX referees candidate AI wording. The optional Google Gemini API integration is pending the authorized live check. Only counts and fixed labels are sent in the planned integration. Free-tier prompts may be used by the provider. QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
+- **Bounded AI wording**: QNX referees candidate AI wording. The optional host explainer uses the Google Gemini API with `gemini-3.5-flash-lite` by default. Only counts and fixed labels are sent. Free-tier prompts may be used by the provider. QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
 - **AI-assisted development disclosure**: AI coding assistants were used during development under the entrant's direction for code generation, review, and documentation; all design decisions and verification remain the entrant's own work.
 
 ---

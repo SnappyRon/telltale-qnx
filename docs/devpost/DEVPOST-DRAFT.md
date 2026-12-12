@@ -77,7 +77,7 @@ Telltale is a simulated in-vehicle location-privacy prototype running natively o
 - QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
 - `tt_detect` exposes structured facts without raw GPS coordinates at `GET /api/facts`.
 - `POST /api/insights` hands a candidate explanation to `tt_httpd`, which writes it to `/dev/detect-verify` and reads the verdict. Inside `tt_detect`, a compiled ASCII vocabulary allow-list and positive clause grammar (`g_check()`) reject invented numbers, disallowed words, present-tense claims, or non-grammar clauses fail-closed (`422`). Cloud-receipt sentences must use receipt-level wording — **`Telltale recorded N signed receipts for the cloud on N nights (from receipt #N).`** (never `"The cloud received/read …"`, because a signed receipt proves Telltale recorded a cloud read rather than delivery) — while a separate `uid 291` verifier child isolates the HMAC key from input parsing.
-- The live demo uses a canned candidate (`BAD_AI_ANSWER_TEMPLATE` in `telltale/web/src/App.tsx:783–794`) for the "Try a bad AI answer" rejection and the QNX deterministic rules fallback (`source: "rules"`, using the same `Telltale recorded … for the cloud …` form). The optional host-side Google Gemini API integration is pending its authorized live check; it sends only counts with fixed fact and placeholder labels, and free-tier prompts may be used by the provider.
+- The live demo uses a canned candidate (`BAD_AI_ANSWER_TEMPLATE` in `telltale/web/src/App.tsx:783–794`) for the "Try a bad AI answer" rejection and the QNX deterministic rules fallback (`source: "rules"`, using the same `Telltale recorded … for the cloud …` form). The optional host-side Google Gemini API integration defaults to `gemini-3.5-flash-lite`. It sends only counts with fixed fact and placeholder labels. Free-tier prompts may be used by the provider.
 
 ---
 
@@ -124,7 +124,7 @@ Telltale is a simulated in-vehicle location-privacy prototype running natively o
 - QEMU (`aarch64` virt) & `mkqnximage`
 - TypeScript, Preact, Vite, HTML5, CSS3, Server-Sent Events (SSE), SVG
 - Node.js 24+ (contract validator, local mock server, Playwright verification)
-- Google Gemini API (optional host-side explainer, pending authorized live check; counts and fixed labels only, QNX rules fallback)
+- Google Gemini API (optional host-side explainer, default model `gemini-3.5-flash-lite`, counts and fixed labels only, QNX rules fallback)
 - SIL OFL 1.1 self-hosted fonts (Barlow, Barlow Condensed, JetBrains Mono)
 
 ---
@@ -133,6 +133,6 @@ Telltale is a simulated in-vehicle location-privacy prototype running natively o
 
 - **Simulated inputs & emulated timings:** All GNSS, Bluetooth (BLE), diagnostic-port (OBD), Emergency SOS (simulated), and airbag crash inputs are simulated; 7-day history data is synthetic; all microsecond/millisecond timings are measured in QEMU `(emulated)` and are not hardware or safety claims.
 - **Trust model:** The dashboard can request more sharing. QNX holds the request for up to 15 seconds and requires confirmation from its UID-205 console control. Trusted root can run that control.
-- **External AI API disclosure:** The live demo uses a canned candidate and the QNX rules fallback. The optional host-side Google Gemini API integration is pending its authorized live check. It sends only counts with fixed fact and placeholder labels. Free-tier prompts may be used by the provider. No provider logos or studio interfaces appear in the UI or video.
+- **External AI API disclosure:** The live demo uses a canned candidate and the QNX rules fallback. The optional host-side Google Gemini API integration defaults to `gemini-3.5-flash-lite`. It sends only counts with fixed fact and placeholder labels. Free-tier prompts may be used by the provider. No provider logos or studio interfaces appear in the UI or video.
 - **Prior art:** Built with awareness of prior work in automaker privacy modes, US10531341B1, US12696094, and IETF DULT.
 - **Licenses, third-party notices & AI-assisted development:** AI coding assistants were used during development under the entrant's direction, architecture decisions, and verification on QNX 8.0. Original Telltale code and artwork are released under MIT ([LICENSE](<REPO_URL>/blob/main/LICENSE)). Third-party libraries, self-hosted OFL fonts, and Apache-2.0 QEMU tooling adaptations are credited separately in [THIRD_PARTY_NOTICES.md](<REPO_URL>/blob/main/telltale/web/THIRD_PARTY_NOTICES.md) and [README.md](<REPO_URL>/blob/main/README.md) and retain their own licenses.

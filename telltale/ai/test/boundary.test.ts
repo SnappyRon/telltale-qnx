@@ -47,11 +47,16 @@ function typedError(code: ExplainerError['code']) {
   };
 }
 
+test('Gemini config defaults to 3.5 Flash-Lite and preserves the environment override', () => {
+  assert.equal(createConfigFromEnv({}).geminiModel, 'gemini-3.5-flash-lite');
+  assert.equal(createConfigFromEnv({ GEMINI_MODEL: 'gemini-fixture' }).geminiModel, 'gemini-fixture');
+});
+
 test('Gemini stores the fake key only in its header and requests structured low-temperature JSON', async () => {
   const client = new GeminiClient(fakeKey, undefined, async (url, init) => {
     assertNoSecret(String(url));
     assertNoSecret(String(init?.body));
-    assert.equal(String(url), 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent');
+    assert.equal(String(url), 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
     assert.equal(init?.method, 'POST');
     assert.equal(init?.redirect, 'manual');
     assert.ok(new Headers(init?.headers).get('x-goog-api-key') === fakeKey);
@@ -289,7 +294,7 @@ test('a fake credential revealed only after normalization is withheld from QNX a
   const log = t.mock.method(console, 'log', () => {});
   const errors = t.mock.method(console, 'error', () => {});
   const requests: string[] = [];
-  const geminiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+  const geminiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
   const service = new AiExplainerService({ ...config, geminiApiKey: echoKey }, async url => {
     requests.push(String(url));
     if (String(url) === config.factsUrl + '/api/facts') return Response.json({ facts: [f1, f2] });
@@ -307,7 +312,7 @@ test('a fake credential revealed only after normalization is withheld from QNX a
 test('the CLI fatal handler prints fixed errors for typed and unexpected failures', () => {
   for (const [model, expected] of [
     ['invalid/' + fakeKey, 'invalid explainer configuration'],
-    ['gemini-2.5-flash', 'unexpected failure'],
+    ['gemini-3.5-flash-lite', 'unexpected failure'],
   ]) {
     const preload = [
       'Object.defineProperty(globalThis, "fetch", { get() {',
