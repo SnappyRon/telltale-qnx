@@ -19,28 +19,28 @@ Words in *italics* are stressed. Pronunciation: **QNX** = "Q-N-X"; **QEMU** = "K
 *On screen: QNX console with the running processes, then the Telltale screen.*
 
 > A car's location can be used to *follow* someone.
-> In this demo, several clients ask for location. Telltale runs live on *QNX 8.0* in QEMU, where separate processes and QNX device paths control who gets access.
-> The sensor inputs in this demo are *simulated*.
+> Telltale runs live on *QNX 8.0*, in QEMU, as separate processes. Its *guardian* decides which clients get location, through QNX device paths.
+> The sensor inputs here are *simulated*.
 
 ### Beat 2 · 0:20–0:40 (max 20 s)
 *On screen: Discovery findings, then the QNX X-ray blocking the unknown port device.*
 
 > First, discovery. In this simulation, Telltale flags a Bluetooth tag seen across trips, and a dongle on the diagnostic port asking for location.
-> QNX reports each caller's *user ID*. We click Block, and the demo dongle is *blocked*.
+> QNX reports each caller's *user ID*, so we *block* that one dongle.
 
 ### Beat 3 · 0:40–1:05 (max 25 s)
 *On screen: Unfollow is switched on; the X-ray shows the refused connection and retries.*
 
 > Now, *Unfollow*. It cuts off the demo cloud.
-> Navigation stays exact, and the insurer gets speed data only. This Unfollow window shows *zero* cloud disclosures.
-> The already-open cloud handle is *refused*, and the guardian refuses the demo client's retries.
+> Navigation stays exact; the insurer gets speed only. Since Unfollow began, *zero* locations have been sent to the demo cloud.
+> Even the connection the cloud already had open is *refused*, and when the demo client retries, the guardian keeps refusing.
 
 ### Beat 4 · 1:05–1:30 (max 25 s)
 *On screen: Crash pulse; the SOS lane turns red; the cloud stays cut off.*
 
 > But what about a *crash*?
-> The crash process sends a *high-priority* QNX pulse. The guardian gives the local simulated SOS client the exact fix, while the demo cloud *stays* cut off.
-> These timings come from QEMU, so they're labelled *emulated*.
+> The crash process sends a *high-priority* QNX pulse, and the guardian gives the simulated SOS client the exact fix. The timings on screen come from QEMU, so they're labelled *emulated*.
+> And the demo cloud? It *stays* cut off.
 
 ### Beat 5 · 1:30–1:50 (max 20 s)
 *On screen: the guardian is killed and restarts, still in Unfollow.*
@@ -52,7 +52,7 @@ Words in *italics* are stressed. Pronunciation: **QNX** = "Q-N-X"; **QEMU** = "K
 *On screen: Sharing is requested and held; the app's user is refused; the in-car control confirms.*
 
 > Turning sharing back on is different. The request is *held*.
-> The dashboard's identity, user 200, is *refused*. The in-car console, user 205, confirms it.
+> The dashboard's identity, user 200, is *refused*. The in-car control, user 205, confirms it.
 
 ### Beat 7 · 2:04–2:24 (max 20 s)
 *On screen: Verify chain; then the tamper test on a copy.*
@@ -60,10 +60,10 @@ Words in *italics* are stressed. Pronunciation: **QNX** = "Q-N-X"; **QEMU** = "K
 > Telltale *signs* its disclosure records and mode changes. Here, the live chain verifies.
 > Now we edit one byte in a *copy* of the log, and the verifier points to the *exact* entry. The live log is untouched.
 
-### Beat 8 · 2:24–2:42 (max 18 s)
+### Beat 8 · 2:24–2:44 (max 20 s)
 *On screen: the AI referee rejects a bad AI answer.*
 
-> Telltale can explain its findings with AI, but QNX checks the wording first. Here, QNX rejects a bad canned answer *live*.
+> Telltale can explain its findings with AI. Here, we send a bad test answer, and QNX rejects it, *live*.
 > QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
 
 (Read the last sentence exactly as written. It is the approved claim.)
