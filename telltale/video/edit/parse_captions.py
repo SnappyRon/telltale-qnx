@@ -99,12 +99,12 @@ V3_CUES = [
     (7, 124.2, 128.8, "top",    "Now we edit one byte in a copy of the log,"),
     (7, 129.0, 134.2, "top",    "and the verifier points to the exact entry. The live log is untouched."),
 
-    # Beat 8 (134.7 - 145.2, 10.5 s): 4 s red rejected -> straight cut -> 6.5 s steady I1 close-up (VOICEOVER.md 1e815f4)
+    # Beat 8 (134.7 - 149.7, 15.0 s): 4 s red rejected -> straight cut -> 11 s steady I1 close-up (VOICEOVER.md 1e815f4)
     (8, 134.9, 138.6, "top",    "QNX rejects our bad test answer. A real Gemini answer passes."),
-    (8, 138.7, 145.0, "top",    "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown."),
+    (8, 138.7, 149.3, "top",    "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown."),
 
-    # Beat 9 (145.2 - 149.2): duplicate 'Open source, MIT licensed.' cue dropped per review A6
-    (9, 145.5, 148.9, "bottom", "Telltale: location privacy you can check, built on QNX."),
+    # Beat 9 (149.7 - 155.7, 6.0 s): duplicate 'Open source, MIT licensed.' cue dropped per review A6
+    (9, 149.9, 155.2, "bottom", "Telltale: location privacy you can check, built on QNX."),
 ]
 
 

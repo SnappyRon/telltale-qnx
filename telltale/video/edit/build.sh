@@ -257,39 +257,39 @@ ffmpeg -y -hide_banner -loglevel error \
   -filter_complex "[0:v]trim=1.0:12.0,setpts=PTS-STARTPTS,fps=25,${ZP_Z8},drawbox=x=20:y=820:w=475:h=160:color=0xF5A623:t=4:enable='between(t,1.8,3.3)'[base];[base][1:v]overlay=0:0:eof_action=repeat:shortest=0:enable='between(t,5.7,10.2)',setsar=1[v]" \
   -map "[v]" -t 11.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-7b.mp4"
 
-# Beat 8: 4.0 s red rejected candidate -> straight cut -> 6.5 s steady close-up on I1 row (boxed + Gemini badge)
+# Beat 8: 4.0 s red rejected candidate -> straight cut -> 11.0 s steady close-up on I1 row (boxed + Gemini badge)
 B8_CLIP="$(find_clip 8)"
 "$RENDERER" badge 828 462 52D98F "Gemini answer · accepted by QNX" "$WORK_DIR/gemini_badge.png" 17
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B8_CLIP" -i "$WORK_DIR/gemini_badge.png" \
-  -filter_complex "[0:v]trim=3.0:7.0,setpts=PTS-STARTPTS,fps=25,crop=1000:562:760:517,scale=1920:1080:flags=lanczos,drawbox=x=428:y=391:w=907:h=312:color=0xF5A623:t=4:enable='between(t,0.4,2.0)',setsar=1[b8a];[0:v]trim=9.5:16.0,setpts=PTS-STARTPTS,fps=25,crop=1024:576:376:474,scale=1920:1080:flags=lanczos,drawbox=x=24:y=454:w=1110:h=168:color=0xF5A623:t=4[b8b_box];[b8b_box][1:v]overlay=0:0:eof_action=repeat:shortest=0,setsar=1[b8b];[b8a][b8b]concat=n=2:v=1:a=0[v]" \
-  -map "[v]" -t 10.5 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-8.mp4"
+  -filter_complex "[0:v]trim=3.0:7.0,setpts=PTS-STARTPTS,fps=25,crop=1000:562:760:517,scale=1920:1080:flags=lanczos,drawbox=x=428:y=391:w=907:h=312:color=0xF5A623:t=4:enable='between(t,0.4,2.0)',setsar=1[b8a];[0:v]trim=9.5:16.0,setpts=PTS-STARTPTS,fps=25,tpad=stop_mode=clone:stop_duration=4.5,trim=0:11.0,setpts=PTS-STARTPTS,crop=1024:576:376:474,scale=1920:1080:flags=lanczos,drawbox=x=24:y=454:w=1110:h=168:color=0xF5A623:t=4[b8b_box];[b8b_box][1:v]overlay=0:0:eof_action=repeat:shortest=0,setsar=1[b8b];[b8a][b8b]concat=n=2:v=1:a=0[v]" \
+  -map "[v]" -t 15.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-8.mp4"
 
-# Join 7b (11.0 s) -> 8 (10.5 s) with 0.3 s cross-fade = 21.2 s combined (2:04.0 - 2:25.2)
+# Join 7b (11.0 s) -> 8 (15.0 s) with 0.3 s cross-fade = 25.7 s combined (2:04.0 - 2:29.7)
 ffmpeg -y -hide_banner -loglevel error \
   -i "$WORK_DIR/seg-7b.mp4" -i "$WORK_DIR/seg-8.mp4" \
   -filter_complex "[0:v][1:v]xfade=transition=fade:duration=0.3:offset=10.7,setsar=1[v]" \
-  -map "[v]" -t 21.2 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-7b-8.mp4"
+  -map "[v]" -t 25.7 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-7b-8.mp4"
 add_seg "$WORK_DIR/seg-7b-8.mp4"
-echo "  beat-7b+8: 21.2s (124-145.2 Z8 + tamper sbs 4.5s, 0.3s xfade, 4s rejected -> straight cut -> 6.5s I1 boxed + Gemini badge)"
+echo "  beat-7b+8: 25.7s (124-149.7 Z8 + tamper sbs 4.5s, 0.3s xfade, 4s rejected -> straight cut -> 11s I1 boxed + Gemini badge)"
 
-# ---- Beat 9 (2:42.7 - 2:46.7, 4.0 s: delogo cursor over footer + 0.4 s fade-out) ----
+# ---- Beat 9 (2:29.7 - 2:35.7, 6.0 s: delogo cursor over footer + 0.4 s fade-out) ----
 B9_CLIP="$(find_clip 9)"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B9_CLIP" \
-  -vf "trim=1.65:5.65,setpts=PTS-STARTPTS,fps=25,delogo=x=1640:y=1045:w=40:h=30:enable='between(t,0,4)',fade=t=out:st=3.6:d=0.4:color=0x0B0E11,setsar=1" \
-  -t 4.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-9.mp4"
+  -vf "trim=1.65:5.65,setpts=PTS-STARTPTS,fps=25,tpad=stop_mode=clone:stop_duration=2.0,trim=0:6.0,setpts=PTS-STARTPTS,delogo=x=1640:y=1045:w=40:h=30:enable='between(t,0,6)',fade=t=out:st=5.6:d=0.4:color=0x0B0E11,setsar=1" \
+  -t 6.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-9.mp4"
 add_seg "$WORK_DIR/seg-9.mp4"
-echo "  beat-9: 4.0s (162.7-166.7 Screen close + cursor delogo + fade-out)"
+echo "  beat-9: 6.0s (149.7-155.7 Screen close + cursor delogo + fade-out)"
 
-# ---- End card (2:46.7 - 2:50.7, 4.0 s: 0.5 s fade-in, duplicate caption dropped) ----
+# ---- End card (2:35.7 - 2:41.7, 6.0 s: 0.5 s fade-in, duplicate caption dropped) ----
 "$RENDERER" endcard "$REPO_URL" "$WORK_DIR/endcard.png"
 ffmpeg -y -hide_banner -loglevel error \
-  -loop 1 -t 4.0 -i "$WORK_DIR/endcard.png" \
+  -loop 1 -t 6.0 -i "$WORK_DIR/endcard.png" \
   -vf "fps=25,scale=1920:1080,fade=t=in:st=0:d=0.5:color=0x0B0E11,setsar=1" \
-  -t 4.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-endcard.mp4"
+  -t 6.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-endcard.mp4"
 add_seg "$WORK_DIR/seg-endcard.mp4"
-echo "  endcard: 4.0s (166.7-170.7 dark MIT card + 0.5s fade-in, total 170.7s = 2:50.7)"
+echo "  endcard: 6.0s (155.7-161.7 dark MIT card + 0.5s fade-in, total ~161.7s = 2:41.7)"
 
 # Concatenate all segments cleanly via concat filter (eliminates any xfade/zoompan timescale drift)
 BASE_VIDEO="$WORK_DIR/base_video.mp4"
