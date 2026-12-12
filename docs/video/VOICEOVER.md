@@ -28,11 +28,11 @@ Words in *italics* are stressed. Pronunciation: **QNX** = "Q-N-X"; **QEMU** = "K
 > *It* runs live on *QNX 8.0*, in QEMU, as separate processes. Its *guardian* decides which clients get location, through QNX device paths.
 > The sensor inputs here are *simulated*.
 
-### Beat 2 · 0:20–0:40 (max 20 s)
+### Beat 2 · 0:20–0:32 (max 12 s)
 *On screen: Discovery findings, then the QNX X-ray blocking the unknown port device.*
 
-> First, discovery. In this simulation, Telltale flags a Bluetooth tag seen across trips, and a dongle on the diagnostic port asking for location.
-> QNX reports each caller's *user ID*, so we *block* that one dongle.
+> First, discovery. Telltale flags a simulated tag and a port dongle asking for location.
+> QNX reports each caller's *user ID*, so we *block* that dongle.
 
 ### Beat 3 · 0:40–1:05 (max 25 s)
 *On screen: Unfollow is switched on; the X-ray shows the refused connection and retries.*
@@ -69,7 +69,7 @@ Words in *italics* are stressed. Pronunciation: **QNX** = "Q-N-X"; **QEMU** = "K
 ### Beat 8 · 2:24–2:44 (max 20 s)
 *On screen: the AI referee rejects a bad AI answer.*
 
-> Telltale can explain its findings with AI. Here, we send a bad test answer, and QNX rejects it, *live*.
+> QNX *rejects* our bad test answer. A *real* Gemini answer passes.
 > QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
 
 (Read the last sentence exactly as written. It is the approved claim.)
