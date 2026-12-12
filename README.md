@@ -1,6 +1,32 @@
 # Telltale
 
-Telltale is a simulated in-vehicle location-privacy prototype built on **QNX Neutrino 8.0**. Instead of trusting connected-car apps, cloud telematics, or aftermarket port devices to honour a privacy toggle, Telltale places QNX resource managers in front of vehicle location, OBD-II, and Bluetooth scan data — enforcing privacy modes by the caller's UID as reported by QNX, recording signed disclosure leases, refusal summaries, mode changes, and request outcomes in a tamper-evident HMAC-SHA256 ledger, requiring an in-car confirmation step before privacy can be loosened, and preserving fixed-priority crash IPC and simulated SOS release.
+Connected-car location access can be misused to follow someone. Telltale is a QNX 8.0 prototype that shows where simulated vehicle data goes and lets the driver cut off the simulated carmaker client with Unfollow. Signed records show what Telltale recorded during that Unfollow window, and a separate local simulated SOS client can still receive a fix after a crash signal.
+
+![Telltale dashboard in Sharing mode with simulated data](telltale/web/screenshots/01-sharing.png)
+
+*Screen view with mock data.*
+
+**Demo video** `<VIDEO_URL>`
+
+## Problem and potential impact
+
+Abusive partners have used connected-car apps to track victims. [Kashmir Hill, “Your Car Is Tracking You. Abusive Partners May Be, Too.”, The New York Times, December 31, 2023](https://www.nytimes.com/2023/12/31/technology/car-trackers-gps-abuse.html).
+
+California SB 1394, signed September 27, 2024 (Chapter 655, Statutes of 2024), requires covered automakers to provide an in-vehicle way to immediately disable connected-vehicle location access. SB 719 (2026) later revised the implementation timeline. [SB 1394](https://leginfo.legislature.ca.gov/faces/billNavClient.xhtml?bill_id=202320240SB1394), [SB 719](https://leginfo.legislature.ca.gov/faces/billNavClient.xhtml?bill_id=202520260SB719).
+
+An in-car disable control could help carmakers address those requirements and earn drivers’ trust.
+
+A telltale is a dashboard warning lamp.
+
+### Code tour and on-target evidence
+
+| QNX code | Test evidence |
+| --- | --- |
+| [`locd.c:attach_devices()`](telltale/qnx/src/locd.c#L1701) attaches the `/dev/location` resource manager | [Held cloud descriptor refused and in-car console confirmation](docs/evidence/PUBLIC-EVIDENCE.md#held-descriptor-and-console-confirmation) |
+| [`ipc.c:tt_client_uid()`](telltale/qnx/src/ipc.c#L7) gets caller identity using `ConnectClientInfo()` | [50 refused simulated cloud retries](docs/evidence/PUBLIC-EVIDENCE.md#sub-millisecond-sos-and-separate-retry-test) |
+| [`locd.c:release_sos()`](telltale/qnx/src/locd.c#L1473) releases the simulated SOS fix and samples `ClockCycles()` | [Emulated crash-to-SOS timings](docs/evidence/PUBLIC-EVIDENCE.md#crash-pulse-timing-trace) |
+| [`tt_super.c:arm_death_pulses()`](telltale/qnx/src/tt_super.c#L753) subscribes to QNX process-death pulses | [40 emulated guardian restart measurements](docs/evidence/PUBLIC-EVIDENCE.md#guardian-recovery-across-40-restarts) |
+| [`detect.c:g_check()`](telltale/qnx/src/detect.c#L976) checks explanation grammar and fact values on QNX | [QNX rejection and acceptance of referee fixtures](docs/evidence/PUBLIC-EVIDENCE.md#referee-acceptance-and-rejection) |
 
 - **QNX version:** QNX Neutrino 8.0 (QNX SDP 8.0, QNX Everywhere non-commercial license)
 - **Target:** QEMU `aarch64le` (`qemu-system-aarch64`, TCG software emulation) via `mkqnximage`
@@ -20,7 +46,7 @@ Telltale is a simulated in-vehicle location-privacy prototype built on **QNX Neu
   - An OBD-II gateway (`/dev/obd`) mediates port queries by OS-checked caller UID, flags unknown dongles requesting GPS data, and accepts `block` from the dashboard service (UID 200) or trusted root. The dashboard requests unblock through the confirmation flow. Direct gateway unblock requires trusted root.
   - A dedicated pattern detector (`tt_detect`) exposes structured facts (`/dev/detect`) — combining verified ledger facts with BLE and OBD simulator counters — and accepted insights (`/dev/detect-insights`) for the driver UI.
 - **In-car confirmation**: Tightening privacy takes effect immediately. Loosening privacy (for example, moving from `Unfollow` to `Discreet` or `Sharing`, or unblocking a blocked OBD device) is held pending for 15 seconds and only commits when confirmed from the in-car console control (`TT_HMI`, OS-checked effective UID 205) via `/dev/location-confirm` (`tt_button` or `ttctl confirm`). Unconfirmed requests expire automatically on a kernel timer.
-- **Screen vs QNX X-ray**: The web dashboard provides two views — a driver-facing **Screen** view (privacy mode lamp, pending confirmation prompt, receipts, and tracker/port findings) and **QNX X-ray**, which shows the process and device topology alongside live QNX state, signed receipt, and timing evidence.
+- **Screen and QNX X-ray.** Screen shows the active privacy mode, pending confirmations, receipts, and tracker and port findings. On the QNX target, X-ray shows live disclosure and refusal counts, referee verdicts, emulated SOS and restart timings, the guardian PID, and signed receipt entries and chain verification. The process and device map uses fixed labels for the configured role UIDs and `SCHED_FIFO` priorities.
 
 ---
 
@@ -34,6 +60,12 @@ Telltale runs as isolated C processes under a `SCHED_FIFO` supervisor (`tt_super
 - **`obd_gw`** (UID 0, FIFO 22), **`obd_sim`** (UIDs 270/271), **`ble_sim`** (UID 280), **`gnss_sim`** (UID 250, FIFO 20): Resource-manager OBD-II gateway and simulated vehicle/tracker sources.
 - **`tt_detect`** (UID 290, plus forked HMAC key-holding verifier at UID 291): Resource manager owning `/dev/detect`, `/dev/detect-insights`, and `/dev/detect-verify`, with both domains denied and locked via `procmgr_ability()`.
 - **`tt_httpd`** (UID 200): Serves the static web dashboard from `/data/telltale/web` and `/api/*` HTTP + SSE endpoints on port `9090`.
+
+---
+
+## Why a real-time OS
+
+The crash path runs at a higher fixed priority than routine work, so the QNX scheduler can give it CPU time while lower-priority tasks are busy. In the emulated QEMU SOS study, the worst crash-to-in-memory release time was **86 µs** with one FIFO-34 busy loop and **62 µs** with two, over 20 trials per condition. The worst crash-to-SOS-client time across those 40 trials was **62,067 µs**. In the separate emulated target C freeze run, guardian restart times ranged from **32 to 141 ms** across 40 trials. [SOS timing under load](docs/evidence/PUBLIC-EVIDENCE.md#sos-timing-under-load), [guardian restart measurements](docs/evidence/PUBLIC-EVIDENCE.md#guardian-recovery-across-40-restarts).
 
 ---
 
@@ -181,7 +213,8 @@ Then open `http://localhost:8088` in a browser.
 - **Emulated QEMU timings**: Crash-to-SOS and guardian recovery timings are emulated in QEMU with TCG and vary by run. The [target C freeze restart](docs/evidence/PUBLIC-EVIDENCE.md#guardian-restart-trace) is one measured example.
 - **Prototype scope:** Telltale is for demonstration and evaluation in QEMU.
 - **Bounded AI wording**: QNX referees candidate AI wording. The optional host explainer uses the Google Gemini API with `gemini-3.5-flash-lite` by default. Only counts and fixed labels are sent. Free-tier prompts may be used by the provider. QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
-- **AI-assisted development disclosure**: AI coding assistants were used during development under the entrant's direction for code generation, review, and documentation; all design decisions and verification remain the entrant's own work.
+
+AI-assisted development: Telltale was built with AI coding agents (Claude, Codex, Gemini) working under the entrant's direction. The entrant chose the problem and product direction, approved the scope and key decisions, set up and ran the QNX 8.0 targets, recorded the narration, and reviewed the results. AI agents wrote most of the code, tests and documentation. The technical claims are backed by on-target tests whose raw logs are committed in this repo.
 
 ---
 
