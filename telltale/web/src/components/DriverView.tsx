@@ -217,7 +217,7 @@ export function DriverView({
     headline = state.mode === 'unfollow' ? 'Still cut off while waiting' : 'Still Discreet while waiting';
     // D8: the network screen can only ask; a control wired to the car grants it.
     subheadline =
-      "Turning tracking back on needs the in-car control, so it can't be done through the car's app or web service.";
+      'Turning tracking back on waits for confirmation on the in-car control. This screen can only send the request.';
   } else if (state.mode === 'unfollow') {
     headline = 'Cut off from the carmaker app';
     subheadline = 'Navigation stays exact in the car. Your insurer gets speed only. SOS is ready.';
@@ -228,7 +228,7 @@ export function DriverView({
   if (state.pending) {
     // D8: whatever else is on screen, a held loosening states the rule once, under the headline.
     subheadline =
-      "Turning tracking back on needs the in-car control, so it can't be done through the car's app or web service.";
+      'Turning tracking back on waits for confirmation on the in-car control. This screen can only send the request.';
   }
 
   // Condition M1: derive tracker status strictly from ble.status / ble.known and obd.status
@@ -895,9 +895,8 @@ export function DriverView({
                 <div>
                   <div class="ll-obd-pending-title">Unblock requested</div>
                   <div class="ll-obd-pending-sub">
-                    Unblocking the port device needs the in-car control, so it can't be done through
-                    the car's app or web service. Confirm on the in-car control to unblock it; until then it stays
-                    blocked. Expires by itself after 15 s if not confirmed.
+                    Unblocking the port device waits for confirmation on the in-car control. This screen can only
+                    send the request; until then it stays blocked. Expires by itself after 15 s if not confirmed.
                   </div>
                   <div class="ll-pending-demo">
                     Demo: the QNX console stands in for the in-car control.
