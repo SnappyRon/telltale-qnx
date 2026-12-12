@@ -220,3 +220,129 @@ simulator counters.
 | | `TT_RELEASE=1 deploy.sh` | Redeployed from the worktree at b53dc2d, whose product sources are identical to 95ad633. The chip now reads `web b53dc2d`. |
 | | Check state | `/dev/location-ctl`: `mode=unfollow sos_released=0`. `/api/state`: `"source":"qnx","mode":"unfollow","sos_released":false`. Insights: R2 and R3 (rules) only. |
 | 02:29:10 | Release C's lock | Moved to `~/qnx-targets/lock-archive/qemu-aarch64le-c-LOCK-video-*` |
+
+## r2 full re-record: build af142f8 (2026-12-12 UTC)
+
+Both takes were re-recorded on af142f8, which merges tt/copy2 and adds the new 6a sub-line: "Turning tracking
+back on waits for confirmation on the in-car control. This screen can only send the request." Every clip shows
+`LIVE · QNX · web af142f8`. The clips are in `~/Desktop/telltale-capture/r2/` under the same names; the r1
+clips are kept one folder up. All clips are 1920×1080 at 25 fps (ffprobe).
+
+**Deploy** (`r2/deploy-c.log`), with C's lock held from 03:54:02 to 03:54:23Z:
+
+| Step | Result |
+|---|---|
+| Clean detached worktree of af142f8 | `git status` showed 0 changes before and after the build |
+| `make clean && make` | 0 diagnostics, exit 0 |
+| `deploy.sh --stop`, then archive | Moved to `/data/telltale/archive-video-r2-1797047654` (nothing deleted) |
+| `TT_RELEASE=1 deploy.sh` | Exit 0 |
+| Check state | `dashboard build af142f8` (no `-dirty`). Mode Unfollow, nothing pending, `sos_released:false`. Insights R2, R3. |
+
+The lock was released before capturing. Changes to `capture.ts` for r2:
+
+- The guard accepts a free lock and refuses only one held by someone else.
+- `seed-week` retries on EAGAIN.
+- 6a checks the new sub-line.
+- The transient 6c notice is checked right after it appears instead of at the end of the clip.
+- Beat 8 uses the new order.
+
+Commands:
+
+```
+CAPTURE_OUT=~/Desktop/telltale-capture/r2 CAPTURE_SHA=af142f8 node --no-warnings telltale/video/capture/capture.ts take1
+CAPTURE_OUT=~/Desktop/telltale-capture/r2 CAPTURE_SHA=af142f8 node --no-warnings telltale/video/capture/capture.ts take2
+```
+
+### r2 Take 1 (`r2/capture-log-take1.jsonl`)
+
+Prep:
+
+| UTC | Step | Result |
+|---|---|---|
+| 03:54:26 | Sharing, then `ttctl confirm` | `request seq=3, 14551 ms left` / `committed: mode=sharing` |
+| 03:54:32 | `seed-week` | Exit 0 on the first try. The sentence was on screen. |
+
+| Clip | Start UTC | Length | Offsets |
+|---|---|---|---|
+| beat-1 | 03:54:32.614 | 24.6 s | `pidin arguments` at +2.00 (exit 0); `ls -l /dev/location* …` at +8.00 (exit 0). Output is in `beat-1.console.txt`. End check: chip, "Location goes to 2 places", "2 off-car", "Exact location", "Speed only", "Ready". |
+| beat-2a | 03:54:56.795 | 13.7 s | Hover the tracker alert at +2.03. End check: all 5 strings. |
+| beat-2b | 03:55:09.111 | 15.0 s | X at +1.53; Block uid 271 at +4.03; BLOCKED at +4.13. End check: the uid-gated headline. |
+| beat-3a | 03:55:23.252 | 15.3 s | X at +1.51; Unfollow at +3.52; headline at +3.62 |
+| beat-3b | 03:55:37.479 | 19.0 s | X at +1.52; FD REVOKED at +3.00; Retry cloud at +6.02; headline at +6.94 |
+| beat-4a | 03:55:55.656 | 20.2 s | Crash pulse at +2.02; headline at +2.13. `sos_released` is true. |
+| beat-4b | 03:56:14.842 | 13.2 s | X at +1.51. End check: all 4 strings. |
+| beat-5 | 03:56:27.016 | 25.2 s | X at +1.51; Kill guardian at +4.03; headline at +4.13 |
+| take1-full | 03:54:25 | 147.8 s | Continuous |
+
+The dashboard made 6 POSTs, all with `Origin: http://localhost:9092` and `X-Telltale-Driver: 1`.
+
+Take 2 prep at 03:56:51, every command exiting 0: reset as uid 200, then `confirm` (seq=131, `committed:
+mode=sharing`), then `mode unfollow`. The result was mode Unfollow, nothing pending, `sos_released:false`, no AI
+insight.
+
+### r2 Take 2 (`r2/capture-log-take2.jsonl`)
+
+| Clip | Start UTC | Length | Offsets |
+|---|---|---|---|
+| beat-6 | 03:56:56.740 | 21.6 s | See below |
+| beat-7a | 03:57:17.325 | 13.6 s | Unfollow at +1.52; Verify Chain at +4.02. End check: "PROOF ANCHOR", "Chain verified", "intact". |
+| beat-7b | 03:57:29.587 | 15.9 s | Tamper test (copy) at +1.52. End check: "EDITED · MAC MISMATCH", "Copy: edit caught at", "Live chain:". The frame shows #141. |
+| beat-8 | 03:57:43.983 | 18.0 s | See below |
+| beat-9 | 03:58:01.371 | 9.5 s | X at +1.51. End check: chip af142f8, "Cut off from the carmaker app", "PROOF IT IS OFF", "Counts, receipts and timings come from QNX". |
+| take2-full | 03:56:56 | 74.7 s | Continuous |
+
+**beat-6:**
+
+| Offset | Step |
+|---|---|
+| +1.53 | Click **Sharing** (6a) |
+| +1.63 | Seen: "Still cut off while waiting", "Resume sharing requested", "WAITING FOR IN-CAR CONFIRMATION", "expires by itself after 15 s", and the new line "Turning tracking back on waits for confirmation on the in-car control. This screen can only send the request." |
+| +4.50 | `ttctl as 200 … confirm`, exit 3 (6b) |
+| +5.32 | X |
+| +5.33 | Seen: "Resume sharing is held at the gate until the car confirms.", "NEEDS UID 205", "CONFIRM-REFUSED" |
+| +10.00 | `ttctl confirm`, exit 0: `request seq=137, 6291 ms left` / `committed: mode=sharing` (6c) |
+| +10.26 | Seen: "Confirmed by the in-car control. Sharing resumed." |
+| +20.0 | Seen: "CONFIRMED · UID 205" |
+
+`beat-6b.console.txt` contains locd's slog2 lines for request #137 (QNX time 03:56:57.350 and 03:57:06.056).
+
+The dashboard made 4 POSTs (`net-take2.log`): `unfollow_off`, which returned pending; `unfollow_on`; `tamper_demo`;
+and `/api/insights`, which returned 422.
+
+### r2 beat 8, new order: rejection first, then the real AI insight arrives live
+
+The marks and the 200 ms monitor timeline are in `capture-log-take2.jsonl`.
+
+| Offset | UTC | Event |
+|---|---|---|
+| +0.00 | 03:57:43.983 | Seen: "0 AI ·" and the RULES rows (R1–R3); no AI insight |
+| +2.53 | | Click **Try a bad AI answer** |
+| +2.63 | | Seen: "An AI answer was rejected before it reached the driver.", "REJECTED · NEVER SHOWN", "POST /api/insights → 422" |
+| +2.70 | 03:57:46.682 | The rejection card is on screen. It stayed until the end of the clip. |
+| +7.00 | 03:57:50.985 | READY-AI written; recording continues |
+| +8.82 | | GO-AI seen (the Captain's real Gemini call; this script made no provider call) |
+| +8.91 | 03:57:52.898 | API: I1 `source:ai stale:false` |
+| **+9.11** | 03:57:53.104 | **I1 first shown on screen**, already expanded (the AI row opens by itself while the rejection card is fresh): "I1 · F1+F2+F3 · #8–#109 · head 146 · synthetic", next to the rejection |
+| +9.41 | | Seen: "1 AI ·", "REJECTED · NEVER SHOWN", and I1's wording: "Telltale recorded 84 signed receipts for the cloud on 7 nights between midnight and 5 am. An unknown tag was seen on 13 trips across 4 days. An unknown device made 22 location requests." |
+| +15.94 | 03:57:59.925 | API: I1 `stale:true` |
+| **+16.36** | 03:58:00.338 | **The screen shows "· stale"** |
+| +17.11 | | 8 s after I1 appeared. Seen: "REJECTED · NEVER SHOWN" and I1's wording. |
+| +17.19 | | Clip ends (18.0 s file) |
+
+**Editor:** I1 and the rejection are side by side with no stale tag from **+9.1 to +16.3 s**, about 7.2 s.
+Cut before +16.3 s. The frame at +12 s shows I1 open beside the 4-reason rejection card, the chip reading
+`web af142f8`, and F2 = 13 trips and F3 = 22 req, which match I1's wording.
+
+### r2 DIFFs
+
+1. **I1 still goes stale, but now after the usable window.** The insight cites F2 and F3, which are live
+   simulator counters (as in r1 DIFF 1). It went stale 7.2 s after it appeared, which is inside the "8 s after
+   I1" hold, so the last ~0.8 s of the clip shows "· stale".
+2. **I1's wording has no receipt range.** This AI answer does not include "(receipts #8 to #109)" in its
+   wording. The range is still on its provenance line ("#8–#109"). This is the model's wording, which the
+   referee accepted.
+3. **One false alarm in my own wait loop, no effect on the capture.** My shell wait loop stopped early on
+   "CONFIRM-REFUSED", because it matched "REFUSE". The capture process was not affected.
+
+After the run C is left in Unfollow, `sos_released:false`, with I1 (stale), R1–R3 and one rejection. The lock
+is free. The temporary worktree `QNX-hackathon-worktrees/video-af142f8` is still in place.

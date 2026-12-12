@@ -14,7 +14,11 @@
 //   headers); the X key switches views; a pointer decoration makes the mouse visible.
 // - Console beats run the real command on QNX as root through tools/qemu/ssh.sh with
 //   tools/qemu/target-c.env, and save the output with timestamps to beat-*.console.txt.
-// - Refuses to run unless target C's lock is held by this agent and the ports are C's.
+// - Refuses to run unless the ports are C's and C's lock is either free or held by this agent
+//   (the Captain releases the lock before capturing; nobody else may hold it).
+// - Beat 8 (r2 order): rejection first, then READY-AI mid-clip; the Captain makes the one real AI
+//   call and touches GO-AI; the accepted insight arrives live next to the rejection. This script
+//   never calls a provider.
 // Output: $CAPTURE_OUT or ~/Desktop/telltale-capture (not in the repo).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -54,7 +58,7 @@ if (sshPort !== '2224' || httpPort !== '9092') throw new Error(`REFUSE: target-c
 // clicks the dashboard's own buttons. Every other run needs the lock held by this agent.
 const lockOwnerPath = path.join(targetDir, 'LOCK/owner');
 const owner = fs.existsSync(lockOwnerPath) ? fs.readFileSync(lockOwnerPath, 'utf8').trim() : '(no lock)';
-if (!ONLY8 && owner !== 'tt-qnx-principal-claude') throw new Error(`REFUSE: C LOCK owner is ${owner}`);
+if (owner !== '(no lock)' && owner !== 'tt-qnx-principal-claude') throw new Error(`REFUSE: C LOCK owner is ${owner}`);
 
 fs.mkdirSync(OUT, { recursive: true });
 const utc = () => new Date().toISOString();
@@ -163,7 +167,13 @@ if (PHASE === 'take1') {
   const conf = await ssh('/data/telltale/ttctl confirm');
   log({ step: 'prep Sharing', held, confirm: conf.out.trim(), code: conf.code });
   if (!(await waitText('Location goes to 2 places', 5000))) throw new Error('prep: Sharing not on screen');
-  const seed = await ssh('/data/telltale/ttctl seed-week');
+  // seed-week returns EAGAIN (exit 2) until locd has a valid GNSS fix, e.g. right after a deploy.
+  let seed = await ssh('/data/telltale/ttctl seed-week');
+  for (let i = 0; i < 10 && seed.code !== 0 && /temporarily unavailable/.test(seed.out); i++) {
+    log({ step: 'prep seed-week EAGAIN (no GNSS fix yet); retry in 2 s', out: seed.out.trim() });
+    await page.waitForTimeout(2000);
+    seed = await ssh('/data/telltale/ttctl seed-week');
+  }
   let seeded = await waitText('Telltale recorded', 5000);
   if (!seeded) { await page.reload({ waitUntil: 'load' }); seeded = await waitText('Telltale recorded', 60000); }
   log({ step: 'prep seed-week', code: seed.code, sentenceOnScreen: seeded });
@@ -289,14 +299,19 @@ if (PHASE === 'take2' && ONLY8) {
 if (PHASE === 'take2' && !ONLY8) {
   const ins = await (await fetch(`${BASE}api/insights`)).json();
   const ai = ins.insights.filter((i: any) => i.source === 'ai');
-  log({ step: 'take2 start', state: await apiState(), aiInsights: ai.map((i: any) => ({ id: i.id, text: i.text, stale: i.stale })) });
+  log({ step: 'take2 start', lock: owner, state: await apiState(), aiInsights: ai.map((i: any) => ({ id: i.id, text: i.text, stale: i.stale })) });
+  if (ai.length) throw new Error('take2: an AI insight already exists; beat 8 needs it to arrive live');
+  const READY = path.join(OUT, 'READY-AI');
+  const GO = path.join(OUT, 'GO-AI');
+  for (const f of [READY, GO]) if (fs.existsSync(f)) fs.renameSync(f, `${f}.old-${Date.now()}`);
   await page.mouse.move(960, 600);
 
   let seq = '';
-  await beat('beat-6', 20, ['Confirmed by the in-car control. Sharing resumed.', 'CONFIRMED · UID 205'], async (c) => {
+  await beat('beat-6', 20, ['CONFIRMED · UID 205'], async (c) => {
     await c.at(1); await btn('Sharing').click(); c.mark('6a click Sharing');
     await waitText('Still cut off while waiting', 3000);
-    await c.check('6a', ['Still cut off while waiting', 'Resume sharing requested', 'WAITING FOR IN-CAR CONFIRMATION', 'expires by itself after 15 s']);
+    await c.check('6a', ['Still cut off while waiting', 'Resume sharing requested', 'WAITING FOR IN-CAR CONFIRMATION', 'expires by itself after 15 s',
+      'Turning tracking back on waits for confirmation on the in-car control. This screen can only send the request.']);
     await c.at(4.5); c.mark('6b start');
     await c.console('/data/telltale/ttctl as 200 /data/telltale/ttctl confirm', 'beat-6b');
     await page.keyboard.press('x'); c.mark('6b key X -> X-ray');
@@ -306,6 +321,7 @@ if (PHASE === 'take2' && !ONLY8) {
     const r = await c.console('/data/telltale/ttctl confirm', 'beat-6c');
     seq = (r.out.match(/request seq=(\d+)/) ?? [])[1] ?? '';
     await waitText('Sharing resumed', 3000); c.mark('6c notice shown');
+    await c.check('6c (transient notice)', ['Confirmed by the in-car control. Sharing resumed.']);
   });
   // locd's own slog2 lines for the held request (the console prompt the shot list shows in 6b).
   const slog = seq ? (await ssh(`slog2info | grep "Request #${seq}"`)).out.replace(/\s+$/, '') : '';
@@ -320,11 +336,70 @@ if (PHASE === 'take2' && !ONLY8) {
   await beat('beat-7b', 14, ['Tamper test: an edited copy of the log is caught at entry', 'EDITED · MAC MISMATCH', 'Copy: edit caught at', 'Live chain:'], async (c) => {
     await c.at(1); await btn('Tamper test (copy)').click(); c.mark('click Tamper test (copy); no re-verify (PREFLIGHT 7b)');
   });
-  await beat('beat-8', 22, ['An AI answer was rejected before it reached the driver.', 'REJECTED · NEVER SHOWN', 'POST /api/insights → 422'], async (c) => {
-    await c.check('before click (accepted AI insights)', [`${ai.length} AI ·`]);
-    await c.at(1.5); await btn('Try a bad AI answer').click(); c.mark('click Try a bad AI answer');
+  // Beat 8 (r2 order): rules only -> bad answer rejected (422) -> READY-AI at ~+7 s -> the Captain's
+  // real call -> the accepted AI insight arrives live next to the rejection; hold 8 s after it shows.
+  const b8: string[] = [];
+  await beat('beat-8', 0, [], async (c) => {
+    let running = true;
+    let lastApi = '', lastDom = '', lastRej = '';
+    const monitor = (async () => {
+      while (running) {
+        try {
+          const j = await (await fetch(`${BASE}api/insights`)).json();
+          const a = j.insights.find((i: any) => i.source === 'ai');
+          const api = a ? `${a.id} source:ai stale:${a.stale}` : 'no AI insight';
+          if (api !== lastApi) { b8.push(`+${c.off()} s ${utc()} API ${api}`); lastApi = api; }
+          const dom = await page.evaluate(() => {
+            const row = [...document.querySelectorAll('[data-testid="xray-insight-row"]')].find((r) => r.querySelector('.ll-ai-src.is-ai'));
+            if (!row) return 'no AI row';
+            const b = row.querySelector('button.ll-ai-text');
+            return `"${row.querySelector('[data-testid="insight-provenance"]')!.textContent!.trim()}" expanded:${b?.getAttribute('aria-expanded')}`;
+          });
+          if (dom !== lastDom) { b8.push(`+${c.off()} s ${utc()} SCREEN AI row ${dom}`); lastDom = dom; }
+          const rej = await page.evaluate(() => document.querySelector('.ll-ai-reject-card') ? 'rejection card shown'
+            : document.querySelector('[data-testid="rejected-earlier"]') ? 'rejection collapsed to "Earlier:" line' : 'no rejection');
+          if (rej !== lastRej) { b8.push(`+${c.off()} s ${utc()} SCREEN ${rej}`); lastRej = rej; }
+        } catch (e) { b8.push(`+${c.off()} s monitor error ${String(e).slice(0, 120)}`); }
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    })();
+    await c.check('rules only', ['0 AI ·', 'RULES']);
+    await c.at(2); await btn('Try a bad AI answer').click(); c.mark('click Try a bad AI answer');
     await waitText('rejected before it reached', 3000); c.mark('headline shown');
+    await c.check('rejection', ['An AI answer was rejected before it reached the driver.', 'REJECTED · NEVER SHOWN', 'POST /api/insights → 422']);
+    await c.at(7);
+    fs.writeFileSync(READY, `${utc()} beat-8 recording on ${BASE} (web ${SHA}), rejection on screen; touch GO-AI after the call\n`);
+    c.mark('READY-AI written');
+    const w0 = Date.now();
+    while (!fs.existsSync(GO) && Date.now() - w0 < 180_000) await new Promise((r) => setTimeout(r, 100));
+    if (!fs.existsSync(GO)) {
+      c.mark('GO-AI timeout (3 min); finishing the clip');
+      await c.check('timeout end', ['REJECTED · NEVER SHOWN']);
+      await page.waitForTimeout(2000);
+    } else {
+      c.mark('GO-AI seen');
+      const row = page.locator('[data-testid="xray-insight-row"]', { has: page.locator('.ll-ai-src.is-ai') }).first();
+      try {
+        await row.waitFor({ state: 'visible', timeout: 60_000 });
+        const shownAt = Date.now();
+        c.mark('AI insight row first shown');
+        await page.waitForTimeout(300);
+        const txt = row.locator('button.ll-ai-text');
+        if ((await txt.getAttribute('aria-expanded')) !== 'true') { await txt.click(); c.mark('click AI row -> full wording'); }
+        else c.mark('AI row already open (auto-opens while the rejection card is fresh)');
+        const prov = (await row.locator('[data-testid="insight-provenance"]').textContent())?.trim() ?? '';
+        const full = (await txt.textContent())?.trim() ?? '';
+        c.mark(`AI row: "${prov}" / "${full}" -> ${/stale/.test(prov) ? 'STALE' : 'not stale'}`);
+        await c.check('AI insight next to the rejection', ['1 AI ·', 'REJECTED · NEVER SHOWN', full.slice(0, 40)]);
+        const d = shownAt + 8000 - Date.now(); if (d > 0) await page.waitForTimeout(d);
+        await c.check('8 s after the AI insight appeared', ['REJECTED · NEVER SHOWN', full.slice(0, 40)]);
+      } catch { c.mark('GO-AI seen but no AI insight row within 60 s'); }
+    }
+    running = false;
+    await monitor;
+    fs.rmSync(READY, { force: true });
   });
+  log({ step: 'beat-8 AI/stale/rejection timeline (beat-8.webm offsets)', timeline: b8 });
   await beat('beat-9', 9, [`LIVE · QNX · web ${SHA}`, 'Cut off from the carmaker app', 'PROOF IT IS OFF', 'Counts, receipts and timings come from QNX'], async (c) => {
     await c.at(1); await page.keyboard.press('x'); c.mark('key X -> Screen');
   });
