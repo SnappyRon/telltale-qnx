@@ -1,0 +1,33 @@
+# Captain's real Gemini run against target C, 2026-12-12T02:26:03Z. Key redacted by preload; raw output below.
+# cmd: GEMINI_MODEL=gemini-3.5-flash-lite FACTS_URL=http://localhost:9092 INSIGHTS_URL=http://localhost:9092 node --import fetch-log.mjs dist/index.js --once
+[diag] GET /api/facts 200
+[diag] gemini 200 {
+  "candidates": [
+    {
+      "content": {
+        "parts": [
+          {
+            "text": "{\"text\":\"Telltale recorded {F1.count} for the cloud on {F1.nights} (receipts [#{F1.seq_from}] to [#{F1.seq_to}]). An unknown tag was seen on {F2.trips} across {F2.days}. An unknown device made {F3.requests}.\"}",
+            "thoughtSignature": "EqQBCqEBAVjVB3t+TkjDELV3vJ3m5osFTkS1HA0nagq7Tb0r9uQ5Y2am5Qa35oCBDqpDqX1ciSqSRp/4spTt70+/VUAoOkA12b6PaF8R65prbrcz72Pf0YzxZUUOgPaHkJydf7rIyQ3KUwqHHABC/UcU9Q+vuxJ5XcTBGb+yq6vo0ZDQQLAf21JRCbJd7OTOhjzFQBV6ZT8LjNI8JsyMdlPLo6q6g/4="
+          }
+        ],
+        "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 602,
+    "candidatesTokenCount": 78,
+    "totalTokenCount": 680,
+    "promptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 602
+      }
+    ]
+[diag] POST /api/insights 200
+Insight accepted by QNX
+# readback: GET http://localhost:9092/api/insights
+{"insights":[{"id":"R1","source":"rules","facts":"F1","text":"Rule-based summary (synthetic demo week): Telltale recorded 84 signed receipts for the cloud service on 7 nights between midnight and 5 am (receipts #16 to #117).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":931,"receipts":"#16-#117","stale":false,"ts_ms":1797042362263},{"id":"R2","source":"rules","facts":"F2","text":"Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag (unknown-1) was seen on 614 trips over 4 days.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":931,"receipts":"","stale":false,"ts_ms":1797042362263},{"id":"R3","source":"rules","facts":"F3","text":"Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid 271) made 2422 location requests; status: blocked.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":931,"receipts":"","stale":false,"ts_ms":1797042362263},{"id":"I1","source":"ai","facts":"F1,F2,F3","text":"Telltale recorded 84 signed receipts for the cloud on 7 nights (receipts #16 to #117). An unknown tag was seen on 614 trips across 4 days. An unknown device made 2421 location requests.","verified":"numbers-and-receipts","synthetic":true,"evidence":"mixed","chain_head":931,"receipts":"#16-#117","stale":true,"ts_ms":1797042352237}]}

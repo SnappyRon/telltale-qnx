@@ -1,0 +1,30 @@
+# Captain's real Gemini call for beat 8 retake, 2026-12-12T02:35:14Z, default model from main 50bbd94
+[diag] GET /api/facts 200
+[diag] gemini 200 {
+  "candidates": [
+    {
+      "content": {
+        "parts": [
+          {
+            "text": "{\"text\":\"Telltale recorded {F1.count} for the cloud on {F1.nights} between {F1.window_start_h} and {F1.window_end_h} (receipts [#{F1.seq_from}] to [#{F1.seq_to}]). An unknown tag was seen on {F2.trips} across {F2.days}. An unknown device made {F3.requests}.\"}",
+            "thoughtSignature": "EqQBCqEBAVjVB3smBvzeYBf6742SNgWY5UB2P2BX/G5cj5OUpXaY/5UbbdJ9pMItUCN4qo0VCGAJlLdmKCgz3qgy27Y3vakuxNy1dgePyCpB/2W33FlYlRFwZ2PZLjE9zqeikKhYUzdhMlctteqwYXfCJuIBtOlOzhjvTz+kok51saEReu9pE44a/iuqt2eCpumu4uLqYYZ2HP8PYL2YGuikP28VvCg="
+          }
+        ],
+        "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 599,
+    "candidatesTokenCount": 100,
+    "totalTokenCount": 699,
+    "promptTokensDetails": [
+      {
+        "modalit
+[diag] POST /api/insights 200
+Insight accepted by QNX
+# GO-AI touched 2026-12-12T02:35:15.3NZ
+{"insights":[{"id":"R1","source":"rules","facts":"F1","text":"Rule-based summary (synthetic demo week): Telltale recorded 84 signed receipts for the cloud service on 7 nights between midnight and 5 am (receipts #6 to #107).","verified":"numbers-and-receipts","synthetic":true,"evidence":"signed-receipts","chain_head":112,"receipts":"#6-#107","stale":false,"ts_ms":1797042910125},{"id":"R2","source":"rules","facts":"F2","text":"Rule-based summary (from the simulated Bluetooth scanner's counter, not a signed receipt): An unknown tag (unknown-1) was seen on 12 trips over 4 days.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":112,"receipts":"","stale":false,"ts_ms":1797042910125},{"id":"R3","source":"rules","facts":"F3","text":"Rule-based summary (from the simulated OBD gateway's counter, not a signed receipt): An unknown device (uid 271) made 15 location requests; status: flagged.","verified":"numbers-and-receipts","synthetic":false,"evidence":"simulator-counter","chain_head":112,"receipts":"","stale":false,"ts_ms":1797042910125},{"id":"I1","source":"ai","facts":"F1,F2,F3","text":"Telltale recorded 84 signed receipts for the cloud on 7 nights between midnight and 5 am (receipts #6 to #107). An unknown tag was seen on 12 trips across 4 days. An unknown device made 15 location requests.","verified":"numbers-and-receipts","synthetic":true,"evidence":"mixed","chain_head":112,"receipts":"#6-#107","stale":false,"ts_ms":1797042914304}]}
+[exited with code 0]
