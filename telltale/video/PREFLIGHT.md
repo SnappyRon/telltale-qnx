@@ -40,6 +40,8 @@ Frames are in `preflight/`. Frames over 400 KB are gitignored and kept locally: 
 
 **Copy note (2026-12-12):** After this preflight run, the Beat 6a sub-line in `DriverView.tsx` was updated to *"Turning tracking back on waits for confirmation on the in-car control. This screen can only send the request."* (the table above preserves the text recorded during preflight).
 
+**Public release note (2026-12-12):** The preflight PNGs for beats 2b, 6a, and 6c were captured on the pre-copyfix build. They were removed from the current tree because the screenshots still show the old wording. The files remain at commit `8b63f99` under `telltale/video/preflight/`.
+
 **SOS window:** the crash was at 19:18:09Z and the Take 2 reset at 19:18:44Z. Right after the reset, `/api/state` read `"sos_released":false`, so the reset clears the 60 s SOS window as the shot list expects.
 
 ## Command sequence that worked (for target A)
