@@ -476,9 +476,165 @@ func renderTamperSideBySide(leftText: String, rightText: String, outPath: String
     saveRepPNG(rep, to: outPath)
 }
 
+// Full-resolution typography stays outside the 3D colour transform.
+func renderIntro(_ shot: String, _ line: String, _ output: String) {
+    let rep = makeCanvas(width: 1920, height: 1080) { ctx in
+        func scrim(_ start: CGFloat, _ end: CGFloat) {
+            let grad = NSGradient(starting: color(0x050D18, alpha: 0.99),
+                                  ending: color(0x050D18, alpha: 0))!
+            grad.draw(from: NSPoint(x: 0, y: start), to: NSPoint(x: 0, y: end), options: [])
+        }
+        func type(_ s: String, _ x: CGFloat, _ top: CGFloat, _ f: NSFont,
+                  _ hue: UInt32 = 0xF5F7FA, _ anchor: CGFloat = 0.5) {
+            let a = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: color(hue)])
+            let origin = x - anchor * a.size().width
+            precondition(origin >= 32 && origin + a.size().width <= 1888)
+            a.draw(at: NSPoint(x: origin, y: 1080 - top - a.size().height / 2))
+        }
+        scrim(1080, 886)
+        scrim(0, 266)
+        type("ILLUSTRATION · not a real incident or place", 64, 66, monoFont(23, weight: .bold), 0xFFFFFF, 0)
+        if ["street", "link", "follow"].contains(shot) {
+            type("Reported: The New York Times, Dec 31, 2023", 1856, 66, sansFont(26, weight: .medium), 0xFFFFFF, 1)
+        }
+        if shot == "link" || shot == "follow" {
+            type("Carmaker app", 1466, 246, sansFont(36, weight: .bold))
+        }
+        if shot == "lamp" {
+            type("Who gets your location?", 960, 620, sansFont(76, weight: .bold))
+        }
+        if shot == "screen" {
+            type("Prototype  ·  simulated inputs", 1856, 66, sansFont(26, weight: .medium), 0xFFFFFF, 1)
+        }
+        if shot == "street" {
+            type(line, 960, 945, sansFont(82, weight: .bold))
+        } else {
+            type(line, 960, 974, sansFont(46, weight: .semibold))
+        }
+    }
+    saveRepPNG(rep, to: output)
+}
+
+// Index a 9 x 9 sheet using frame numbers from the same selection as the TSV.
+func renderContact(_ source: String, _ output: String, _ ticks: [String]) {
+    guard let sheet = NSImage(contentsOfFile: source), ticks.count == 81 else {
+        die("Expected 81 quarter-second samples")
+    }
+    let w = 384, h = 216, gap = 4, strip = 30
+    let width = 9*(w+gap)+gap, height = 9*(h+strip)+gap
+    let rep = makeCanvas(width: width, height: height) { context in
+        context.setFillColor(color(0x0B1119).cgColor)
+        context.fill(CGRect(x:0,y:0,width:width,height:height))
+        let font = monoFont(15, weight:.bold)
+        for (i, index) in ticks.enumerated() {
+            let x = gap+(w+gap)*(i%9), y = height-gap-h-(h+strip)*(i/9)
+            let rect = CGRect(x:x,y:y,width:w,height:h)
+            let crop = CGRect(x:w*(i%9),y:h*(8-i/9),width:w,height:h)
+            sheet.draw(in:rect, from:crop, operation:.copy, fraction:1)
+            // Time is the requested sample, f is the actual 25 fps index.
+            let seconds = String(format:"%05.2f s",Double(i)/4)
+            let label = NSAttributedString(string:seconds, attributes:[
+                .font:font,.foregroundColor:color(0xE5EDF8)])
+            label.draw(at:NSPoint(x:x+4,y:y-23))
+            let number = NSAttributedString(string:"f "+index, attributes:[
+                .font:font,.foregroundColor:color(0xFFBA61)])
+            number.draw(at:NSPoint(x:CGFloat(x+w-5)-number.size().width,y:CGFloat(y-23)))
+        }
+    }
+    saveRepPNG(rep, to:output)
+}
+
+// V5 uses an in-world face texture and screen-space labels on every CG shot.
+func renderBridge(_ cue: String, _ line: String, _ output: String) {
+    let white = color(0xF7F9FA)
+    func text(_ s: String, _ font: NSFont, _ x: CGFloat, _ y: CGFloat, _ anchor: CGFloat = 0.5) {
+        let type = NSAttributedString(string:s, attributes:[.font:font, .foregroundColor:white])
+        let left = x - anchor * type.size().width
+        precondition(left >= 32 && left + type.size().width <= (cue == "app" ? 1368 : 1888))
+        type.draw(at: NSPoint(x:left, y:y-type.size().height/2))
+    }
+    if cue == "app" {
+        let rep = makeCanvas(width:1400, height:242) { _ in
+            text("Carmaker app", sansFont(170, weight:.semibold), 700, 121)
+        }
+        saveRepPNG(rep, to:output)
+        return
+    }
+    let rep = makeCanvas(width:1920, height:1080) { _ in
+        if cue == "outline" {
+            // Thin editorial stroke around the copy. It leaves the radio state alone.
+            let rect = CGRect(x:1182, y:1080-758, width:218, height:66)
+            let edge = NSBezierPath(roundedRect:rect, xRadius:9, yRadius:9)
+            color(0xA8DDF7).setStroke()
+            edge.lineWidth = 2.5
+            edge.stroke()
+            return
+        }
+        func fade(_ from:CGFloat, _ to:CGFloat) {
+            let g = NSGradient(starting:color(0x040910, alpha:0.96), ending:color(0x040910, alpha:0))!
+            g.draw(from:NSPoint(x:0,y:from), to:NSPoint(x:0,y:to), options:[])
+        }
+        let cockpit = ["question","show","control"].contains(cue)
+        if cockpit {
+            color(0x040910, alpha:0.96).setFill()
+            NSBezierPath(rect:CGRect(x:0, y:965, width:1920, height:115)).fill()
+            fade(965,895)
+        } else {
+            fade(1080,843)
+        }
+        fade(0,225)
+        let shadow = NSShadow()
+        shadow.shadowColor = color(0x000000, alpha:0.88)
+        shadow.shadowBlurRadius = 6
+        shadow.shadowOffset = NSSize(width:0, height:-1)
+        shadow.set()
+        text("ILLUSTRATION · not a real incident or place", monoFont(23, weight:.bold), 64, 1014, 0)
+        text("Reported: The New York Times, Dec 31, 2023", sansFont(26, weight:.medium), 1856, 1014, 1)
+        if cue == "question" {
+            text("Who gets your location?", sansFont(44, weight:.bold), 960, 974)
+        } else if cue == "show" || cue == "control" {
+            text("Telltale · QNX 8.0 prototype · Simulated inputs", sansFont(34, weight:.semibold), 960, 974)
+        }
+        shadow.shadowBlurRadius = 12
+        shadow.shadowOffset = NSSize(width:0, height:-2)
+        shadow.set()
+        let size: CGFloat = ["map", "report"].contains(cue) ? 54 : (["car","phone"].contains(cue) ? 74 : 62)
+        if !line.isEmpty { text(line, sansFont(size, weight:.bold), 960, 104) }
+    }
+    saveRepPNG(rep, to:output)
+}
+
+// Evidence sits between the header and caption rails, never behind the words.
+func renderPlate(_ title: String, _ labels: [String], _ output: String) {
+    let rep = makeCanvas(width: 1920, height: 1080) { ctx in
+        func text(_ s: String, _ x: CGFloat, _ y: CGFloat, _ font: NSFont,
+                  _ hue: UInt32, _ anchor: CGFloat = 0) {
+            let a = NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: color(hue)])
+            let origin = x - anchor * a.size().width
+            precondition(origin >= 32 && origin + a.size().width <= 1888)
+            a.draw(at: NSPoint(x: origin, y: 1080 - y - a.size().height / 2))
+        }
+        color(0x283747).setFill()
+        ctx.fill(CGRect(x: 40, y: 982, width: 1840, height: 2))
+        color(0xFFA944).setFill()
+        ctx.fill(CGRect(x: 40, y: 1003, width: 5, height: 36))
+        text(title, 66, 58, sansFont(34, weight: .bold), 0xF5F7FA)
+        text("QNX 8.0   ·   Sensors simulated   ·   QEMU timings emulated", 1874, 58,
+             sansFont(23, weight: .medium), 0xBAD0E1, 1)
+        for spec in labels {
+            let parts = spec.components(separatedBy: "|")
+            guard parts.count == 5, let x = Double(parts[0]), let y = Double(parts[1]),
+                  let size = Double(parts[2]), let hue = UInt32(parts[3], radix: 16)
+                else { die("Invalid label") }
+            text(parts[4], x, y, sansFont(size, weight: .semibold), hue, 0.5)
+        }
+    }
+    saveRepPNG(rep, to: output)
+}
+
 let args = CommandLine.arguments
 if args.count < 2 {
-    die("Usage: render_graphics.swift <console|caption|banner|badge|tamper_sbs|coldopen|endcard> ...")
+    die("Usage: render_graphics.swift <console|caption|banner|badge|tamper_sbs|coldopen|intro|bridge|contact|plate|endcard> ...")
 }
 
 switch args[1] {
@@ -502,6 +658,18 @@ case "badge":
 case "tamper_sbs":
     guard args.count >= 5 else { die("Usage: tamper_sbs <leftText> <rightText> <outPath>") }
     renderTamperSideBySide(leftText: args[2], rightText: args[3], outPath: args[4])
+case "plate":
+    guard args.count >= 4 else { die("Usage: plate title output [labels ...]") }
+    renderPlate(args[2], Array(args.dropFirst(4)), args[3])
+case "contact":
+    guard args.count == 85 else { die("Usage: contact sheet output indices...") }
+    renderContact(args[2], args[3], Array(args.dropFirst(4)))
+case "bridge":
+    guard args.count == 5 else { die("Usage: bridge cue line output") }
+    renderBridge(args[2], args[3], args[4])
+case "intro":
+    guard args.count == 5 else { die("Usage: intro shot line output") }
+    renderIntro(args[2], args[3], args[4])
 case "coldopen":
     guard args.count >= 4 else { die("Usage: coldopen <label|source|shotb|shotc> <outPath>") }
     renderColdOpenOverlay(mode: args[2], outPath: args[3])
