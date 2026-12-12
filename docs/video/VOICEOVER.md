@@ -16,16 +16,16 @@ Words in *italics* are stressed. Pronunciation: **QNX** = "Q-N-X"; **QEMU** = "K
 ---
 
 ### Beat 0 · cold open, 0:00–0:10 (max 10 s)
-*On screen: an illustrated street map (labelled "ILLUSTRATION · not a real incident or place"); a car dot is followed by a second dot; lines to "Carmaker app", "Insurer" and "?"; title "Who else can see your car?". Source tag: The New York Times, Dec 31, 2023.*
+*On screen: an illustrated street map (labelled "ILLUSTRATION · not a real incident or place"); a car dot is followed by a second dot; lines to "Carmaker app", "Insurer" and "?"; title "Who gets your location?". Source tag (from about 0.5 s): "Reported: The New York Times, Dec 31, 2023".*
 
-> A car's location can be used to *follow* someone.
-> Abusers have tracked partners through connected-car apps.
-> Who else can see *your* car?
+> The tracker / was the *car*.
+> Reporters found abusive partners / *following* victims / through car apps.
+> Telltale shows / *who* gets your location.
 
 ### Beat 1 · 0:00–0:20 (max 20 s)
 *On screen: QNX console with the running processes, then the Telltale screen.*
 
-> Telltale runs live on *QNX 8.0*, in QEMU, as separate processes. Its *guardian* decides which clients get location, through QNX device paths.
+> *It* runs live on *QNX 8.0*, in QEMU, as separate processes. Its *guardian* decides which clients get location, through QNX device paths.
 > The sensor inputs here are *simulated*.
 
 ### Beat 2 · 0:20–0:40 (max 20 s)
