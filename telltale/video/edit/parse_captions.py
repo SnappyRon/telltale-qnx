@@ -62,45 +62,44 @@ def balance_two_lines(text: str, max_chars: int = MAX_LINE_CHARS) -> list[str]:
     return wrapped[:MAX_LINES]
 
 
-# Explicit event-synced cue schedule matching docs/video/VOICEOVER.md verbatim
+# Explicit event-synced cue schedule matching docs/video/VOICEOVER.md (077a246) verbatim
 # (with markdown italics stripped). Every cue <= 17 cps and balanced <= 2 lines.
 V2_CUES = [
     # Beat 1 (0.0 - 20.0): split 0-10 ('left'), zoomed Screen 10-20 ('bottom')
     (1,   0.3,   4.0, "left",   "A car's location can be used to follow someone."),
-    (1,   4.1,   7.5, "left",   "In this demo, several clients ask for location."),
-    (1,   7.6,  10.0, "left",   "Telltale runs live on QNX 8.0 in QEMU,"),
-    (1,  10.2,  15.2, "bottom", "where separate processes and QNX device paths control who gets access."),
-    (1,  15.4,  19.6, "bottom", "The sensor inputs in this demo are simulated."),
+    (1,   4.1,   9.8, "left",   "Telltale runs live on QNX 8.0, in QEMU, as separate processes."),
+    (1,  10.2,  15.4, "bottom", "Its guardian decides which clients get location, through QNX device paths."),
+    (1,  15.6,  19.6, "bottom", "The sensor inputs here are simulated."),
 
     # Beat 2 (20.0 - 40.0): 2a (20-29), 2b (29-40, Block click lands ~33.2 s)
     (2,  20.2,  25.4, "bottom", "First, discovery. In this simulation, Telltale flags a Bluetooth tag seen across trips,"),
     (2,  25.5,  28.9, "bottom", "and a dongle on the diagnostic port asking for location."),
-    (2,  29.3,  32.8, "bottom", "QNX reports each caller's user ID."),
-    (2,  33.0,  39.4, "bottom", "We click Block, and the demo dongle is blocked."),
+    (2,  29.2,  32.7, "bottom", "QNX reports each caller's user ID,"),
+    (2,  32.9,  39.4, "bottom", "so we block that one dongle."),
 
     # Beat 3 (40.0 - 65.0): 3a (40-51, Unfollow click ~41.9 s), 3b (51-65)
-    (3,  40.2,  43.5, "bottom", "Now, Unfollow. It cuts off the demo cloud."),
-    (3,  43.6,  47.4, "bottom", "Navigation stays exact, and the insurer gets speed data only."),
-    (3,  47.5,  50.8, "bottom", "This Unfollow window shows zero cloud disclosures."),
-    (3,  51.4,  57.5, "bottom", "The already-open cloud handle is refused,"),
-    (3,  57.7,  64.4, "bottom", "and the guardian refuses the demo client's retries."),
+    (3,  40.2,  43.2, "bottom", "Now, Unfollow. It cuts off the demo cloud."),
+    (3,  43.3,  46.5, "bottom", "Navigation stays exact; the insurer gets speed only."),
+    (3,  46.6,  50.9, "bottom", "Since Unfollow began, zero locations have been sent to the demo cloud."),
+    (3,  51.3,  57.6, "bottom", "Even the connection the cloud already had open is refused,"),
+    (3,  57.8,  64.5, "bottom", "and when the demo client retries, the guardian keeps refusing."),
 
     # Beat 4 (65.0 - 90.0): 4a (65-84, Crash click ~68.3 s; 2x SOS 69-81 s), 4b (84-90)
-    (4,  65.3,  68.1, "bottom", "But what about a crash?"),
-    (4,  68.3,  72.2, "bottom", "The crash process sends a high-priority QNX pulse."),
-    (4,  72.4,  77.6, "bottom", "The guardian gives the local simulated SOS client the exact fix,"),
-    (4,  77.8,  83.6, "bottom", "while the demo cloud stays cut off. QEMU timings are labelled emulated."),
-    (4,  84.4,  89.5, "bottom", "SOS has your exact location; the carmaker app stays cut off."),
+    (4,  65.2,  68.0, "bottom", "But what about a crash?"),
+    (4,  68.2,  72.2, "bottom", "The crash process sends a high-priority QNX pulse,"),
+    (4,  72.4,  77.4, "bottom", "and the guardian gives the simulated SOS client the exact fix."),
+    (4,  77.6,  83.6, "bottom", "The timings on screen come from QEMU, so they're labelled emulated."),
+    (4,  84.3,  89.5, "bottom", "And the demo cloud? It stays cut off."),
 
-    # Beat 5 (90.0 - 106.0, Kill click ~94.2 s; 2x card 95-104 s)
-    (5,  90.3,  93.8, "bottom", "Next, we kill the guardian itself."),
+    # Beat 5 (90.0 - 106.0, pre-action hold 90-91.8, Kill click ~94.2 s; 2x card 95-104 s)
+    (5,  90.2,  93.8, "bottom", "Next, we kill the guardian itself."),
     (5,  94.0,  98.8, "bottom", "Telltale's supervisor gets a QNX death notification and restarts it."),
     (5,  99.0, 105.5, "bottom", "The guardian reloads its saved mode, checks the signed log, and comes back still in Unfollow."),
 
     # Beat 6 (106.0 - 122.0): 6a (106-110 bottom), 6b (110-115 left), 6c (115-122 left)
     (6, 106.3, 109.8, "bottom", "Turning sharing back on is different. The request is held."),
     (6, 110.3, 114.8, "left",   "The dashboard's identity, user 200, is refused."),
-    (6, 115.4, 121.5, "left",   "The in-car console, user 205, confirms it."),
+    (6, 115.4, 121.5, "left",   "The in-car control, user 205, confirms it."),
 
     # Beat 7 (122.0 - 142.0): 7a (122-131 top), 7b (131-142 top)
     (7, 122.3, 126.8, "top",    "Telltale signs its disclosure records and mode changes."),
@@ -108,10 +107,10 @@ V2_CUES = [
     (7, 131.4, 136.6, "top",    "Now we edit one byte in a copy of the log,"),
     (7, 136.8, 141.6, "top",    "and the verifier points to the exact entry. The live log is untouched."),
 
-    # Beat 8 (142.0 - 162.0): top captions so AI card + rejection stay clear
-    (8, 142.3, 147.2, "top",    "Telltale can explain its findings with AI, but QNX checks the wording first."),
-    (8, 147.4, 152.2, "top",    "Here, QNX rejects a bad canned answer live."),
-    (8, 152.4, 161.4, "top",    "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown."),
+    # Beat 8 (142.0 - 162.0): top captions; rejection lands ~145.4 s, fresh I1 arrives ~152 s
+    (8, 142.3, 145.4, "top",    "Telltale can explain its findings with AI."),
+    (8, 145.6, 151.8, "top",    "Here, we send a bad test answer, and QNX rejects it, live."),
+    (8, 152.0, 161.4, "top",    "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown."),
 
     # Beat 9 + End card (162.0 - 171.0)
     (9, 162.3, 165.8, "bottom", "Telltale: location privacy you can check, built on QNX."),
