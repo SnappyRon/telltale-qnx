@@ -230,14 +230,14 @@ ffmpeg -y -hide_banner -loglevel error \
 add_seg "$WORK_DIR/seg-6b.mp4"
 echo "  beat-6b: 5.0s (111-116 split uid-200 refused, fixed box y=138:h=96)"
 
-# ---- Beat 6c (1:56.0 - 2:03.0, 7.0 s: split uid-205 confirm) ----
+# ---- Beat 6c (1:56.0 - 2:03.0, 7.0 s: split uid-205 confirm, gated to first Sharing frame at +0.40 s) ----
 "$RENDERER" console "$CONS_DIR/beat-6c.txt" "$CONSOLE_HDR" "$WORK_DIR/c6c.png"
 ffmpeg -y -hide_banner -loglevel error \
-  -i "$B6_CLIP" -loop 1 -t 7.0 -i "$WORK_DIR/c6c.png" \
-  -filter_complex "[0:v]trim=9.85:16.85,setpts=PTS-STARTPTS,fps=25,split=2[main][src];[main]crop=1280:1080:0:0[left];[src]crop=174:44:1714:22[chip];[left][chip]overlay=1092:22[leftc];[1:v]fps=25,scale=640:1080,drawbox=x=14:y=152:w=612:h=72:color=0xF5A623:t=4:enable='between(t,0.4,1.9)'[right];[leftc][right]hstack=inputs=2,setsar=1[v]" \
+  -i "$B6_CLIP" -loop 1 -t 7.0 -i "$WORK_DIR/c6b.png" -i "$WORK_DIR/c6c.png" \
+  -filter_complex "[0:v]trim=9.85:16.85,setpts=PTS-STARTPTS,fps=25,split=2[main][src];[main]crop=1280:1080:0:0[left];[src]crop=174:44:1714:22[chip];[left][chip]overlay=1092:22[leftc];[1:v]fps=25,scale=640:1080[rbase];[2:v]scale=640:1080[rconf];[rbase][rconf]overlay=0:0:eof_action=repeat:shortest=0:enable='gte(t,0.40)',drawbox=x=14:y=152:w=612:h=72:color=0xF5A623:t=4:enable='between(t,0.6,2.1)'[right];[leftc][right]hstack=inputs=2,setsar=1[v]" \
   -map "[v]" -t 7.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-6c.mp4"
 add_seg "$WORK_DIR/seg-6c.mp4"
-echo "  beat-6c: 7.0s (116-123 split uid-205 confirm)"
+echo "  beat-6c: 7.0s (116-123 split uid-205 confirm gated at +0.40s)"
 
 # ---- Beat 7a (2:03.0 - 2:12.0, 9.0 s: Z7 eased to (880,495,1040) 1.85x, NO pull-out -> flows into Z8) ----
 B7A_CLIP="$(find_clip 7a)"

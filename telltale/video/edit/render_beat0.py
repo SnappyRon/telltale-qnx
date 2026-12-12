@@ -12,9 +12,11 @@ from pathlib import Path
 
 def build_beat0(renderer: Path, work: Path, out_mp4: Path, dur: float = 10.5) -> None:
     lbl_png = work / "b0_label.png"
+    src_png = work / "b0_source.png"
     shotb_png = work / "b0_shotb.png"
     shotc_png = work / "b0_shotc.png"
     subprocess.run([str(renderer), "coldopen", "label", str(lbl_png)], check=True)
+    subprocess.run([str(renderer), "coldopen", "source", str(src_png)], check=True)
     subprocess.run([str(renderer), "coldopen", "shotb", str(shotb_png)], check=True)
     subprocess.run([str(renderer), "coldopen", "shotc", str(shotc_png)], check=True)
 
@@ -73,13 +75,15 @@ def build_beat0(renderer: Path, work: Path, out_mp4: Path, dur: float = 10.5) ->
         f"[map][ring]overlay=x='{car_x}-120':y='{car_y}-120':enable='lt(t,6.5)'[m1];"
         f"[m1][fol]overlay=x='{fol_x}-16':y='{fol_y}-16':enable='between(t,3.5,6.5)'[m2];"
         f"[m2][car]overlay=x='{car_x}-16':y='{car_y}-16'[m3];"
-        # Shot B overlay (App server + NYT source tag, 3.6..6.4 s)
-        f"[m3][5:v]overlay=0:0:eof_action=repeat:shortest=0:enable='between(t,3.6,6.4)'[m4];"
-        # Shot C overlay (3 boxes + elbow lines + title, fade in 6.5..6.8 s)
-        f"[6:v]loop=loop=-1:size=1:start=0,setpts=PTS-STARTPTS,fps=25,format=rgba,fade=t=in:st=6.5:d=0.3:alpha=1[c_fade];"
+        # Shot B overlay (App server box, 3.6..6.4 s)
+        f"[m3][6:v]overlay=0:0:eof_action=repeat:shortest=0:enable='between(t,3.6,6.4)'[m4];"
+        # Shot C overlay (2 recipient boxes + amber branch to title, fade in 6.5..6.8 s)
+        f"[7:v]loop=loop=-1:size=1:start=0,setpts=PTS-STARTPTS,fps=25,format=rgba,fade=t=in:st=6.5:d=0.3:alpha=1[c_fade];"
         f"[m4][c_fade]overlay=0:0:shortest=1:enable='gte(t,6.5)'[m5];"
+        # Plain-text NYT source tag (0.5 s to end of Beat 0)
+        f"[m5][5:v]overlay=0:0:eof_action=repeat:shortest=0:enable='between(t,0.5,9.8)'[m6];"
         # Persistent top-left ILLUSTRATION label (0..9.8 s)
-        f"[m5][4:v]overlay=0:0:eof_action=repeat:shortest=0:enable='lt(t,9.8)',setsar=1[v]"
+        f"[m6][4:v]overlay=0:0:eof_action=repeat:shortest=0:enable='lt(t,9.8)',setsar=1[v]"
     )
 
     subprocess.run(
@@ -90,6 +94,7 @@ def build_beat0(renderer: Path, work: Path, out_mp4: Path, dur: float = 10.5) ->
             "-f", "lavfi", "-i", f"color=c=black@0.0:s=32x32:r=25:d={dur}",
             "-f", "lavfi", "-i", f"color=c=black@0.0:s=32x32:r=25:d={dur}",
             "-i", str(lbl_png),
+            "-i", str(src_png),
             "-i", str(shotb_png),
             "-i", str(shotc_png),
             "-filter_complex", fc,

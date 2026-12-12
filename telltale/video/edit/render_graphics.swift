@@ -268,8 +268,15 @@ func renderColdOpenOverlay(mode: String, outPath: String) {
             path.lineWidth = 1.0
             path.stroke()
             s.draw(at: NSPoint(x: rect.minX + 14, y: rect.minY + 8))
+        } else if mode == "source" {
+            // Plain-text source tag (0.5 s to end of Beat 0, no masthead)
+            let srcTxt = NSAttributedString(
+                string: "Reported: The New York Times, Dec 31, 2023",
+                attributes: [.font: sansFont(22, weight: .medium), .foregroundColor: color(0xB8C7D9)]
+            )
+            srcTxt.draw(at: NSPoint(x: 40, y: 162))
         } else if mode == "shotb" {
-            // Shot B (3.5-6.5 s): App server box on right edge + NYT source tag bottom-left
+            // Shot B (3.5-6.5 s): App server box on right edge
             let srvRect = CGRect(x: 1620, y: height - 290, width: 220, height: 84)
             let srvPath = NSBezierPath(roundedRect: srvRect, xRadius: 12, yRadius: 12)
             color(0x11161C, alpha: 0.94).setFill()
@@ -283,65 +290,60 @@ func renderColdOpenOverlay(mode: String, outPath: String) {
             )
             let ss = srvTxt.size()
             srvTxt.draw(at: NSPoint(x: srvRect.midX - ss.width / 2, y: srvRect.midY - ss.height / 2))
-
-            // Source tag (above lower-third caption band, left-aligned)
-            let srcTxt = NSAttributedString(
-                string: "Reported: The New York Times, Dec 31, 2023",
-                attributes: [.font: sansFont(22, weight: .medium), .foregroundColor: color(0xB8C7D9)]
-            )
-            let sz = srcTxt.size()
-            let sRect = CGRect(x: 36, y: 158, width: sz.width + 28, height: sz.height + 16)
-            let sPath = NSBezierPath(roundedRect: sRect, xRadius: 8, yRadius: 8)
-            color(0x0B0E11, alpha: 0.85).setFill()
-            sPath.fill()
-            srcTxt.draw(at: NSPoint(x: sRect.minX + 14, y: sRect.minY + 8))
         } else if mode == "shotc" {
-            // Shot C (6.5-10.5 s): Three recipient boxes + orthogonal elbow lines + center title
-            // Orthogonal lines from car dot (760, 220 from top -> y=860 CG) to 3 boxes on right
-            ctx.setStrokeColor(color(0x4B5B6B).cgColor)
+            // Shot C (6.5-10.5 s): Two recipient boxes ("Carmaker app", "Insurer") + amber branch to title
+            // (The former '?' node becomes the title so it does not read as a third recipient.)
             ctx.setLineWidth(2.0)
-            let targets: [(String, CGFloat, Bool)] = [
-                ("Carmaker app", height - 220, false),
-                ("Insurer",      height - 340, false),
-                ("?",            height - 460, true)
+            let targets: [(String, CGFloat)] = [
+                ("Carmaker app", height - 220),
+                ("Insurer",      height - 340)
             ]
-            for (label, cy, isAmber) in targets {
+            for (label, cy) in targets {
                 ctx.beginPath()
-                ctx.setStrokeColor((isAmber ? color(0xF5A623) : color(0x4B5B6B)).cgColor)
+                ctx.setStrokeColor(color(0x4B5B6B).cgColor)
                 ctx.move(to: CGPoint(x: 780, y: height - 220))
                 ctx.addLine(to: CGPoint(x: 1180, y: height - 220))
                 ctx.addLine(to: CGPoint(x: 1180, y: cy))
                 ctx.addLine(to: CGPoint(x: 1300, y: cy))
                 ctx.strokePath()
 
-                let bw: CGFloat = isAmber ? 110 : 250
+                let bw: CGFloat = 250
                 let bh: CGFloat = 68
                 let bRect = CGRect(x: 1300, y: cy - bh / 2, width: bw, height: bh)
                 let bPath = NSBezierPath(roundedRect: bRect, xRadius: 12, yRadius: 12)
-                color(isAmber ? 0x241A0B : 0x11161C, alpha: 0.96).setFill()
+                color(0x11161C, alpha: 0.96).setFill()
                 bPath.fill()
-                color(isAmber ? 0xF5A623 : 0x3D4C5C).setStroke()
-                bPath.lineWidth = isAmber ? 2.5 : 1.5
+                color(0x3D4C5C).setStroke()
+                bPath.lineWidth = 1.5
                 bPath.stroke()
 
                 let txt = NSAttributedString(
                     string: label,
                     attributes: [
-                        .font: sansFont(isAmber ? 34 : 26, weight: .bold),
-                        .foregroundColor: color(isAmber ? 0xF5C26B : 0xDCE4EC)
+                        .font: sansFont(26, weight: .bold),
+                        .foregroundColor: color(0xDCE4EC)
                     ]
                 )
                 let ts = txt.size()
                 txt.draw(at: NSPoint(x: bRect.midX - ts.width / 2, y: bRect.midY - ts.height / 2))
             }
 
-            // Center title: 64 px white
+            // Amber elbow branch from the car dot down to the title question (replaces '?' node)
+            ctx.beginPath()
+            ctx.setStrokeColor(color(0xF5A623).cgColor)
+            ctx.setLineWidth(2.5)
+            ctx.move(to: CGPoint(x: 780, y: height - 220))
+            ctx.addLine(to: CGPoint(x: 960, y: height - 220))
+            ctx.addLine(to: CGPoint(x: 960, y: 410))
+            ctx.strokePath()
+
+            // Title: 64 px white ("Who gets your location?")
             let title = NSAttributedString(
-                string: "Who else can see your car?",
+                string: "Who gets your location?",
                 attributes: [.font: sansFont(64, weight: .bold), .foregroundColor: color(0xF5F7FA)]
             )
             let tsz = title.size()
-            title.draw(at: NSPoint(x: (width - tsz.width) / 2.0, y: 310))
+            title.draw(at: NSPoint(x: (width - tsz.width) / 2.0, y: 315))
         }
     }
     saveRepPNG(rep, to: outPath)

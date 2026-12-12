@@ -55,10 +55,10 @@ def balance_two_lines(text: str, max_chars: int = MAX_LINE_CHARS) -> list[str]:
 # Format: (beat, start_s, end_s, pos, text)
 # All cues <= 17.0 cps, <= 2 balanced lines; drives BOTH burned-in captions AND voice_align.py.
 V3_CUES = [
-    # Beat 0 (0.0 - 10.0): Cold open
-    (0,   0.4,   3.2, "bottom", "A car's location can be used to follow someone."),
-    (0,   3.3,   6.8, "bottom", "Abusers have tracked partners through connected-car apps."),
-    (0,   7.0,   9.6, "bottom", "Who else can see your car?"),
+    # Beat 0 (0.0 - 10.0): Cold open (VOICEOVER.md f73a750)
+    (0,   0.4,   2.6, "bottom", "The tracker was the car."),
+    (0,   2.7,   6.8, "bottom", "Reporters found abusive partners following victims through car apps."),
+    (0,   7.0,   9.6, "bottom", "Telltale shows who gets your location."),
 
     # Beat 1 (10.0 - 27.0): 1a pidin prio (10-17 left), 1b /dev/* (17-21 left), 1c Z1 tiles (21-27 bottom)
     (1,  10.3,  16.2, "left",   "Telltale runs live on QNX 8.0, in QEMU, as separate processes."),
