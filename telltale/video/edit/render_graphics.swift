@@ -396,26 +396,26 @@ func renderEndCard(repoURL: String, outPath: String) {
     saveRepPNG(rep, to: outPath)
 }
 
-func renderBadge(xTop: CGFloat, yTop: CGFloat, accentHex: UInt32, text: String, outPath: String) {
+func renderBadge(xTop: CGFloat, yTop: CGFloat, accentHex: UInt32, text: String, outPath: String, fontSize: CGFloat = 22) {
     let width: CGFloat = 1920
     let height: CGFloat = 1080
     let rep = makeCanvas(width: Int(width), height: Int(height)) { ctx in
         ctx.clear(CGRect(x: 0, y: 0, width: width, height: height))
 
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: sansFont(22, weight: .semibold),
+            .font: sansFont(fontSize, weight: .semibold),
             .foregroundColor: color(0xF5F7FA)
         ]
         let s = NSAttributedString(string: text, attributes: attrs)
         let sz = s.size()
-        let padX: CGFloat = 18
-        let padY: CGFloat = 9
+        let padX: CGFloat = fontSize <= 18 ? 14 : 18
+        let padY: CGFloat = fontSize <= 18 ? 6 : 9
         let boxW = sz.width + padX * 2
         let boxH = sz.height + padY * 2
         let boxY = height - yTop - boxH
 
         let rect = CGRect(x: xTop, y: boxY, width: boxW, height: boxH)
-        let path = NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10)
+        let path = NSBezierPath(roundedRect: rect, xRadius: 9, yRadius: 9)
         color(0x0B0E11, alpha: 0.92).setFill()
         path.fill()
         color(accentHex, alpha: 0.95).setStroke()
@@ -451,8 +451,9 @@ func renderTamperSideBySide(leftText: String, rightText: String, outPath: String
         let rw = rsz.width + padX * 2
         let boxH = max(lsz.height, rsz.height) + padY * 2
         let totalW = lw + gap + rw
-        let startX = (width - totalW) / 2.0
-        let boxY = height - 132 - boxH
+        // Center in the empty dark band on the left/centre (y=452..512 from top)
+        let startX = max(36.0, (1240.0 - totalW) / 2.0)
+        let boxY = height - 452 - boxH
 
         let lRect = CGRect(x: startX, y: boxY, width: lw, height: boxH)
         let lPath = NSBezierPath(roundedRect: lRect, xRadius: 12, yRadius: 12)
@@ -492,11 +493,12 @@ case "banner":
     guard args.count >= 4 else { die("Usage: banner <text> <outPath>") }
     renderBanner(text: args[2], outPath: args[3])
 case "badge":
-    guard args.count >= 7 else { die("Usage: badge <xTop> <yTop> <accentHex> <text> <outPath>") }
+    guard args.count >= 7 else { die("Usage: badge <xTop> <yTop> <accentHex> <text> <outPath> [fontSize]") }
     let xTop = CGFloat(Double(args[2]) ?? 40)
     let yTop = CGFloat(Double(args[3]) ?? 40)
     let hex = UInt32(args[4], radix: 16) ?? 0xF5A623
-    renderBadge(xTop: xTop, yTop: yTop, accentHex: hex, text: args[5], outPath: args[6])
+    let fs = args.count >= 8 ? CGFloat(Double(args[7]) ?? 22) : 22
+    renderBadge(xTop: xTop, yTop: yTop, accentHex: hex, text: args[5], outPath: args[6], fontSize: fs)
 case "tamper_sbs":
     guard args.count >= 5 else { die("Usage: tamper_sbs <leftText> <rightText> <outPath>") }
     renderTamperSideBySide(leftText: args[2], rightText: args[3], outPath: args[4])

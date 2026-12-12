@@ -259,7 +259,7 @@ ffmpeg -y -hide_banner -loglevel error \
 
 # Beat 8: 4.0 s red rejected candidate -> straight cut -> 6.5 s steady close-up on I1 row (boxed + Gemini badge)
 B8_CLIP="$(find_clip 8)"
-"$RENDERER" badge 730 460 52D98F "Gemini answer · accepted by QNX" "$WORK_DIR/gemini_badge.png"
+"$RENDERER" badge 828 462 52D98F "Gemini answer · accepted by QNX" "$WORK_DIR/gemini_badge.png" 17
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B8_CLIP" -i "$WORK_DIR/gemini_badge.png" \
   -filter_complex "[0:v]trim=3.0:7.0,setpts=PTS-STARTPTS,fps=25,crop=1000:562:760:517,scale=1920:1080:flags=lanczos,drawbox=x=428:y=391:w=907:h=312:color=0xF5A623:t=4:enable='between(t,0.4,2.0)',setsar=1[b8a];[0:v]trim=9.5:16.0,setpts=PTS-STARTPTS,fps=25,crop=1024:576:376:474,scale=1920:1080:flags=lanczos,drawbox=x=24:y=454:w=1110:h=168:color=0xF5A623:t=4[b8b_box];[b8b_box][1:v]overlay=0:0:eof_action=repeat:shortest=0,setsar=1[b8b];[b8a][b8b]concat=n=2:v=1:a=0[v]" \
