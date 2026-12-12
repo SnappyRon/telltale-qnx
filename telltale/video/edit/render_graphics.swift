@@ -184,14 +184,14 @@ func renderCaption(pos: String, lines: [String], outPath: String) {
         let padX: CGFloat = 28
         let padY: CGFloat = (pos == "top") ? 10 : 14
 
-        // Split beats center on the 1280 px left pane; full beats center on 1920 px
-        let paneW: CGFloat = (pos == "left") ? 1280 : width
-        let boxW = min(paneW - 60, maxW + padX * 2)
+        // Split beats center on the 1280 px left pane; bottom-right clears bottom-left timings; full beats center on 1920 px
+        let paneW: CGFloat = (pos == "left") ? 1280 : (pos == "bottom-right" ? 1160 : width)
+        let boxW = min(paneW - 40, maxW + padX * 2)
         let boxH = CGFloat(clipped.count) * lineH + padY * 2
-        let boxX = (paneW - boxW) / 2.0
+        let boxX: CGFloat = (pos == "bottom-right") ? (width - boxW - 40) : ((paneW - boxW) / 2.0)
         // CoreGraphics origin is bottom-left:
         // 'top' puts box at y = 1080 - 14 - boxH (14 px from top edge)
-        // 'bottom' / 'left' puts box 38 px above bottom edge
+        // 'bottom' / 'left' / 'bottom-right' puts box 38 px above bottom edge
         let boxY: CGFloat = (pos == "top") ? (height - 14 - boxH) : 38
 
         let rect = CGRect(x: boxX, y: boxY, width: boxW, height: boxH)

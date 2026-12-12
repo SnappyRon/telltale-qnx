@@ -65,11 +65,11 @@ def balance_two_lines(text: str, max_chars: int = MAX_LINE_CHARS) -> list[str]:
 # Explicit event-synced cue schedule matching docs/video/VOICEOVER.md (077a246) verbatim
 # (with markdown italics stripped). Every cue <= 17 cps and balanced <= 2 lines.
 V2_CUES = [
-    # Beat 1 (0.0 - 20.0): split 0-10 ('left'), zoomed Screen 10-20 ('bottom')
-    (1,   0.3,   4.0, "left",   "A car's location can be used to follow someone."),
-    (1,   4.1,   9.8, "left",   "Telltale runs live on QNX 8.0, in QEMU, as separate processes."),
-    (1,  10.2,  15.4, "bottom", "Its guardian decides which clients get location, through QNX device paths."),
-    (1,  15.6,  19.6, "bottom", "The sensor inputs here are simulated."),
+    # Beat 1 (0.0 - 20.0): 0-7.5 split pidin prio ('left'), 7.5-12.0 split /dev/* ('left'), 12.0-20.0 1.5x tiles ('bottom')
+    (1,   0.3,   3.6, "left",   "A car's location can be used to follow someone."),
+    (1,   3.8,   7.4, "left",   "Telltale runs live on QNX 8.0, in QEMU, as separate processes."),
+    (1,   7.6,  12.0, "left",   "Its guardian decides which clients get location, through QNX device paths."),
+    (1,  12.4,  17.4, "bottom", "The sensor inputs here are simulated."),
 
     # Beat 2 (20.0 - 40.0): 2a (20-29), 2b (29-40, Block click lands ~33.2 s)
     (2,  20.2,  25.4, "bottom", "First, discovery. In this simulation, Telltale flags a Bluetooth tag seen across trips,"),
@@ -85,11 +85,12 @@ V2_CUES = [
     (3,  57.8,  64.5, "bottom", "and when the demo client retries, the guardian keeps refusing."),
 
     # Beat 4 (65.0 - 90.0): 4a (65-84, Crash click ~68.3 s; 2x SOS 69-81 s), 4b (84-90)
-    (4,  65.2,  68.0, "bottom", "But what about a crash?"),
-    (4,  68.2,  72.2, "bottom", "The crash process sends a high-priority QNX pulse,"),
-    (4,  72.4,  77.4, "bottom", "and the guardian gives the simulated SOS client the exact fix."),
-    (4,  77.6,  83.6, "bottom", "The timings on screen come from QEMU, so they're labelled emulated."),
-    (4,  84.3,  89.5, "bottom", "And the demo cloud? It stays cut off."),
+    # Use bottom-right during 4a's 2x zoom so '144 us (emulated)' at bottom-left is never covered
+    (4,  65.2,  68.0, "bottom",       "But what about a crash?"),
+    (4,  68.2,  72.2, "bottom-right", "The crash process sends a high-priority QNX pulse,"),
+    (4,  72.4,  77.4, "bottom-right", "and the guardian gives the simulated SOS client the exact fix."),
+    (4,  77.6,  83.6, "bottom-right", "The timings on screen come from QEMU, so they're labelled emulated."),
+    (4,  84.3,  89.5, "bottom",       "And the demo cloud? It stays cut off."),
 
     # Beat 5 (90.0 - 106.0, pre-action hold 90-91.8, Kill click ~94.2 s; 2x card 95-104 s)
     (5,  90.2,  93.8, "bottom", "Next, we kill the guardian itself."),

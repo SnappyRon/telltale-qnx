@@ -28,28 +28,21 @@ def main() -> None:
     out = Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
 
-    # ---- Beat 1: split pidin (0:00-0:06) and ls -l (0:06-0:10) ----
+    # ---- Beat 1: prefer beat-1-sched.console.txt (uname + pidin prio + tt_client map) ----
+    b1_sched = cap / "beat-1-sched.console.txt"
     b1 = cap / "beat-1.console.txt"
+
+    ls_lines = []
     if b1.is_file():
-        raw_lines = b1.read_text(encoding="utf-8", errors="ignore").splitlines()
-        pidin_lines = []
-        ls_lines = []
         in_ls = False
-        for raw in raw_lines:
+        for raw in b1.read_text(encoding="utf-8", errors="ignore").splitlines():
             cleaned = strip_wrap(raw)
             if "ls -l /dev/location" in cleaned:
                 in_ls = True
                 ls_lines.append(cleaned)
                 continue
-            if not in_ls:
-                if "pidin arguments" in cleaned and "root@" in cleaned:
-                    pidin_lines.append(cleaned)
-                    pidin_lines.append("     pid Arguments")
-                elif "/data/telltale/" in cleaned:
-                    pidin_lines.append(cleaned.strip())
-            else:
+            if in_ls:
                 if cleaned.startswith("-") or cleaned.startswith("c"):
-                    # Keep compact permissions + path so it fits cleanly at 20 px
                     parts = cleaned.split()
                     if len(parts) >= 8:
                         ls_lines.append(f"{parts[0]} {parts[2]:>4} {parts[-1]}")
@@ -57,6 +50,73 @@ def main() -> None:
                         ls_lines.append(cleaned)
                 elif cleaned.startswith("exit="):
                     ls_lines.append(cleaned)
+
+    if b1_sched.is_file():
+        sched_raw = b1_sched.read_text(encoding="utf-8", errors="ignore").splitlines()
+        uname_line = ""
+        pidin_rows = []
+        client_rows = []
+        dispatch_line = ""
+        for raw in sched_raw:
+            c = strip_wrap(raw)
+            if c.startswith("QNX "):
+                # Compact timestamp so uname fits 1 line at 20 px
+                parts = c.split()
+                uname_line = f"{parts[0]} {parts[1]} {parts[2]} {parts[-2]} {parts[-1]}" if len(parts) >= 5 else c
+            elif re.match(r"^\d+\s+\d+\s+(tt_super|locd|gnss_sim|crashd|tt_client|tt_httpd)\b", c):
+                parts = c.split()
+                pid, tid, name, prio, state = parts[0], parts[1], parts[2], parts[3], parts[4]
+                # Keep one clean row per key thread (plus locd 40f and sos 35f REPLY)
+                if name == "tt_super" and tid != "1":
+                    continue
+                if name == "tt_httpd" and tid != "1":
+                    continue
+                if name == "tt_client" and tid != "1":
+                    continue
+                if name == "tt_client" and prio == "10o" and any(r.startswith("17436695") or "tt_client   10o" in r for r in pidin_rows):
+                    # Keep cloud (17436697) and skip duplicate nav/insurer 10o rows for vertical clarity
+                    if pid != "17436697":
+                        continue
+                extra = f" {parts[5]}" if (state == "REPLY" and len(parts) >= 6) else ""
+                pidin_rows.append(f"{pid} {tid} {name:<9} {prio:>3} {state}{extra}")
+            elif "/data/telltale/tt_client " in c:
+                client_rows.append(c.strip())
+            elif "dispatch_base=" in c:
+                dispatch_line = c.strip()
+
+        panel_a = [
+            "root@qnx-cockpit-c:/# uname -a",
+            uname_line,
+            "",
+            "root@qnx-cockpit-c:/# pidin -F '%a %b %N %p %J'",
+            "     pid t name      prio STATE",
+            *pidin_rows,
+            "",
+            "root@qnx-cockpit-c:/# pidin arguments | grep tt_client",
+            *client_rows,
+        ]
+        (out / "beat-1-pidin.txt").write_text("\n".join(panel_a) + "\n", encoding="utf-8")
+
+        panel_b = [
+            "root@qnx-cockpit-c:/# uname -a",
+            uname_line,
+            dispatch_line,
+            "",
+            *ls_lines,
+        ]
+        (out / "beat-1-devs.txt").write_text("\n".join([x for x in panel_b if x is not None]) + "\n", encoding="utf-8")
+    elif b1.is_file():
+        raw_lines = b1.read_text(encoding="utf-8", errors="ignore").splitlines()
+        pidin_lines = []
+        for raw in raw_lines:
+            cleaned = strip_wrap(raw)
+            if "ls -l /dev/location" in cleaned:
+                break
+            if "pidin arguments" in cleaned and "root@" in cleaned:
+                pidin_lines.append(cleaned)
+                pidin_lines.append("     pid Arguments")
+            elif "/data/telltale/" in cleaned:
+                pidin_lines.append(cleaned.strip())
         (out / "beat-1-pidin.txt").write_text("\n".join(pidin_lines) + "\n", encoding="utf-8")
         (out / "beat-1-devs.txt").write_text(
             "\n".join(pidin_lines[:7] + ["  ... (15 /data/telltale/* processes)", ""] + ls_lines) + "\n",

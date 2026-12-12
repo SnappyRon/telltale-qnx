@@ -112,31 +112,32 @@ add_seg() { echo "file '$1'" >> "$CONCAT_LIST"; }
 echo "[edit2] Building 25 fps segments from $CAPTURE_DIR..."
 
 # ---- Beat 1 (0:00-0:20, 20.0 s) ----
-# 0:00-0:06: split 1280+640 (crop=1280:1080:0:0 + chip + pidin console + amber box 2..5.5 s)
-# 0:06-0:10: split 1280+640 (crop=1280:1080:0:0 + chip + ls -l /dev console + amber box 0.2..3.5 s)
-# 0:10-0:20: 1.5x punch-in on Screen headline + 4 tiles (crop=1280:720:0:95)
+# 0:00-0:07.5: split 1280+640 (crop=1280:1080:0:0 + chip + uname/pidin prio console + 1.5s amber box on prio col 5.2..6.7s)
+# 0:07.5-0:12.0: split 1280+640 (crop=1280:1080:0:0 + chip + /dev/* console + 1.5s amber box on /dev/* 2.3..3.8s = 9.8..11.3s)
+# 0:12.0-0:20.0: 1.5x punch-in on Screen headline + 4 tiles (crop=1280:720:0:95)
 B1_CLIP="$(find_clip 1)"
-"$RENDERER" console "$CONS_DIR/beat-1-pidin.txt" "QNX 8.0 · ssh shell (captured output)" "$WORK_DIR/c1a.png"
-"$RENDERER" console "$CONS_DIR/beat-1-devs.txt"  "QNX 8.0 · ssh shell (captured output)" "$WORK_DIR/c1b.png"
+CONSOLE_HDR="QNX 8.0 · ssh shell (captured output, target C)"
+"$RENDERER" console "$CONS_DIR/beat-1-pidin.txt" "$CONSOLE_HDR" "$WORK_DIR/c1a.png"
+"$RENDERER" console "$CONS_DIR/beat-1-devs.txt"  "$CONSOLE_HDR" "$WORK_DIR/c1b.png"
 
 ffmpeg -y -hide_banner -loglevel error \
-  -i "$B1_CLIP" -loop 1 -t 6.0 -i "$WORK_DIR/c1a.png" \
-  -filter_complex "[0:v]trim=0.5:6.5,setpts=PTS-STARTPTS,fps=25,split=2[main][src];[main]crop=1280:1080:0:0[left];[src]crop=174:44:1714:22[chip];[left][chip]overlay=1092:22[leftc];[1:v]fps=25,scale=640:1080,drawbox=x=14:y=134:w=612:h=436:color=0xF5A623:t=4:enable='between(t,2.0,5.5)'[right];[leftc][right]hstack=inputs=2,setsar=1[v]" \
-  -map "[v]" -t 6.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-1a.mp4"
+  -i "$B1_CLIP" -loop 1 -t 7.5 -i "$WORK_DIR/c1a.png" \
+  -filter_complex "[0:v]trim=0.5:8.0,setpts=PTS-STARTPTS,fps=25,split=2[main][src];[main]crop=1280:1080:0:0[left];[src]crop=174:44:1714:22[chip];[left][chip]overlay=1092:22[leftc];[1:v]fps=25,scale=640:1080,drawbox=x=270:y=220:w=52:h=260:color=0xF5A623:t=4:enable='between(t,5.2,6.7)'[right];[leftc][right]hstack=inputs=2,setsar=1[v]" \
+  -map "[v]" -t 7.5 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-1a.mp4"
 add_seg "$WORK_DIR/seg-1a.mp4"
 
 ffmpeg -y -hide_banner -loglevel error \
-  -i "$B1_CLIP" -loop 1 -t 4.0 -i "$WORK_DIR/c1b.png" \
-  -filter_complex "[0:v]trim=6.5:10.5,setpts=PTS-STARTPTS,fps=25,split=2[main][src];[main]crop=1280:1080:0:0[left];[src]crop=174:44:1714:22[chip];[left][chip]overlay=1092:22[leftc];[1:v]fps=25,scale=640:1080,drawbox=x=14:y=328:w=612:h=310:color=0xF5A623:t=4:enable='between(t,0.2,3.5)'[right];[leftc][right]hstack=inputs=2,setsar=1[v]" \
-  -map "[v]" -t 4.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-1b.mp4"
+  -i "$B1_CLIP" -loop 1 -t 4.5 -i "$WORK_DIR/c1b.png" \
+  -filter_complex "[0:v]trim=8.0:12.5,setpts=PTS-STARTPTS,fps=25,split=2[main][src];[main]crop=1280:1080:0:0[left];[src]crop=174:44:1714:22[chip];[left][chip]overlay=1092:22[leftc];[1:v]fps=25,scale=640:1080,drawbox=x=14:y=218:w=612:h=316:color=0xF5A623:t=4:enable='between(t,2.3,3.8)'[right];[leftc][right]hstack=inputs=2,setsar=1[v]" \
+  -map "[v]" -t 4.5 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-1b.mp4"
 add_seg "$WORK_DIR/seg-1b.mp4"
 
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B1_CLIP" \
-  -vf "trim=10.5:20.5,setpts=PTS-STARTPTS,fps=25,crop=1280:720:0:95,scale=1920:1080:flags=lanczos,setsar=1" \
-  -t 10.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-1c.mp4"
+  -vf "trim=12.5:20.5,setpts=PTS-STARTPTS,fps=25,crop=1280:720:0:95,scale=1920:1080:flags=lanczos,setsar=1" \
+  -t 8.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-1c.mp4"
 add_seg "$WORK_DIR/seg-1c.mp4"
-echo "  beat-1: 20.0s (0-6 split pidin, 6-10 split /dev/*, 10-20 1.5x tiles)"
+echo "  beat-1: 20.0s (0-7.5 split uname+pidin prio, 7.5-12 split /dev/*, 12-20 1.5x tiles)"
 
 # ---- Beat 2a (0:20-0:29, 9.0 s) ----
 # 0-2 s full Screen -> 2-9 s 1.8x zoom on Discovery card + 1.5 s amber outline
@@ -225,7 +226,7 @@ echo "  beat-6a: 4.0s (ss=1.2..5.2, Screen held + 2s Demo reset badge)"
 
 # ---- Beat 6b (1:50-1:55, 5.0 s; split crop=1280:1080:0:0 + chip + clean uid 200 refused console) ----
 # ss=5.45 (past +5.32s X-toggle, ends 9.85 before +10.0s confirm, +0.6s clean hold = 5.0s)
-"$RENDERER" console "$CONS_DIR/beat-6b.txt" "QNX 8.0 · ssh shell (captured output)" "$WORK_DIR/c6b.png"
+"$RENDERER" console "$CONS_DIR/beat-6b.txt" "$CONSOLE_HDR" "$WORK_DIR/c6b.png"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B6_CLIP" -loop 1 -t 5.0 -i "$WORK_DIR/c6b.png" \
   -filter_complex "[0:v]trim=5.45:9.85,setpts=PTS-STARTPTS,fps=25,tpad=stop_mode=clone:stop_duration=0.7,trim=0:5.0,split=2[main][src];[main]crop=1280:1080:0:0[left];[src]crop=174:44:1714:22[chip];[left][chip]overlay=1092:22[leftc];[1:v]fps=25,scale=640:1080,drawbox=x=14:y=124:w=612:h=130:color=0xF5A623:t=4:enable='between(t,0.5,2.0)'[right];[leftc][right]hstack=inputs=2,setsar=1[v]" \
@@ -235,7 +236,7 @@ echo "  beat-6b: 5.0s (ss=5.45..9.85, split crop 1280+640 uid-200 refused)"
 
 # ---- Beat 6c (1:55-2:02, 7.0 s; split crop=1280:1080:0:0 + chip + uid 205 confirm console) ----
 # ss=9.85..16.85 (sits squarely inside +10.26..+16 s 'Sharing resumed' window)
-"$RENDERER" console "$CONS_DIR/beat-6c.txt" "QNX 8.0 · ssh shell (captured output)" "$WORK_DIR/c6c.png"
+"$RENDERER" console "$CONS_DIR/beat-6c.txt" "$CONSOLE_HDR" "$WORK_DIR/c6c.png"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B6_CLIP" -loop 1 -t 7.0 -i "$WORK_DIR/c6c.png" \
   -filter_complex "[0:v]trim=9.85:16.85,setpts=PTS-STARTPTS,fps=25,split=2[main][src];[main]crop=1280:1080:0:0[left];[src]crop=174:44:1714:22[chip];[left][chip]overlay=1092:22[leftc];[1:v]fps=25,scale=640:1080,drawbox=x=14:y=152:w=612:h=72:color=0xF5A623:t=4:enable='between(t,0.4,1.9)'[right];[leftc][right]hstack=inputs=2,setsar=1[v]" \
