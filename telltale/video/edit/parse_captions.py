@@ -65,49 +65,46 @@ V3_CUES = [
     (1,  16.4,  21.0, "left",   "Its guardian decides which clients get location, through QNX device paths."),
     (1,  21.6,  26.4, "bottom", "The sensor inputs here are simulated."),
 
-    # Beat 2 (27.0 - 46.0): 2a Z2 (27-35), 2b Z3 (35-46, Block click ~39.2)
-    (2,  27.2,  31.4, "bottom", "First, discovery. Telltale flags a Bluetooth tag seen across trips,"),
-    (2,  31.5,  34.9, "bottom", "and a dongle on the diagnostic port asking for location."),
-    (2,  35.3,  38.8, "bottom", "QNX reports each caller's user ID,"),
-    (2,  39.0,  45.2, "bottom", "so we block that one dongle."),
+    # Beat 2 (27.0 - 38.0, 11.0 s): 2a findings (27-32.5), 2b block uid 271 (32.5-38.0) - VOICEOVER.md 1e815f4
+    (2,  27.1,  32.3, "bottom", "First, discovery. Telltale flags a simulated tag and a port dongle asking for location."),
+    (2,  32.5,  37.6, "bottom", "QNX reports each caller's user ID, so we block that dongle."),
 
-    # Beat 3 (46.0 - 69.0): 3a (46-57, Unfollow click ~47.9), 3b Z4 (57-69)
-    (3,  46.2,  49.1, "bottom", "Now, Unfollow. It cuts off the demo cloud."),
-    (3,  49.2,  52.4, "bottom", "Navigation stays exact; the insurer gets speed only."),
-    (3,  52.5,  56.8, "bottom", "Since Unfollow began, zero locations have been sent to the demo cloud."),
-    (3,  57.3,  62.6, "bottom", "Even the connection the cloud already had open is refused,"),
-    (3,  62.8,  68.4, "bottom", "and when the demo client retries, the guardian keeps refusing."),
+    # Beat 3 (38.0 - 61.0): 3a (38-49), 3b Z4 (49-61)
+    (3,  38.2,  41.1, "bottom", "Now, Unfollow. It cuts off the demo cloud."),
+    (3,  41.2,  44.4, "bottom", "Navigation stays exact; the insurer gets speed only."),
+    (3,  44.5,  48.8, "bottom", "Since Unfollow began, zero locations have been sent to the demo cloud."),
+    (3,  49.3,  54.6, "bottom", "Even the connection the cloud already had open is refused,"),
+    (3,  54.8,  60.4, "bottom", "and when the demo client retries, the guardian keeps refusing."),
 
-    # Beat 4 (69.0 - 91.0): 4a Z5 (69-85, Crash ~72.3, Z5 A 72-76, Z5 B 76-84), 4b (85-91)
-    (4,  69.3,  72.0, "bottom", "But what about a crash?"),
-    (4,  72.2,  75.4, "bottom", "The crash process sends a high-priority QNX pulse,"),
-    (4,  75.6,  79.3, "bottom", "and the guardian gives the simulated SOS client the exact fix."),
-    (4,  79.4,  84.6, "bottom", "The timings on screen come from QEMU, so they're labelled emulated."),
-    (4,  85.4,  90.6, "bottom", "And the demo cloud? It stays cut off."),
+    # Beat 4 (61.0 - 83.0): 4a Z5 A->B fixed crop (61-77), 4b (77-83)
+    (4,  61.3,  64.0, "bottom", "But what about a crash?"),
+    (4,  64.2,  67.4, "bottom", "The crash process sends a high-priority QNX pulse,"),
+    (4,  67.6,  71.3, "bottom", "and the guardian gives the simulated SOS client the exact fix."),
+    (4,  71.4,  76.6, "bottom", "The timings on screen come from QEMU, so they're labelled emulated."),
+    (4,  77.4,  82.6, "bottom", "And the demo cloud? It stays cut off."),
 
-    # Beat 5 (91.0 - 107.0): pre-hold 91-92.8, Kill ~95.2, Z6 A 95.2-99.8, Z6 B 99.8-105.6
-    (5,  91.3,  94.8, "bottom", "Next, we kill the guardian itself."),
-    (5,  95.0,  99.6, "bottom", "Telltale's supervisor gets a QNX death notification and restarts it."),
-    (5,  99.8, 106.4, "bottom", "The guardian reloads its saved mode, checks the signed log, and comes back still in Unfollow."),
+    # Beat 5 (83.0 - 99.0): Kill ~87.2, Z6 A->B
+    (5,  83.3,  86.8, "bottom", "Next, we kill the guardian itself."),
+    (5,  87.0,  91.6, "bottom", "Telltale's supervisor gets a QNX death notification and restarts it."),
+    (5,  91.8,  98.4, "bottom", "The guardian reloads its saved mode, checks the signed log, and comes back still in Unfollow."),
 
-    # Beat 6 (107.0 - 123.0): 6a (107-111 bottom), 6b (111-116 left), 6c (116-123 left)
-    (6, 107.3, 110.8, "bottom", "Turning sharing back on is different. The request is held."),
-    (6, 111.3, 115.8, "left",   "The dashboard's identity, user 200, is refused."),
-    (6, 116.4, 122.4, "left",   "The in-car control, user 205, confirms it."),
+    # Beat 6 (99.0 - 115.0): 6a (99-103 bottom), 6b (103-108 left), 6c (108-115 left, confirm gated +0.40 s)
+    (6,  99.3, 102.8, "bottom", "Turning sharing back on is different. The request is held."),
+    (6, 103.3, 107.8, "left",   "The dashboard's identity, user 200, is refused."),
+    (6, 108.4, 114.4, "left",   "The in-car control, user 205, confirms it."),
 
-    # Beat 7 (123.0 - 142.7): 7a Z7 (123-132 top), 7b Z8 (132-142.7 top)
-    (7, 123.3, 127.6, "top",    "Telltale signs its disclosure records and mode changes."),
-    (7, 127.8, 131.6, "top",    "Here, the live chain verifies."),
-    (7, 132.2, 136.8, "top",    "Now we edit one byte in a copy of the log,"),
-    (7, 137.0, 142.2, "top",    "and the verifier points to the exact entry. The live log is untouched."),
+    # Beat 7 (115.0 - 134.7): 7a Z7 (115-124 top), 7b Z8 + tamper side-by-side (124-134.7 top)
+    (7, 115.3, 119.6, "top",    "Telltale signs its disclosure records and mode changes."),
+    (7, 119.8, 123.6, "top",    "Here, the live chain verifies."),
+    (7, 124.2, 128.8, "top",    "Now we edit one byte in a copy of the log,"),
+    (7, 129.0, 134.2, "top",    "and the verifier points to the exact entry. The live log is untouched."),
 
-    # Beat 8 (142.7 - 162.7): Z9 A (145.7-152.7) -> Z9 B (152.7-160.3), top captions
-    (8, 143.0, 145.9, "top",    "Telltale can explain its findings with AI."),
-    (8, 146.1, 152.4, "top",    "Here, we send a bad test answer, and QNX rejects it, live."),
-    (8, 152.6, 162.0, "top",    "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown."),
+    # Beat 8 (134.7 - 145.2, 10.5 s): 4 s red rejected -> straight cut -> 6.5 s steady I1 close-up (VOICEOVER.md 1e815f4)
+    (8, 134.9, 138.6, "top",    "QNX rejects our bad test answer. A real Gemini answer passes."),
+    (8, 138.7, 145.0, "top",    "QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown."),
 
-    # Beat 9 (162.7 - 166.7): duplicate 'Open source, MIT licensed.' cue dropped per review A6
-    (9, 163.0, 166.4, "bottom", "Telltale: location privacy you can check, built on QNX."),
+    # Beat 9 (145.2 - 149.2): duplicate 'Open source, MIT licensed.' cue dropped per review A6
+    (9, 145.5, 148.9, "bottom", "Telltale: location privacy you can check, built on QNX."),
 ]
 
 

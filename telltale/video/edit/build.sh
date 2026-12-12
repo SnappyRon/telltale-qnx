@@ -143,25 +143,23 @@ ffmpeg -y -hide_banner -loglevel error \
 add_seg "$WORK_DIR/seg-1c.mp4"
 echo "  beat-1c: 6.0s (21-27 Z1 eased 1.5x tiles)"
 
-# ---- Beat 2a (0:27.0 - 0:35.0, 8.0 s: Z2 merged from Z1 -> wide 0..0.5 -> discovery (940,80,980) 0.9..1.5) ----
+# ---- Beat 2a (0:27.0 - 0:32.5, 5.5 s: discovery findings close-up, BT + Port boxes) ----
 B2A_CLIP="$(find_clip 2a)"
-ZP_Z2="$(zp_expr '{"start":[0,0,1280],"kf":[[0.0,0.5,[0,0,1920]],[0.9,0.6,[940,80,980]]]}')"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B2A_CLIP" \
-  -vf "trim=1.5:9.5,setpts=PTS-STARTPTS,fps=25,${ZP_Z2},drawbox=x=735:y=500:w=1075:h=100:color=0xF5A623:t=4:enable='between(t,1.7,3.2)',drawbox=x=735:y=625:w=1075:h=100:color=0xF5A623:t=4:enable='between(t,5.0,6.5)',setsar=1" \
-  -t 8.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-2a.mp4"
+  -vf "trim=2.5:8.0,setpts=PTS-STARTPTS,fps=25,crop=980:551:940:80,scale=1920:1080:flags=lanczos,drawbox=x=735:y=500:w=1075:h=100:color=0xF5A623:t=4:enable='between(t,0.5,2.0)',drawbox=x=735:y=625:w=1075:h=100:color=0xF5A623:t=4:enable='between(t,2.3,3.8)',setsar=1" \
+  -t 5.5 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-2a.mp4"
 add_seg "$WORK_DIR/seg-2a.mp4"
-echo "  beat-2a: 8.0s (27-35 Z2 merged move -> 1.96x discovery + BT/Port row boxes)"
+echo "  beat-2a: 5.5s (27-32.5 discovery findings 1.96x + BT/Port row boxes)"
 
-# ---- Beat 2b (0:35.0 - 0:46.0, 11.0 s: Z3 eased to (0,168,960) 2.0x + BLOCKED badge box + ease out) ----
+# ---- Beat 2b (0:32.5 - 0:38.0, 5.5 s: block uid 271 action + <=1.5 s hold on BLOCKED) ----
 B2B_CLIP="$(find_clip 2b)"
-ZP_Z3="$(zp_expr '{"kf":[[2.0,0.5,[0,168,960]],[9.4,0.5,[0,0,1920]]]}')"
 ffmpeg -y -hide_banner -loglevel error \
   -i "$B2B_CLIP" \
-  -vf "trim=1.65:10.85,setpts=PTS-STARTPTS,fps=25,tpad=start_mode=clone:start_duration=1.8,trim=0:11.0,setpts=PTS-STARTPTS,${ZP_Z3},drawbox=x=516:y=386:w=180:h=64:color=0xF5A623:t=4:enable='between(t,4.4,5.9)',setsar=1" \
-  -t 11.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-2b.mp4"
+  -vf "trim=1.65:6.35,setpts=PTS-STARTPTS,fps=25,tpad=start_mode=clone:start_duration=0.8,trim=0:5.5,setpts=PTS-STARTPTS,crop=960:540:0:168,scale=1920:1080:flags=lanczos,drawbox=x=516:y=386:w=180:h=64:color=0xF5A623:t=4:enable='between(t,4.0,5.4)',setsar=1" \
+  -t 5.5 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-2b.mp4"
 add_seg "$WORK_DIR/seg-2b.mp4"
-echo "  beat-2b: 11.0s (35-46 Z3 eased 2.0x uid 271 BLOCKED badge)"
+echo "  beat-2b: 5.5s (32.5-38.0 uid 271 block + <=1.5s BLOCKED hold; Beat 2 total 11.0s)"
 
 # ---- Beat 3a (0:46.0 - 0:57.0, 11.0 s: full Screen + Proof card box 6.5..8.0) ----
 B3A_CLIP="$(find_clip 3a)"
@@ -182,15 +180,16 @@ ffmpeg -y -hide_banner -loglevel error \
 add_seg "$WORK_DIR/seg-3b.mp4"
 echo "  beat-3b: 12.0s (57-69 Z4 A->B FD REVOKED + attempts)"
 
-# ---- Beat 4a (1:09.0 - 1:25.0, 16.0 s: Z5 A crashd/pulse -> B SOS card -> C us rows box -> wide) ----
+# ---- Beat 4a (1:01.0 - 1:17.0, 16.0 s: Z5 A crashd/pulse -> B fixed crop SOS timings, NO zoom-out + QEMU emulated) ----
 B4A_CLIP="$(find_clip 4a)"
-ZP_Z5="$(zp_expr '{"kf":[[3.0,0.5,[500,330,1120]],[6.6,0.6,[1000,70,920]],[14.6,0.6,[0,0,1920]]]}')"
+"$RENDERER" badge 40 40 F5A623 "QEMU emulated" "$WORK_DIR/qemu_badge.png"
+ZP_Z5="$(zp_expr '{"kf":[[3.0,0.5,[500,330,1120]],[6.6,0.6,[1000,70,920]]]}')"
 ffmpeg -y -hide_banner -loglevel error \
-  -i "$B4A_CLIP" \
-  -vf "trim=0.5:14.7,setpts=PTS-STARTPTS,fps=25,tpad=start_mode=clone:start_duration=1.8,trim=0:16.0,setpts=PTS-STARTPTS,${ZP_Z5},drawbox=x=0:y=80:w=1040:h=140:color=0x0B0E11:t=fill:enable='between(t,7.0,14.8)',drawbox=x=1075:y=470:w=775:h=170:color=0xF5A623:t=4:enable='between(t,10.5,12.0)',setsar=1" \
-  -t 16.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-4a.mp4"
+  -i "$B4A_CLIP" -i "$WORK_DIR/qemu_badge.png" \
+  -filter_complex "[0:v]trim=0.5:14.7,setpts=PTS-STARTPTS,fps=25,tpad=start_mode=clone:start_duration=1.8,trim=0:16.0,setpts=PTS-STARTPTS,${ZP_Z5},drawbox=x=0:y=80:w=1040:h=140:color=0x0B0E11:t=fill:enable='gte(t,7.0)',drawbox=x=1075:y=470:w=775:h=170:color=0xF5A623:t=4:enable='between(t,10.5,12.0)'[base];[base][1:v]overlay=0:0:eof_action=repeat:shortest=0:enable='gte(t,7.2)',setsar=1[v]" \
+  -map "[v]" -t 16.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-4a.mp4"
 add_seg "$WORK_DIR/seg-4a.mp4"
-echo "  beat-4a: 16.0s (69-85 Z5 A->B->C crashd pulse -> SOS card + us box)"
+echo "  beat-4a: 16.0s (61-77 Z5 A->B fixed crop 144us/415us/CLOUD STILL CUT OFF, no zoom-out + QEMU emulated)"
 
 # ---- Beat 4b (1:25.0 - 1:31.0, 6.0 s: full Screen SOS) ----
 B4B_CLIP="$(find_clip 4b)"
@@ -249,28 +248,30 @@ ffmpeg -y -hide_banner -loglevel error \
 add_seg "$WORK_DIR/seg-7a.mp4"
 echo "  beat-7a: 9.0s (123-132 Z7 eased 1.85x Chain verified, holds into Z8)"
 
-# ---- Beat 7b (2:12.0 - 2:23.0, 11.0 s) + 0.3 s xfade -> Beat 8 (2:22.7 - 2:42.7, 20.0 s) ----
+# ---- Beat 7b (2:04.0 - 2:15.0, 11.0 s + side-by-side tamper card) + 0.3 s xfade -> Beat 8 (2:14.7 - 2:25.2, 10.5 s) ----
 B7B_CLIP="$(find_clip 7b)"
+"$RENDERER" tamper_sbs "Edited copy · mismatch at #141" "Live chain · 145 entries intact" "$WORK_DIR/tamper_sbs.png"
 ZP_Z8="$(zp_expr '{"start":[880,495,1040],"kf":[[0.3,0.6,[640,360,1280]],[10.2,0.6,[0,0,1920]]]}')"
 ffmpeg -y -hide_banner -loglevel error \
-  -i "$B7B_CLIP" \
-  -vf "trim=1.0:12.0,setpts=PTS-STARTPTS,fps=25,${ZP_Z8},drawbox=x=20:y=820:w=475:h=160:color=0xF5A623:t=4:enable='between(t,1.8,3.3)',setsar=1" \
-  -t 11.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-7b.mp4"
+  -i "$B7B_CLIP" -i "$WORK_DIR/tamper_sbs.png" \
+  -filter_complex "[0:v]trim=1.0:12.0,setpts=PTS-STARTPTS,fps=25,${ZP_Z8},drawbox=x=20:y=820:w=475:h=160:color=0xF5A623:t=4:enable='between(t,1.8,3.3)'[base];[base][1:v]overlay=0:0:eof_action=repeat:shortest=0:enable='between(t,5.7,10.2)',setsar=1[v]" \
+  -map "[v]" -t 11.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-7b.mp4"
 
+# Beat 8: 4.0 s red rejected candidate -> straight cut -> 6.5 s steady close-up on I1 row (boxed + Gemini badge)
 B8_CLIP="$(find_clip 8)"
-ZP_Z9="$(zp_expr '{"kf":[[3.0,0.5,[760,517,1000]],[10.0,0.6,[380,450,1120]],[17.6,0.6,[0,0,1920]]]}')"
+"$RENDERER" badge 730 460 52D98F "Gemini answer · accepted by QNX" "$WORK_DIR/gemini_badge.png"
 ffmpeg -y -hide_banner -loglevel error \
-  -i "$B8_CLIP" \
-  -vf "trim=0.5:16.1,setpts=PTS-STARTPTS,fps=25,tpad=start_mode=clone:start_duration=1.4:stop_mode=clone:stop_duration=3.2,trim=0:20.0,setpts=PTS-STARTPTS,${ZP_Z9},drawbox=x=428:y=391:w=907:h=312:color=0xF5A623:t=4:enable='between(t,3.7,5.2)',drawbox=x=20:y=372:w=1745:h=88:color=0xF5A623:t=4:enable='between(t,10.8,12.3)',setsar=1" \
-  -t 20.0 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-8.mp4"
+  -i "$B8_CLIP" -i "$WORK_DIR/gemini_badge.png" \
+  -filter_complex "[0:v]trim=3.0:7.0,setpts=PTS-STARTPTS,fps=25,crop=1000:562:760:517,scale=1920:1080:flags=lanczos,drawbox=x=428:y=391:w=907:h=312:color=0xF5A623:t=4:enable='between(t,0.4,2.0)',setsar=1[b8a];[0:v]trim=9.5:16.0,setpts=PTS-STARTPTS,fps=25,crop=1024:576:376:474,scale=1920:1080:flags=lanczos,drawbox=x=24:y=454:w=1110:h=168:color=0xF5A623:t=4[b8b_box];[b8b_box][1:v]overlay=0:0:eof_action=repeat:shortest=0,setsar=1[b8b];[b8a][b8b]concat=n=2:v=1:a=0[v]" \
+  -map "[v]" -t 10.5 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-8.mp4"
 
-# Join 7b (11.0 s) -> 8 (20.0 s) with 0.3 s cross-fade = 30.7 s combined (2:12.0 - 2:42.7)
+# Join 7b (11.0 s) -> 8 (10.5 s) with 0.3 s cross-fade = 21.2 s combined (2:04.0 - 2:25.2)
 ffmpeg -y -hide_banner -loglevel error \
   -i "$WORK_DIR/seg-7b.mp4" -i "$WORK_DIR/seg-8.mp4" \
   -filter_complex "[0:v][1:v]xfade=transition=fade:duration=0.3:offset=10.7,setsar=1[v]" \
-  -map "[v]" -t 30.7 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-7b-8.mp4"
+  -map "[v]" -t 21.2 "${ENC_FLAGS[@]}" "$WORK_DIR/seg-7b-8.mp4"
 add_seg "$WORK_DIR/seg-7b-8.mp4"
-echo "  beat-7b+8: 30.7s (132-162.7 Z8 continuous pull-left, 0.3s xfade, Z9 A->B 0 stale)"
+echo "  beat-7b+8: 21.2s (124-145.2 Z8 + tamper sbs 4.5s, 0.3s xfade, 4s rejected -> straight cut -> 6.5s I1 boxed + Gemini badge)"
 
 # ---- Beat 9 (2:42.7 - 2:46.7, 4.0 s: delogo cursor over footer + 0.4 s fade-out) ----
 B9_CLIP="$(find_clip 9)"

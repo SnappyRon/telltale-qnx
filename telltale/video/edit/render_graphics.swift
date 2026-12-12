@@ -396,9 +396,88 @@ func renderEndCard(repoURL: String, outPath: String) {
     saveRepPNG(rep, to: outPath)
 }
 
+func renderBadge(xTop: CGFloat, yTop: CGFloat, accentHex: UInt32, text: String, outPath: String) {
+    let width: CGFloat = 1920
+    let height: CGFloat = 1080
+    let rep = makeCanvas(width: Int(width), height: Int(height)) { ctx in
+        ctx.clear(CGRect(x: 0, y: 0, width: width, height: height))
+
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: sansFont(22, weight: .semibold),
+            .foregroundColor: color(0xF5F7FA)
+        ]
+        let s = NSAttributedString(string: text, attributes: attrs)
+        let sz = s.size()
+        let padX: CGFloat = 18
+        let padY: CGFloat = 9
+        let boxW = sz.width + padX * 2
+        let boxH = sz.height + padY * 2
+        let boxY = height - yTop - boxH
+
+        let rect = CGRect(x: xTop, y: boxY, width: boxW, height: boxH)
+        let path = NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10)
+        color(0x0B0E11, alpha: 0.92).setFill()
+        path.fill()
+        color(accentHex, alpha: 0.95).setStroke()
+        path.lineWidth = 2.0
+        path.stroke()
+        s.draw(at: NSPoint(x: rect.minX + padX, y: rect.minY + padY))
+    }
+    saveRepPNG(rep, to: outPath)
+}
+
+func renderTamperSideBySide(leftText: String, rightText: String, outPath: String) {
+    let width: CGFloat = 1920
+    let height: CGFloat = 1080
+    let rep = makeCanvas(width: Int(width), height: Int(height)) { ctx in
+        ctx.clear(CGRect(x: 0, y: 0, width: width, height: height))
+
+        let leftAttrs: [NSAttributedString.Key: Any] = [
+            .font: sansFont(26, weight: .bold),
+            .foregroundColor: color(0xFF8A8A)
+        ]
+        let rightAttrs: [NSAttributedString.Key: Any] = [
+            .font: sansFont(26, weight: .bold),
+            .foregroundColor: color(0x52D98F)
+        ]
+        let ls = NSAttributedString(string: leftText, attributes: leftAttrs)
+        let rs = NSAttributedString(string: rightText, attributes: rightAttrs)
+        let lsz = ls.size()
+        let rsz = rs.size()
+        let padX: CGFloat = 24
+        let padY: CGFloat = 14
+        let gap: CGFloat = 24
+        let lw = lsz.width + padX * 2
+        let rw = rsz.width + padX * 2
+        let boxH = max(lsz.height, rsz.height) + padY * 2
+        let totalW = lw + gap + rw
+        let startX = (width - totalW) / 2.0
+        let boxY = height - 132 - boxH
+
+        let lRect = CGRect(x: startX, y: boxY, width: lw, height: boxH)
+        let lPath = NSBezierPath(roundedRect: lRect, xRadius: 12, yRadius: 12)
+        color(0x1B0F12, alpha: 0.94).setFill()
+        lPath.fill()
+        color(0xFF6B6B, alpha: 0.95).setStroke()
+        lPath.lineWidth = 2.0
+        lPath.stroke()
+        ls.draw(at: NSPoint(x: lRect.minX + padX, y: lRect.minY + padY))
+
+        let rRect = CGRect(x: startX + lw + gap, y: boxY, width: rw, height: boxH)
+        let rPath = NSBezierPath(roundedRect: rRect, xRadius: 12, yRadius: 12)
+        color(0x0D1B14, alpha: 0.94).setFill()
+        rPath.fill()
+        color(0x52D98F, alpha: 0.95).setStroke()
+        rPath.lineWidth = 2.0
+        rPath.stroke()
+        rs.draw(at: NSPoint(x: rRect.minX + padX, y: rRect.minY + padY))
+    }
+    saveRepPNG(rep, to: outPath)
+}
+
 let args = CommandLine.arguments
 if args.count < 2 {
-    die("Usage: render_graphics.swift <console|caption|banner|endcard> ...")
+    die("Usage: render_graphics.swift <console|caption|banner|badge|tamper_sbs|coldopen|endcard> ...")
 }
 
 switch args[1] {
@@ -412,8 +491,17 @@ case "caption":
 case "banner":
     guard args.count >= 4 else { die("Usage: banner <text> <outPath>") }
     renderBanner(text: args[2], outPath: args[3])
+case "badge":
+    guard args.count >= 7 else { die("Usage: badge <xTop> <yTop> <accentHex> <text> <outPath>") }
+    let xTop = CGFloat(Double(args[2]) ?? 40)
+    let yTop = CGFloat(Double(args[3]) ?? 40)
+    let hex = UInt32(args[4], radix: 16) ?? 0xF5A623
+    renderBadge(xTop: xTop, yTop: yTop, accentHex: hex, text: args[5], outPath: args[6])
+case "tamper_sbs":
+    guard args.count >= 5 else { die("Usage: tamper_sbs <leftText> <rightText> <outPath>") }
+    renderTamperSideBySide(leftText: args[2], rightText: args[3], outPath: args[4])
 case "coldopen":
-    guard args.count >= 4 else { die("Usage: coldopen <label|shotb|shotc> <outPath>") }
+    guard args.count >= 4 else { die("Usage: coldopen <label|source|shotb|shotc> <outPath>") }
     renderColdOpenOverlay(mode: args[2], outPath: args[3])
 case "endcard":
     guard args.count >= 4 else { die("Usage: endcard <repoURL> <outPath>") }
