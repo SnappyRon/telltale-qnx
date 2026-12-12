@@ -109,18 +109,18 @@ func renderConsole(textPath: String, title: String, outPath: String) {
         NSAttributedString(string: title, attributes: headerAttrs).draw(at: NSPoint(x: 22, y: height - headerH + 18))
 
         // Wrap & draw console lines from top to bottom
-        let fontSize: CGFloat = 15.5
-        let lineH: CGFloat = 23.0
-        let maxCols = 60
+        let fontSize: CGFloat = 13.5
+        let lineH: CGFloat = 19.5
+        let maxCols = 68
         var displayLines: [(text: String, style: String)] = []
         for rawLine in rawText.components(separatedBy: .newlines) {
             let expanded = rawLine.replacingOccurrences(of: "\t", with: "    ")
             var st = "normal"
-            if expanded.hasPrefix("# ") || expanded.hasPrefix("$ ") || expanded.hasPrefix("root@") {
+            if expanded.hasPrefix("# ") || expanded.hasPrefix("$ ") || expanded.contains("root@") {
                 st = "cmd"
-            } else if expanded.contains("Refused") || expanded.contains("EACCES") || expanded.contains("exit 3") {
+            } else if expanded.contains("Refused") || expanded.contains("EACCES") || expanded.contains("exit=3") || expanded.contains("exit 3") {
                 st = "err"
-            } else if expanded.contains("committed") || expanded.contains("CONFIRMED") || expanded.contains("OK") {
+            } else if expanded.contains("committed") || expanded.contains("CONFIRMED") || expanded.contains("exit=0") {
                 st = "ok"
             }
             for w in wrapLine(expanded, maxCols: maxCols) {

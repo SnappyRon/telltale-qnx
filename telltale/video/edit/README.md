@@ -23,6 +23,12 @@ Uses `ffmpeg` only — no CapCut, no stock music, no third-party assets, no logo
 # Default run (reads ~/Desktop/telltale-capture and ~/Desktop/telltale-vo)
 REPO_URL="https://github.com/<owner>/<repo>" telltale/video/edit/build.sh
 
+# Captions-only cut (e.g. before voiceover lands)
+telltale/video/edit/build.sh --captions-only --out-dir ~/Desktop/telltale-out
+
+# Swap beat 8 (e.g. beat-8-r2.webm) without renaming files
+CLIP_BEAT8=beat-8-r2.webm telltale/video/edit/build.sh --captions-only --out-dir ~/Desktop/telltale-out
+
 # Disable burned-in captions (writes telltale-voice.mp4 only)
 telltale/video/edit/build.sh --no-captions
 

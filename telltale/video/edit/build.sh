@@ -19,20 +19,24 @@ VO_DIR="${VO_DIR:-$HOME/Desktop/telltale-vo}"
 OUT_DIR="${OUT_DIR:-$SCRIPT_DIR/out}"
 VOICEOVER_MD="${VOICEOVER_MD:-$REPO_ROOT/docs/video/VOICEOVER.md}"
 REPO_URL="${REPO_URL:-https://github.com/YOUR_ORG/telltale-qnx}"
+CLIP_BEAT8="${CLIP_BEAT8:-}"
 SCALE_DUR="${SCALE_DUR:-1.0}"
 NO_CAPTIONS=0
+CAPTIONS_ONLY=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --capture-dir) CAPTURE_DIR="$2"; shift 2 ;;
-    --vo-dir)      VO_DIR="$2"; shift 2 ;;
-    --out-dir)     OUT_DIR="$2"; shift 2 ;;
-    --repo-url)    REPO_URL="$2"; shift 2 ;;
-    --scale-dur)   SCALE_DUR="$2"; shift 2 ;;
-    --no-captions) NO_CAPTIONS=1; shift ;;
+    --capture-dir)   CAPTURE_DIR="$2"; shift 2 ;;
+    --vo-dir)        VO_DIR="$2"; shift 2 ;;
+    --out-dir)       OUT_DIR="$2"; shift 2 ;;
+    --repo-url)      REPO_URL="$2"; shift 2 ;;
+    --clip-beat8)    CLIP_BEAT8="$2"; shift 2 ;;
+    --scale-dur)     SCALE_DUR="$2"; shift 2 ;;
+    --no-captions)   NO_CAPTIONS=1; shift ;;
+    --captions-only) CAPTIONS_ONLY=1; shift ;;
     -h|--help)
       sed -n '2,15p' "$0"
-      echo "Flags: --capture-dir DIR --vo-dir DIR --out-dir DIR --repo-url URL --scale-dur F --no-captions"
+      echo "Flags: --capture-dir DIR --vo-dir DIR --out-dir DIR --repo-url URL --clip-beat8 FILE --scale-dur F --no-captions --captions-only"
       exit 0
       ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
@@ -74,6 +78,17 @@ scale_sec() {
 
 find_clip() {
   local id="$1"
+  if [[ "$id" == "8" && -n "$CLIP_BEAT8" ]]; then
+    if [[ -f "$CLIP_BEAT8" ]]; then
+      echo "$CLIP_BEAT8"
+      return 0
+    elif [[ -f "$CAPTURE_DIR/$CLIP_BEAT8" ]]; then
+      echo "$CAPTURE_DIR/$CLIP_BEAT8"
+      return 0
+    fi
+    echo "CLIP_BEAT8 not found: $CLIP_BEAT8" >&2
+    return 1
+  fi
   local pad="$id"
   [[ "$id" =~ ^[0-9]$ ]] && pad="0$id"
   [[ "$id" =~ ^[0-9][a-z]$ ]] && pad="0$id"
@@ -83,6 +98,15 @@ find_clip() {
       return 0
     fi
   done
+  # Support combined beat-6.webm for sub-beats 6a, 6b, 6c
+  if [[ "$id" =~ ^6[abc]$ ]]; then
+    for name in "beat-6.webm" "beat-06.webm" "beat-6.mp4" "beat-06.mp4"; do
+      if [[ -f "$CAPTURE_DIR/$name" ]]; then
+        echo "$CAPTURE_DIR/$name"
+        return 0
+      fi
+    done
+  fi
   return 1
 }
 
@@ -147,23 +171,26 @@ render_endcard_png() {
 }
 
 # Exact SHOTLIST.md order (166 s of live beats + 4 s end card = 170 s = 2:50)
-# Format: id:dur_s:mode:console_title
+# Format: id:dur_s:ss_s:mode:console_title
+# Start offsets (ss_s) are aligned to CAPTURE_LOG.md so each beat captures its trigger & result
+# (for beat-6.webm, 6c sits inside +9.8..+16.8 s covering the +10.4..+16 s 'Sharing resumed' window).
+# If a clip is shorter than ss_s + dur_s (e.g. dummy clips), ss_s automatically clamps to 0.
 SHOTS=(
-  "1:20:split1:QNX 8.0 CONSOLE · QEMU AARCH64LE"
-  "2a:9:full:"
-  "2b:11:full:"
-  "3a:11:full:"
-  "3b:14:full:"
-  "4a:16:full:"
-  "4b:9:full:"
-  "5:20:full:"
-  "6a:3:split:QNX 8.0 CONSOLE · IN-CAR CONTROL"
-  "6b:4:split:QNX 8.0 CONSOLE · UID 200 REFUSED"
-  "6c:7:split:QNX 8.0 CONSOLE · UID 205 CONFIRM"
-  "7a:9:full:"
-  "7b:11:full:"
-  "8:18:full:"
-  "9:4:full:"
+  "1:20:0.5:split1:QNX 8.0 CONSOLE · QEMU AARCH64LE"
+  "2a:9:1.5:full:"
+  "2b:11:1.2:full:"
+  "3a:11:1.2:full:"
+  "3b:14:1.2:full:"
+  "4a:16:1.0:full:"
+  "4b:9:1.2:full:"
+  "5:20:1.2:full:"
+  "6a:3:1.2:split:QNX 8.0 CONSOLE · IN-CAR CONTROL"
+  "6b:4:5.2:split:QNX 8.0 CONSOLE · UID 200 REFUSED"
+  "6c:7:9.8:split:QNX 8.0 CONSOLE · UID 205 CONFIRM"
+  "7a:9:1.2:full:"
+  "7b:11:1.0:full:"
+  "8:18:1.0:full:"
+  "9:4:1.2:full:"
 )
 
 CONCAT_LIST="$WORK_DIR/video_concat.txt"
@@ -171,7 +198,7 @@ CONCAT_LIST="$WORK_DIR/video_concat.txt"
 
 echo "[edit] Processing beats from $CAPTURE_DIR..."
 for spec in "${SHOTS[@]}"; do
-  IFS=':' read -r id base_dur mode ctitle <<< "$spec"
+  IFS=':' read -r id base_dur base_ss mode ctitle <<< "$spec"
   dur="$(scale_sec "$base_dur")"
   clip="$(find_clip "$id")" || {
     echo "Missing capture clip for beat-${id} in $CAPTURE_DIR" >&2
@@ -179,7 +206,15 @@ for spec in "${SHOTS[@]}"; do
   }
   out_seg="$WORK_DIR/seg-${id}.mp4"
   in_dur="$(probe_duration "$clip")"
-  pad_dur="$(python3 -c "d=float('$dur')-float('$in_dur'); print(f'{max(0.0, d+0.5):.3f}')")"
+  # Clamp start offset when clip is shorter than base_ss + dur (e.g. dummy test clips)
+  ss="$(python3 -c "
+in_d=float('$in_dur'); d=float('$dur'); s=float('$base_ss')*float('$SCALE_DUR')
+if s + d > in_d + 0.05:
+    s = max(0.0, in_d - d)
+print(f'{s:.3f}')
+")"
+  end_t="$(python3 -c "print(f'{float($ss)+float($dur):.3f}')")"
+  pad_dur="$(python3 -c "d=float('$ss')+float('$dur')-float('$in_dur'); print(f'{max(0.0, d+0.5):.3f}')")"
 
   if [[ "$mode" == "split" || "$mode" == "split1" ]]; then
     if ctxt="$(find_console "$id")"; then
@@ -190,27 +225,28 @@ for spec in "${SHOTS[@]}"; do
       if [[ "$mode" == "split1" && "$in_w" -gt 1360 ]]; then
         # SHOTLIST Beat 1: split (1280+640) for first half -> full 1920x1080 Screen for second half
         half="$(python3 -c "print(f'{float($dur)/2.0:.3f}')")"
+        mid_t="$(python3 -c "print(f'{float($ss)+float($half):.3f}')")"
         seg_a="$WORK_DIR/seg-${id}a.mp4"
         seg_b="$WORK_DIR/seg-${id}b.mp4"
         ffmpeg -y -hide_banner -loglevel error \
           -i "$clip" -loop 1 -t "$half" -i "$cpng" \
-          -filter_complex "[0:v]tpad=stop_mode=clone:stop_duration=${pad_dur},trim=0:${half},setpts=PTS-STARTPTS,fps=30,scale=1280:1080:force_original_aspect_ratio=decrease,pad=1280:1080:(ow-iw)/2:(oh-ih)/2:color=0x0B0E11,setsar=1[left];[1:v]fps=30,scale=640:1080,setsar=1[right];[left][right]hstack=inputs=2[v]" \
+          -filter_complex "[0:v]tpad=stop_mode=clone:stop_duration=${pad_dur},trim=${ss}:${mid_t},setpts=PTS-STARTPTS,fps=30,scale=1280:1080:force_original_aspect_ratio=decrease,pad=1280:1080:(ow-iw)/2:(oh-ih)/2:color=0x0B0E11,setsar=1[left];[1:v]fps=30,scale=640:1080,setsar=1[right];[left][right]hstack=inputs=2[v]" \
           -map "[v]" -t "$half" -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -an "$seg_a"
         ffmpeg -y -hide_banner -loglevel error \
           -i "$clip" \
-          -vf "tpad=stop_mode=clone:stop_duration=${pad_dur},trim=${half}:${dur},setpts=PTS-STARTPTS,fps=30,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x0B0E11,setsar=1" \
+          -vf "tpad=stop_mode=clone:stop_duration=${pad_dur},trim=${mid_t}:${end_t},setpts=PTS-STARTPTS,fps=30,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x0B0E11,setsar=1" \
           -t "$half" -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -an "$seg_b"
         echo "file '$seg_a'" >> "$CONCAT_LIST"
         echo "file '$seg_b'" >> "$CONCAT_LIST"
-        echo "  beat-${id}: ${dur}s (split 1280+640 -> full 1920)"
+        echo "  beat-${id}: ${dur}s (ss=${ss}s..${end_t}s, split 1280+640 -> full 1920, $(basename "$clip"))"
         continue
       else
         ffmpeg -y -hide_banner -loglevel error \
           -i "$clip" -loop 1 -t "$dur" -i "$cpng" \
-          -filter_complex "[0:v]tpad=stop_mode=clone:stop_duration=${pad_dur},trim=0:${dur},setpts=PTS-STARTPTS,fps=30,scale=1280:1080:force_original_aspect_ratio=decrease,pad=1280:1080:(ow-iw)/2:(oh-ih)/2:color=0x0B0E11,setsar=1[left];[1:v]fps=30,scale=640:1080,setsar=1[right];[left][right]hstack=inputs=2[v]" \
+          -filter_complex "[0:v]tpad=stop_mode=clone:stop_duration=${pad_dur},trim=${ss}:${end_t},setpts=PTS-STARTPTS,fps=30,scale=1280:1080:force_original_aspect_ratio=decrease,pad=1280:1080:(ow-iw)/2:(oh-ih)/2:color=0x0B0E11,setsar=1[left];[1:v]fps=30,scale=640:1080,setsar=1[right];[left][right]hstack=inputs=2[v]" \
           -map "[v]" -t "$dur" -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -an "$out_seg"
         echo "file '$out_seg'" >> "$CONCAT_LIST"
-        echo "  beat-${id}: ${dur}s (split 1280+640)"
+        echo "  beat-${id}: ${dur}s (ss=${ss}s..${end_t}s, split 1280+640, $(basename "$clip"))"
         continue
       fi
     fi
@@ -219,10 +255,10 @@ for spec in "${SHOTS[@]}"; do
   # Full 1920x1080 beat
   ffmpeg -y -hide_banner -loglevel error \
     -i "$clip" \
-    -vf "tpad=stop_mode=clone:stop_duration=${pad_dur},trim=0:${dur},setpts=PTS-STARTPTS,fps=30,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x0B0E11,setsar=1" \
+    -vf "tpad=stop_mode=clone:stop_duration=${pad_dur},trim=${ss}:${end_t},setpts=PTS-STARTPTS,fps=30,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=0x0B0E11,setsar=1" \
     -t "$dur" -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -an "$out_seg"
   echo "file '$out_seg'" >> "$CONCAT_LIST"
-  echo "  beat-${id}: ${dur}s (full 1920x1080)"
+  echo "  beat-${id}: ${dur}s (ss=${ss}s..${end_t}s, full 1920x1080, $(basename "$clip"))"
 done
 
 # 4 s dark end card
@@ -298,12 +334,14 @@ fi
 
 # 1. Output telltale-voice.mp4 (clean video + audio, no burned-in captions)
 VOICE_MP4="$OUT_DIR/telltale-voice.mp4"
-ffmpeg -y -hide_banner -loglevel error \
-  -i "$BASE_VIDEO" -i "$FULL_AUDIO" \
-  -map 0:v:0 -map 1:a:0 \
-  -c:v copy -c:a copy -movflags +faststart -shortest \
-  "$VOICE_MP4"
-echo "[edit] Wrote $VOICE_MP4"
+if [[ "$CAPTIONS_ONLY" -eq 0 ]]; then
+  ffmpeg -y -hide_banner -loglevel error \
+    -i "$BASE_VIDEO" -i "$FULL_AUDIO" \
+    -map 0:v:0 -map 1:a:0 \
+    -c:v copy -c:a copy -movflags +faststart -shortest \
+    "$VOICE_MP4"
+  echo "[edit] Wrote $VOICE_MP4"
+fi
 
 # 2. Output telltale-captions.mp4 (burned-in captions from VOICEOVER.md + audio)
 CAPTIONS_MP4="$OUT_DIR/telltale-captions.mp4"
@@ -389,7 +427,9 @@ print(f'[verify] $f: {d:.2f}s (<= 175s PASS)')
   echo "  $info"
 }
 
-verify_mp4 "$VOICE_MP4"
+if [[ "$CAPTIONS_ONLY" -eq 0 ]]; then
+  verify_mp4 "$VOICE_MP4"
+fi
 if [[ "$NO_CAPTIONS" -eq 0 ]]; then
   verify_mp4 "$CAPTIONS_MP4"
 fi
