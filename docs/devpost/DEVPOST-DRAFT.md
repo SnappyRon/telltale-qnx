@@ -8,11 +8,15 @@
 
 ---
 
-## Inspiration
+## Inspiration and potential impact
 
-Telltale explores how drivers could see which clients receive location, inspect evidence from a privacy window, and understand how privacy controls interact with a simulated crash response.
+Abusive partners have used connected-car apps to track victims. [Kashmir Hill, “Your Car Is Tracking You. Abusive Partners May Be, Too.”, The New York Times, December 31, 2023](https://www.nytimes.com/2023/12/31/technology/car-trackers-gps-abuse.html).
 
-Privacy enforcement and emergency crash signaling are both real-time, isolation-critical problems inside a software-defined vehicle. A privacy guardian needs to enforce per-client precision rules without trusting client-supplied names, recover from process crashes without failing open, and keep a dedicated crash-release path separate from ordinary telemetry and filesystem I/O. That combination is a natural fit for the QNX 8.0 microkernel.
+California SB 1394, signed September 27, 2024 (Chapter 655, Statutes of 2024), requires covered automakers to provide an in-vehicle way to immediately disable connected-vehicle location access. SB 719 (2026) later revised the implementation timeline. [SB 1394](https://leginfo.legislature.ca.gov/faces/billNavClient.xhtml?bill_id=202320240SB1394), [SB 719](https://leginfo.legislature.ca.gov/faces/billNavClient.xhtml?bill_id=202520260SB719).
+
+An in-car disable control could help carmakers address those requirements and earn drivers’ trust.
+
+A telltale is a dashboard warning lamp. The prototype explores how that kind of dashboard cue can show who receives simulated location and give the driver an in-car control over the simulated carmaker client.
 
 ---
 
@@ -26,7 +30,7 @@ Telltale is a simulated in-vehicle location-privacy prototype running natively o
   - displays a **Proof it is off** card in Unfollow mode showing `0` carmaker-cloud disclosures within the active Unfollow proof window, refused attempt counts, and live signature verification status;
   - surfaces tracker alerts derived from simulated Bluetooth (`BLE`) sightings, simulated diagnostic-port (`OBD`) requests, and a synthetic 7-day access history, and blocks the flagged simulated dongle on the dashboard's block request;
   - enforces an **in-car confirmation gate** for privacy loosening: tightening privacy or blocking a flagged dongle applies on the dashboard request, whereas the dashboard can only request more sharing (or unblock a blocked dongle). QNX holds the request for up to 15 seconds and requires confirmation from its UID-205 console control. Trusted root can run that control.
-- **QNX X-ray view** — a live under-the-hood view for engineers and judges combining the process and device topology alongside live QNX state: the `/dev/location` resource manager gate, kernel-supplied client UIDs, `SCHED_FIFO` priorities, refusal bursts, microsecond crash-to-SOS release timings `(emulated)`, supervisor restart recovery, the HMAC-SHA256 receipt chain with a non-destructive copy tamper test, and the QNX AI referee rejecting invalid candidate wording.
+- **QNX X-ray view.** On the QNX target, X-ray shows live disclosure and refusal counts, referee verdicts, emulated SOS and restart timings, the guardian PID, and signed receipt entries and chain verification. The process and device map uses fixed labels for the configured role UIDs and `SCHED_FIFO` priorities. The view also provides a tamper test on a copy of the receipt log.
 
 ---
 
@@ -47,6 +51,12 @@ Telltale is a simulated in-vehicle location-privacy prototype running natively o
 - **Fixed-priority crash pulse & `ClockCycles()` timing:** [`telltale/qnx/src/crashd.c:send_crash()`](<REPO_URL>/blob/main/telltale/qnx/src/crashd.c#L17-L19) calls `MsgSendPulsePtr()` (lines 17–19); [`telltale/qnx/src/locd.c:release_sos()`](<REPO_URL>/blob/main/telltale/qnx/src/locd.c#L1493) samples `ClockCycles()` (line 1493). Emulated pulse-to-release and end-to-end trace: [On-target test evidence](<REPO_URL>/blob/main/docs/evidence/PUBLIC-EVIDENCE.md#crash-pulse-timing-trace) (sanitized Target C `run_c1.log:215–223` excerpt).
 - **Process-death supervision & fail-closed restart:** [`telltale/qnx/src/tt_super.c:arm_death_pulses()`](<REPO_URL>/blob/main/telltale/qnx/src/tt_super.c#L762) calls `procmgr_event_notify()` (line 762). In the target C freeze run, the guardian came back with a new PID, restored Unfollow, and refused the simulated cloud client. Restart timing is emulated in QEMU and varies by run: [On-target test evidence](<REPO_URL>/blob/main/docs/evidence/PUBLIC-EVIDENCE.md#guardian-restart-trace) (sanitized Target C `run_c1.log:224–237` excerpt).
 - **QNX AI referee & vocabulary/grammar check:** [`telltale/qnx/src/detect.c:referee()`](<REPO_URL>/blob/main/telltale/qnx/src/detect.c) and `g_check()` verify typed facts and compiled vocabulary. On-target QNX test of invalid and valid candidates (with the optional external provider labelled separately): [On-target test evidence](<REPO_URL>/blob/main/docs/evidence/PUBLIC-EVIDENCE.md#referee-acceptance-and-rejection) (sanitized Target C `run_ai.log` excerpt).
+
+---
+
+## Why a real-time OS
+
+The crash path runs at a higher fixed priority than routine work, so the QNX scheduler can give it CPU time while lower-priority tasks are busy. In the emulated QEMU SOS study, the worst crash-to-in-memory release time was **86 µs** with one FIFO-34 busy loop and **62 µs** with two, over 20 trials per condition. The worst crash-to-SOS-client time across those 40 trials was **62,067 µs**. In the separate emulated target C freeze run, guardian restart times ranged from **32 to 141 ms** across 40 trials. [SOS timing under load](<REPO_URL>/blob/main/docs/evidence/PUBLIC-EVIDENCE.md#sos-timing-under-load), [guardian restart measurements](<REPO_URL>/blob/main/docs/evidence/PUBLIC-EVIDENCE.md#guardian-recovery-across-40-restarts).
 
 ---
 
@@ -77,7 +87,7 @@ Telltale is a simulated in-vehicle location-privacy prototype running natively o
 - QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
 - `tt_detect` exposes structured facts without raw GPS coordinates at `GET /api/facts`.
 - `POST /api/insights` hands a candidate explanation to `tt_httpd`, which writes it to `/dev/detect-verify` and reads the verdict. Inside `tt_detect`, a compiled ASCII vocabulary allow-list and positive clause grammar (`g_check()`) reject invented numbers, disallowed words, present-tense claims, or non-grammar clauses fail-closed (`422`). Cloud-receipt sentences must use receipt-level wording — **`Telltale recorded N signed receipts for the cloud on N nights (from receipt #N).`** (never `"The cloud received/read …"`, because a signed receipt proves Telltale recorded a cloud read rather than delivery) — while a separate `uid 291` verifier child isolates the HMAC key from input parsing.
-- The live demo uses a canned candidate (`BAD_AI_ANSWER_TEMPLATE` in `telltale/web/src/App.tsx:783–794`) for the "Try a bad AI answer" rejection and the QNX deterministic rules fallback (`source: "rules"`, using the same `Telltale recorded … for the cloud …` form). The optional host-side Google Gemini API integration defaults to `gemini-3.5-flash-lite`. It sends only counts with fixed fact and placeholder labels. Free-tier prompts may be used by the provider.
+- The video shows QNX rejecting a canned bad answer and accepting an answer generated by the Google Gemini API. The “Try a bad AI answer” control submits the canned candidate. The deterministic QNX rules fallback is also available. [Live Gemini call and QNX readback](<REPO_URL>/blob/main/docs/evidence/PUBLIC-EVIDENCE.md#live-gemini-call-and-qnx-readback).
 
 ---
 
@@ -96,7 +106,7 @@ Telltale is a simulated in-vehicle location-privacy prototype running natively o
 - Sub-millisecond `(emulated)` crash-pulse-to-SOS release measured with `ClockCycles()` ([On-target test evidence](<REPO_URL>/blob/main/docs/evidence/PUBLIC-EVIDENCE.md#sub-millisecond-sos-and-separate-retry-test), sanitized Target C `run_c1.log:215–223` excerpt), alongside separate verified refusal testing against a 50-retry simulated cloud storm (sanitized Target C `run_c1.log:201–207` excerpt).
 - Fail-closed guardian restart via `procmgr_event_notify` death pulses: the target C freeze run recorded a new guardian PID, restored Unfollow, and refused the simulated cloud client. Its emulated QEMU timing is one measurement ([On-target test evidence](<REPO_URL>/blob/main/docs/evidence/PUBLIC-EVIDENCE.md#unfollow-after-guardian-restart), sanitized Target C `run_c1.log:224–237` excerpt).
 - A cohesive dark dashboard (**Lampline**) designed for low-glare viewing with audited WCAG AA text contrast ([`auditor-r2.md#L30`](<REPO_URL>/blob/main/docs/reviews/dashboard-quality/auditor-r2.md#L30)), zero idle animations, `prefers-reduced-motion` support, and a `45.13 kB` gzipped inlined HTML build (plus self-hosted fonts) that switches between **Screen** and **QNX X-ray** on the same live moment.
-- A QNX-side allow-list and positive-grammar referee (`g_check()`) that checks candidate wording against structured QNX facts (without raw GPS coordinates), enforces receipt-level phrasing (`Telltale recorded … for the cloud …`, never `"The cloud received/read …"`), and rejects the canned invalid candidate live on screen with QNX rules fallback.
+- A QNX-side allow-list and positive-grammar referee (`g_check()`) that checks candidate wording against structured QNX facts (without raw GPS coordinates), enforces receipt-level phrasing (`Telltale recorded … for the cloud …`, never `"The cloud received/read …"`), and shows the verdict from QNX.
 
 ---
 
@@ -133,6 +143,8 @@ Telltale is a simulated in-vehicle location-privacy prototype running natively o
 
 - **Simulated inputs & emulated timings:** All GNSS, Bluetooth (BLE), diagnostic-port (OBD), Emergency SOS (simulated), and airbag crash inputs are simulated; 7-day history data is synthetic; all microsecond/millisecond timings are measured in QEMU `(emulated)` and are not hardware or safety claims.
 - **Trust model:** The dashboard can request more sharing. QNX holds the request for up to 15 seconds and requires confirmation from its UID-205 console control. Trusted root can run that control.
-- **External AI API disclosure:** The live demo uses a canned candidate and the QNX rules fallback. The optional host-side Google Gemini API integration defaults to `gemini-3.5-flash-lite`. It sends only counts with fixed fact and placeholder labels. Free-tier prompts may be used by the provider. No provider logos or studio interfaces appear in the UI or video.
+- **External AI API disclosure:** The video shows QNX rejecting a canned bad answer and accepting an answer generated by the Google Gemini API. The optional host-side Google Gemini API integration defaults to `gemini-3.5-flash-lite`. It sends only counts with fixed fact and placeholder labels. Free-tier prompts may be used by the provider. No provider logos or studio interfaces appear in the UI or video.
 - **Prior art:** Built with awareness of prior work in automaker privacy modes, US10531341B1, US12696094, and IETF DULT.
-- **Licenses, third-party notices & AI-assisted development:** AI coding assistants were used during development under the entrant's direction, architecture decisions, and verification on QNX 8.0. Original Telltale code and artwork are released under MIT ([LICENSE](<REPO_URL>/blob/main/LICENSE)). Third-party libraries, self-hosted OFL fonts, and Apache-2.0 QEMU tooling adaptations are credited separately in [THIRD_PARTY_NOTICES.md](<REPO_URL>/blob/main/telltale/web/THIRD_PARTY_NOTICES.md) and [README.md](<REPO_URL>/blob/main/README.md) and retain their own licenses.
+- **Licenses and third-party notices:** Original Telltale code and artwork are released under MIT ([LICENSE](<REPO_URL>/blob/main/LICENSE)). Third-party libraries, self-hosted OFL fonts, and Apache-2.0 QEMU tooling adaptations are credited separately in [THIRD_PARTY_NOTICES.md](<REPO_URL>/blob/main/telltale/web/THIRD_PARTY_NOTICES.md) and [README.md](<REPO_URL>/blob/main/README.md) and retain their own licenses.
+
+AI-assisted development: Telltale was built with AI coding agents (Claude, Codex, Gemini) working under the entrant's direction. The entrant chose the problem and product direction, approved the scope and key decisions, set up and ran the QNX 8.0 targets, recorded the narration, and reviewed the results. AI agents wrote most of the code, tests and documentation. The technical claims are backed by on-target tests whose raw logs are committed in this repo.

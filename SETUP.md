@@ -50,7 +50,7 @@ QNX runs inside QEMU as a guest OS; the cross-compiler and image builder run ins
 
 ## Step 3 — Install QNX SDP 8.0 and activate the licence in `qsc-linux`
 
-QNX Software Center (QSC) 2.x is published for Linux and Windows hosts, and the QNX licence activation is tied to the container's hostname and MAC address. The helper script `tools/qsc-linux/qsc.sh` runs the Linux QSC inside the `qsc-linux` Docker container using a fixed identity (`--hostname qsc-linux --mac-address 02:42:ac:11:00:42`), matching `tools/qnx-docker.sh`.
+QNX Software Center (QSC) 2.x is published for Linux and Windows hosts. The fixed hostname and MAC preserve the identity of the build container for its node-locked QNX licence activation. [QNX licence activation instructions](https://www.qnx.com/developers/docs/qsc/com.qnx.doc.qsc.user_guide/topic/manage_licenses.html). The helper script `tools/qsc-linux/qsc.sh` runs the Linux QSC inside the `qsc-linux` Docker container using a fixed identity (`--hostname qsc-linux --mac-address 02:42:ac:11:00:42`), matching `tools/qnx-docker.sh`.
 
 1. Sign in to the myQNX download portal (https://www.qnx.com/download/) and download **QNX Software Center 2.0.4 – Linux Hosts** (`qnx-setup-*-linux.run`) into `~/Downloads`.
 2. Unpack QSC into `~/qnx-qsc-linux` (read the licence text and type `y` to accept):
