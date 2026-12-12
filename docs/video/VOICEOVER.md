@@ -1,7 +1,7 @@
 # Telltale video voice-over (read-aloud script)
 
 **Total:** 2:50. Read at a calm pace; each beat has spare time.
-**Recording:** one audio file per beat (`beat-1.m4a` … `beat-9.m4a`), so the editor can fit each line to its shot.
+**Recording:** one audio file per beat (`beat-0.m4a` … `beat-9.m4a`), so the editor can fit each line to its shot.
 
 ## How to record (about 15 minutes)
 
@@ -15,10 +15,16 @@ Words in *italics* are stressed. Pronunciation: **QNX** = "Q-N-X"; **QEMU** = "K
 
 ---
 
+### Beat 0 · cold open, 0:00–0:10 (max 10 s)
+*On screen: an illustrated street map (labelled "ILLUSTRATION · not a real incident or place"); a car dot is followed by a second dot; lines to "Carmaker app", "Insurer" and "?"; title "Who else can see your car?". Source tag: The New York Times, Dec 31, 2023.*
+
+> A car's location can be used to *follow* someone.
+> Abusers have tracked partners through connected-car apps.
+> Who else can see *your* car?
+
 ### Beat 1 · 0:00–0:20 (max 20 s)
 *On screen: QNX console with the running processes, then the Telltale screen.*
 
-> A car's location can be used to *follow* someone.
 > Telltale runs live on *QNX 8.0*, in QEMU, as separate processes. Its *guardian* decides which clients get location, through QNX device paths.
 > The sensor inputs here are *simulated*.
 
