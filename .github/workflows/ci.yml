@@ -1,0 +1,116 @@
+name: CI
+
+# Everything that can be checked without a QNX licence, on free GitHub runners.
+# The QNX build itself (qcc -Vgcc_ntoaarch64le) needs QNX SDP 8.0, so it is not
+# run here; it is evidenced by the committed on-target logs linked from
+# docs/evidence/PUBLIC-EVIDENCE.md.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Web dashboard (build, mock, contract, browser checks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: telltale/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: telltale/web/package-lock.json
+      - run: npm ci
+      - name: Typecheck and build (tsc --noEmit && vite build)
+        run: npm run build
+      - name: Mock dashboard smoke test (port 8088)
+        run: PORT=8088 ../../tools/ci/smoke-mock.sh
+      - name: API contract (mock server vs telltale/contract/*.schema.json)
+        run: npm run contract
+      - name: Contract run leaves the tree clean
+        run: test -z "$(git status --porcelain)" || { git status --porcelain; exit 1; }
+      - name: Browser acceptance checks (headless Chrome on the runner)
+        run: CHROME_PATH="$(command -v google-chrome)" npm run verify
+
+  ai:
+    name: AI explainer (typecheck, tests, build, offline mock run)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: telltale/ai
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: telltale/ai/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Offline fixture run (no API key, no network)
+        run: AI_MOCK=1 npm start
+
+  c-host:
+    name: Portable C on the host (HMAC-SHA256 vectors, syntax)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: HMAC-SHA256 used for signed receipts matches RFC 4231
+        run: |
+          gcc -std=gnu17 -O2 -Wall -Wextra -Werror -Itelltale/qnx/include \
+            telltale/qnx/src/sha256.c telltale/qnx/test/host/hmac_rfc4231.c -o hmac_rfc4231
+          ./hmac_rfc4231
+      - name: Syntax-check the POSIX-only units (ledger, common, events)
+        run: |
+          for f in ledger common events; do
+            gcc -std=gnu17 -Wall -Wextra -Werror -D_QNX_SOURCE -DTT_DEMO_BUILD \
+              -Itelltale/qnx/include -fsyntax-only "telltale/qnx/src/$f.c"
+            echo "ok telltale/qnx/src/$f.c"
+          done
+
+  docs:
+    name: Docs (links, anchors) and secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Relative links and #anchors in judge-facing docs
+        run: |
+          python3 -I tools/ci/check_links.py . README.md SETUP.md docs/README.md \
+            docs/evidence/PUBLIC-EVIDENCE.md docs/README-QNX-APIS.md \
+            docs/README-QNX-APIS-evidence.md telltale/ai/README.md \
+            telltale/contract/README.md telltale/web/THIRD_PARTY_NOTICES.md \
+            archive/README.md
+      # Enable after the demo video URL is filled in README.md (it still holds
+      # the <VIDEO_URL> placeholder on purpose until the upload).
+      # - name: No unfilled placeholders in README/SETUP
+      #   run: |
+      #     if grep -nE '<(VIDEO_URL|REPO_URL|PUBLIC_EVIDENCE_URL)>|TODO|TBD' README.md SETUP.md; then
+      #       echo "::error::Fill the placeholders above before submission"; exit 1
+      #     fi
+      - name: Secret scan (gitleaks, full history)
+        env:
+          GITLEAKS_VERSION: 8.30.1
+        run: |
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar -xz gitleaks
+          ./gitleaks git --no-banner --redact --config=.gitleaks.toml .
