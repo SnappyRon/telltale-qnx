@@ -230,7 +230,7 @@ Outputs relative-path static assets into `telltale/web/dist/` ready for `tt_http
 cd telltale/web
 PORT=9095 npm run mock
 ```
-- **Port note:** `mock/server.ts` defaults to `:9090` per §4 when `PORT` is unset. When QNX emulators occupy ports `9090`–`9092` on this host, always run the mock with `PORT=9095` (never collide with `9090`, `9091`, or `9092`).
+- **Port note:** `mock/server.ts` defaults to `:8088` when `PORT` is unset, so it does not collide with the QNX targets' dashboards on `9090`–`9092`. Any other free port works too, for example `PORT=9095`.
 - Serves the §4 API (`/api/state`, `/api/events`, `/api/ledger`, `/api/ledger/verify`, `/api/control`, `/api/history?hours=168`) **and** built `dist/` static files at `http://localhost:9095/`.
 - Returns `"source": "mock"` on `GET /api/state` (D4), `"proof": {...}` while `mode === "unfollow"` (D5), `"synthetic": true` on `GET /api/history` (R6), and `e2e_latency_us` alongside `latency_us` on SSE `crash` events (D3).
 - Enforces G0-04 security rules on `POST /api/control`: rejects requests missing `Content-Type: application/json`, missing/invalid `X-Telltale-Driver: 1`, or carrying a foreign/null `Origin` with **HTTP 403**.

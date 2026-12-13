@@ -1,6 +1,6 @@
 # Setup Guide — QNX 8.0 on macOS (Apple Silicon)
 
-This guide sets up a macOS host to cross-compile Telltale for **QNX Neutrino 8.0 (`aarch64le`)** inside Docker and run it in **QEMU**. If you only want to explore the web dashboard in mock mode without QNX SDP 8.0 or QEMU, skip straight to **Run the Local Mock Dashboard** in [README.md](README.md) (requires Node.js 24+).
+This guide sets up a macOS host to cross-compile Telltale for **QNX Neutrino 8.0 (`aarch64le`)** inside Docker and run it in **QEMU**. If you only want to explore the web dashboard in mock mode without QNX SDP 8.0 or QEMU, skip straight to **Run the Local Mock Dashboard** in [README.md](README.md) (requires Node.js 24).
 
 ## How the pieces fit
 
@@ -37,7 +37,7 @@ QNX runs inside QEMU as a guest OS; the cross-compiler and image builder run ins
    brew install qemu node
    brew install --cask docker-desktop
    ```
-   Verify `node -v` reports **v24.x or newer** (required for running `.ts` mock and verification scripts directly with `node`) and `qemu-system-aarch64 --version` works.
+   Verify `node -v` reports **v24.x** (required for running `.ts` mock and verification scripts directly with `node`) and `qemu-system-aarch64 --version` works.
 3. **Configure Docker Desktop**:
    Open Docker Desktop once, accept its agreement, and in **Settings → General** enable **"Use Rosetta for x86_64/amd64 emulation"**. Verify Docker works:
    ```bash

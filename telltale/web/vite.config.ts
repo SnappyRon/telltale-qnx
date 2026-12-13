@@ -76,6 +76,10 @@ function inlineSingleFilePlugin(): Plugin {
 
 // Relative base ('./') ensures static assets in dist/ load cleanly when served
 // directly by tt_httpd on QNX (:9090) or any static server at root or subpath.
+// `npm run dev` / `npm run preview` proxy /api to the local mock (default :8088);
+// set TT_API_TARGET (for example http://localhost:9090) to proxy to a QNX target.
+const API_TARGET = process.env.TT_API_TARGET ?? 'http://localhost:8088';
+
 export default defineConfig({
   base: './',
   define: {
@@ -90,7 +94,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:9090',
+        target: API_TARGET,
         changeOrigin: true,
       },
     },
@@ -99,7 +103,7 @@ export default defineConfig({
     port: 4173,
     proxy: {
       '/api': {
-        target: 'http://localhost:9090',
+        target: API_TARGET,
         changeOrigin: true,
       },
     },
