@@ -1,8 +1,8 @@
 # QNX 8.0 APIs Used in Telltale
 
-This inventory maps the QNX-specific interfaces central to Telltale and selected POSIX and Unix support calls to their source functions. QNX-specific rows cover Neutrino IPC, resource managers, process-manager abilities and events, cycle timing, affinity, and pulse delivery. Plain POSIX rows cover portable scheduling, timing, and process primitives. The credential row separately marks the non-POSIX Unix extension.
+This inventory maps the QNX-specific interfaces central to Telltale and selected POSIX and Unix support calls to their source functions. QNX-specific rows cover Neutrino IPC, resource managers, process-manager abilities and events, native system logging, cycle timing, affinity, and pulse delivery. Plain POSIX rows cover portable scheduling, timing, and process primitives. The credential row separately marks the non-POSIX Unix extension.
 
-Every entry below is verified by `grep` against the code on this branch; see [README-QNX-APIS-evidence.md](README-QNX-APIS-evidence.md) for the exact matching code lines.
+Every entry below is verified by `grep` against the code on this branch; see [README-QNX-APIS-evidence.md](README-QNX-APIS-evidence.md) for the exact matching code lines. This is the full inventory that the root [README](../README.md#where-the-qnx-specific-code-is) summarises in five rows.
 
 ---
 

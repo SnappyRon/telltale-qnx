@@ -1,6 +1,6 @@
 # Setup Guide — QNX 8.0 on macOS (Apple Silicon)
 
-This guide sets up a macOS host to cross-compile Telltale for **QNX Neutrino 8.0 (`aarch64le`)** inside Docker and run it in **QEMU**. If you only want to explore the web dashboard in mock mode without QNX SDP 8.0 or QEMU, skip straight to **Run the Local Mock Dashboard** in [README.md](README.md) (requires Node.js 24).
+This guide sets up a macOS host to cross-compile Telltale for **QNX Neutrino 8.0 (`aarch64le`)** inside Docker and run it in **QEMU**. If you only want to explore the web dashboard in mock mode without QNX SDP 8.0 or QEMU, skip straight to [Try it in 2 minutes (no QNX needed)](README.md#try-it-in-2-minutes-no-qnx-needed) in the README (requires Node.js 24).
 
 ## How the pieces fit
 
@@ -114,4 +114,4 @@ From your repository clone under `$HOME` in the second terminal:
    - Run `tools/qemu/ssh.sh 'cat /dev/location-ctl'` to inspect the live QNX resource manager state.
    - To stop Telltale on QNX: `telltale/qnx/deploy.sh --stop`.
 
-For the full list of QNX APIs and files, see **QNX APIs Used** in [README.md](README.md).
+For the full list of QNX APIs and files, see [docs/README-QNX-APIS.md](docs/README-QNX-APIS.md); the README's [Where the QNX-specific code is](README.md#where-the-qnx-specific-code-is) table summarises it.
