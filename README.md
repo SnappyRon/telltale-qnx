@@ -214,7 +214,7 @@ Then open `http://localhost:8088` in a browser.
 - **Prototype scope:** Telltale is for demonstration and evaluation in QEMU.
 - **Bounded AI wording**: QNX referees candidate AI wording. The optional host explainer uses the Google Gemini API with `gemini-3.5-flash-lite` by default. Only counts and fixed labels are sent. Free-tier prompts may be used by the provider. QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
 
-AI-assisted development: Telltale was built with AI coding agents (Claude, Codex, Gemini) working under the entrant's direction. The entrant chose the problem and product direction, approved the scope and key decisions, set up and ran the QNX 8.0 targets, recorded the demo video narration in their own voice (polished with ElevenLabs text-to-speech using a voice model of the entrant's own voice), and reviewed the results. The video's 3D opening was rendered procedurally in Blender by an AI agent; it is labelled as an illustration. AI agents wrote most of the code, tests and documentation. The technical claims are backed by on-target tests whose raw logs are committed in this repo.
+AI-assisted development: Telltale was built with AI coding agents (Claude, Codex, Gemini) working under the entrant's direction. The entrant chose the problem and product direction, approved the scope and key decisions, set up and ran the QNX 8.0 targets, reviewed the results, and the demo narration uses the entrant's own voice. The video's 3D opening was rendered procedurally in Blender by an AI agent; it is labelled as an illustration. AI agents wrote most of the code, tests and documentation. The technical claims are backed by on-target tests whose raw logs are committed in this repo.
 
 ---
 
