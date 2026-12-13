@@ -1,5 +1,92 @@
 # Telltale demo video
 
+## Final UHD masters
+
+The approved [cockpit journey](../../../docs/video/INTRO-V8.md) occupies frames 365–535 in the v7 timeline. The [final edit](final_v7.py) uses the v7.4 check intermediates below as references. Keep those and the source plates in place. The two masters share the same encoded picture. Only the soundtrack changes.
+
+Run in this directory on the edit Mac. The [centre display](intro3d/centre.mjs) uses the installed web dependencies and local Playwright Chromium offline. The sequence renderer resumes at missing PNGs in `out/v8/cabin-2560` and `out/v8/glass-2560`. Use fresh directories for those two sequences if the screen texture or camera changes.
+
+```sh
+python_bin=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+node intro3d/centre.mjs
+"$python_bin" style_v8.py prepare
+blender -b --factory-startup --python-exit-code 1 -P intro3d/cockpit.py -- cabin 2560 128 365-485
+blender -b --factory-startup --python-exit-code 1 -P intro3d/cockpit.py -- glass 2560 128 477-502
+"$python_bin" final_v7.py art audio plates street verdict body interior cockpit mux deliver
+```
+
+The [review](review_final.py) checks the selected MP3s, picture timings, masks, source-frame choices and decoded audio. It compares all video packet hashes and verifies the effects-only version against its stem. `deliver` runs these checks before copying both MP4s and `frames-v7/` to `~/Desktop/telltale-out/`. Run `"$python_bin" final_v7.py review` for another check of the local masters in `out/v7/final/` without copying them. The two Cycles directories and the final edit directory each record measured costs in `times.tsv`.
+
+## V7.4 · Recorded narration check cut
+
+The [picture and sound notes](../../../docs/video/EDIT-v7-NOTES.md) give the word and frame timings. Keep `CLIP-MANIFEST.md` and its ten selected MP3s in `~/Desktop/telltale-vo/`. The builder checks the manifest against the [locked script](../../../docs/video/SCRIPT-FULL-LOCKED.md) and the approved file list. Beats 2, 3, 4, 5, 7 and 8 use the `-v2` files. The input recordings are read-only.
+
+Run from this directory on the edit Mac with Swift, AppKit, FFmpeg, ffprobe and Python with NumPy. Use Blender 5.3 with Metal only to create the locked processor still if missing.
+
+```sh
+if [ ! -f out/v73/gate/guardian-2560.png ]; then
+    blender -b --factory-startup --python-exit-code 1 -P intro3d/guardian.py -- matte 2560
+fi
+python_bin=/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13
+"$python_bin" build_v72.py art opening body audio mux deliver
+# To repeat the checks without exporting
+"$python_bin" build_v72.py review
+```
+
+The check uses the individual 1080p evidence shots under `out/v4/`, the v6 track, street plates 96–281, proof row and original effects WAV. [survey.py](intro3d/survey.py) computes the route. [NavigationMap.swift](intro3d/NavigationMap.swift) draws the night map and the companion app from the same coordinates. The reviewer checks the app, its external caption and the position of the live and frozen dots on the decoded frames. The map requires no city plate or 3D render.
+
+Use `picture_v72.render` for both the check and final. It replaces the subtitle strip, checks the space under the Beat 4 and 6 labels and replaces the provider name in Beat 8 with “AI” before scaling. The [cover coordinates](../../../docs/video/EDIT-v7-NOTES.md#beat-8-provider-cover) follow the accepted example through all 275 frames.
+
+Intermediates stay in `out/v74/check/`. The edit writes the subtitle windows to `cues.json`, the audio measurements and source hashes to `audio.json`, and the frame choices to `frames.json`. After verification, `deliver` copies the checked movie to `~/Desktop/telltale-out/telltale-v7.4-CHECK.mp4`.
+
+## V7.1 · The second dot · Documentary animatic
+
+See the [concepts, storyboard and script](../../../docs/video/INTRO-V7.md). Start in `telltale/video/edit` with the same Mac tools as v6.2. Keep `out/v6/track.json`, street frames 96–225 in `out/v6/plates/`, the guardian macro, `out/v6/proof-row.png` and the original `~/Desktop/telltale-out/telltale-v6-sfx.wav`.
+
+```sh
+# Only if the original v7 district.png and route.json are missing
+blender -b --factory-startup --python-exit-code 1 -P intro3d/district.py
+
+python3 build_v7.py say
+python3 build_v7.py audio art encode deliver
+```
+
+Reuse the six-sample city preview and route coordinates in `out/v7/animatic/`. The optional Blender command regenerates that pair. The Swift compositor reads the same positions for the aerial move and the phone, then reuses the v6 tracked roof position, guardian, captions and illustration fade. The audio step uses the v6.2 speech fitter. `deliver` checks the decoded draft before copying it to `~/Desktop/telltale-out/telltale-v7.1-ANIMATIC.mp4`. It contains the 33-second opening only, including temporary speech. Run `python3 build_v7.py review` to repeat the checks. The checks cover the Addendum 2 wording and timings, the shared dot and roof positions, caption coverage, the carmaker colours and the quiet gap over the frozen phone. New intermediates stay under `out/v71/animatic/`.
+
+## V6.2 · Subtitles and review voice
+
+This pass uses the existing v6.1 street PNGs, camera tracking data, guardian plate, captured proof row and body movie under `out/v6/`. Keep the previous silent and sound-design deliveries and the original WAV in `~/Desktop/telltale-out/` for comparison. The steps below only redraw 2D graphics and use the Mac’s installed Samantha voice. They never invoke the Blender renderer. The mix and review use NumPy from the Python interpreter bundled with Blender 5.3.
+
+```sh
+python3 build_v62.py art say mix intro body mux
+python3 review_v6.py --story
+```
+
+See the [complete cue sheet](../../../docs/video/EDIT-v6-NOTES.md). The script checks all spoken text against the brief and `VOICEOVER.md`. `out/v62/` holds the temporary voice takes, fitted sample ranges, intermediate pictures and reference text masks. The muxer writes three independent files under `~/Desktop/telltale-out/`. Only `telltale-v6.2-TEMPVOICE-preview.mp4` uses the synthetic voice. The reviewer checks the audio and compares each subtitle’s full footprint with the protected picture areas. It refreshes `frames-v6/intro-contact.png` and extracts `frames-v6/sub-01.png` through `sub-37.png` from the subtitled master. Running the original reviewer without `--story` will replace the contact sheet with the earlier version.
+
+## V6 · The location streams
+
+See the [timing, voice and measurement notes](../../../docs/video/EDIT-v6-NOTES.md). Run from `telltale/video/edit` on a Metal Mac with Blender 5.3 on the path, Swift, Python 3 and FFmpeg including libx264. The sound generator uses the NumPy bundled with Blender. Preserve the previous edit intermediates `out/v4/proof.mp4` and `out/v5/body.mp4`. The v4 build below produces the former. If needed, the v6 builder can recover the latter from the delivered `telltale-captions-v5.mp4`.
+
+Run Blender processes sequentially to keep the entire GPU allocation available to each. The scene prints measured render times. Reuse the selected sizes below for this edit.
+
+```sh
+mkdir -p out/modules out/v6
+blender -b --factory-startup --python-exit-code 1 -P intro3d/night.py -- --width 3840 --frames 0 --dir final4k
+blender -b --factory-startup --python-exit-code 1 -P intro3d/night.py -- --width 2560 --frames 0 235 --dir bench
+blender -b --factory-startup --python-exit-code 1 -P intro3d/night.py -- --width 2560 --track --frames 225 --dir plates
+blender -b --factory-startup --python-exit-code 1 -P intro3d/guardian.py -- 3840
+python3 build_v6.py style
+
+blender -b --factory-startup --python-exit-code 1 -P intro3d/night.py -- --width 2560 --sequence --dir plates
+python3 build_v6.py body art sound street gate match mux
+python3 review_v6.py
+```
+
+`--sequence` resumes from complete street PNGs. Use a fresh plates directory after changing the model or lighting. Camera and shell are locked between frames 225 and 270. The builder holds that one plate while the tracked particles continue. The compositor uses frame 50 of the v4 proof clip for the final match. All intermediate files stay in `out/v6/`.
+
+The two movies, sound stem and `frames-v6/` go to `~/Desktop/telltale-out/`. The reviewer checks packet hashes, timestamps, colour tags, the opening bitrate, audio windows and label coverage. It also extracts the full-size proofs, beat frames and time-indexed half-second contact sheet from the silent master.
+
 ## V5 · The Other Side of the Bridge
 
 See the [recording and camera notes](../../../docs/video/EDIT-v5-NOTES.md). This build replaces frames 0–499. It uses the original first 100 frames of the r2 Sharing capture in the illustrated bezel and stream-copies the approved v4 picture from frame 500 to the end. Leave `telltale-captions-v4.mp4` in the destination directory. The v4 instructions below can rebuild that source if needed.

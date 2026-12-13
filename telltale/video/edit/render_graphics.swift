@@ -358,7 +358,7 @@ func renderEndCard(repoURL: String, outPath: String) {
 
         // Subtle horizontal accent rule
         color(0x232B34).setFill()
-        ctx.fill(CGRect(x: 560, y: height / 2.0 + 46, width: 800, height: 2))
+        ctx.fill(CGRect(x: 560, y: height - 488, width: 800, height: 2))
 
         let titleAttrs: [NSAttributedString.Key: Any] = [
             .font: sansFont(76, weight: .bold),
@@ -369,29 +369,30 @@ func renderEndCard(repoURL: String, outPath: String) {
             .foregroundColor: color(0x52D98F)
         ]
         let proofAttrs: [NSAttributedString.Key: Any] = [
-            .font: sansFont(26, weight: .regular),
+            .font: sansFont(28, weight: .regular),
             .foregroundColor: color(0xDCE4EC)
         ]
         let honestAttrs: [NSAttributedString.Key: Any] = [
-            .font: sansFont(22, weight: .regular),
+            .font: sansFont(24, weight: .regular),
             .foregroundColor: color(0x8FA3B8)
         ]
         let urlAttrs: [NSAttributedString.Key: Any] = [
-            .font: monoFont(36, weight: .bold),
+            .font: monoFont(40, weight: .bold),
             .foregroundColor: color(0x5CC8FF)
         ]
 
         func drawCentered(_ s: String, attrs: [NSAttributedString.Key: Any], y: CGFloat) {
             let a = NSAttributedString(string: s, attributes: attrs)
             let sz = a.size()
-            a.draw(at: NSPoint(x: (width - sz.width) / 2.0, y: y))
+            precondition(sz.width < width - 120)
+            a.draw(at: NSPoint(x: (width - sz.width) / 2.0, y: height - y - sz.height / 2))
         }
 
-        drawCentered("Telltale", attrs: titleAttrs, y: height / 2.0 + 130)
-        drawCentered("Built on QNX 8.0 · Open source · MIT License", attrs: subAttrs, y: height / 2.0 + 70)
-        drawCentered("Separate QNX processes · /dev/location gated by uid · HMAC-SHA256 log · QNX AI referee", attrs: proofAttrs, y: height / 2.0 - 16)
-        drawCentered("Sensor inputs simulated · QEMU timings emulated", attrs: honestAttrs, y: height / 2.0 - 68)
-        drawCentered(repoURL, attrs: urlAttrs, y: height / 2.0 - 150)
+        drawCentered("Telltale", attrs: titleAttrs, y: 337)
+        drawCentered("Built on QNX 8.0 · Open source · MIT License", attrs: subAttrs, y: 429)
+        drawCentered("Separate QNX processes · /dev/location gated by uid · HMAC-SHA256 signed log · AI summaries checked on QNX", attrs: proofAttrs, y: 549)
+        drawCentered("Sensor inputs simulated · QEMU timings emulated", attrs: honestAttrs, y: 604)
+        drawCentered(repoURL, attrs: urlAttrs, y: 704)
     }
     saveRepPNG(rep, to: outPath)
 }
@@ -515,24 +516,26 @@ func renderIntro(_ shot: String, _ line: String, _ output: String) {
     saveRepPNG(rep, to: output)
 }
 
-// Index a 9 x 9 sheet using frame numbers from the same selection as the TSV.
+// Index the v5 and v6 sheets using frame numbers from the same selection as the TSV.
 func renderContact(_ source: String, _ output: String, _ ticks: [String]) {
-    guard let sheet = NSImage(contentsOfFile: source), ticks.count == 81 else {
-        die("Expected 81 quarter-second samples")
+    guard let sheet = NSImage(contentsOfFile: source), [55,81].contains(ticks.count) else {
+        die("Expected 81 quarter-second or 55 half-second samples")
     }
     let w = 384, h = 216, gap = 4, strip = 30
-    let width = 9*(w+gap)+gap, height = 9*(h+strip)+gap
+    let cols = ticks.count == 55 ? 5 : 9
+    let rows = ticks.count/cols
+    let width = cols*(w+gap)+gap, height = rows*(h+strip)+gap
     let rep = makeCanvas(width: width, height: height) { context in
         context.setFillColor(color(0x0B1119).cgColor)
         context.fill(CGRect(x:0,y:0,width:width,height:height))
         let font = monoFont(15, weight:.bold)
         for (i, index) in ticks.enumerated() {
-            let x = gap+(w+gap)*(i%9), y = height-gap-h-(h+strip)*(i/9)
+            let x = gap+(w+gap)*(i%cols), y = height-gap-h-(h+strip)*(i/cols)
             let rect = CGRect(x:x,y:y,width:w,height:h)
-            let crop = CGRect(x:w*(i%9),y:h*(8-i/9),width:w,height:h)
+            let crop = CGRect(x:w*(i%cols),y:h*(rows-1-i/cols),width:w,height:h)
             sheet.draw(in:rect, from:crop, operation:.copy, fraction:1)
             // Time is the requested sample, f is the actual 25 fps index.
-            let seconds = String(format:"%05.2f s",Double(i)/4)
+            let seconds = String(format:"%05.2f s",Double(i)/(ticks.count == 55 ? 2 : 4))
             let label = NSAttributedString(string:seconds, attributes:[
                 .font:font,.foregroundColor:color(0xE5EDF8)])
             label.draw(at:NSPoint(x:x+4,y:y-23))
@@ -662,7 +665,7 @@ case "plate":
     guard args.count >= 4 else { die("Usage: plate title output [labels ...]") }
     renderPlate(args[2], Array(args.dropFirst(4)), args[3])
 case "contact":
-    guard args.count == 85 else { die("Usage: contact sheet output indices...") }
+    guard [59,85].contains(args.count) else { die("Usage: contact sheet output indices...") }
     renderContact(args[2], args[3], Array(args.dropFirst(4)))
 case "bridge":
     guard args.count == 5 else { die("Usage: bridge cue line output") }
@@ -674,7 +677,7 @@ case "coldopen":
     guard args.count >= 4 else { die("Usage: coldopen <label|source|shotb|shotc> <outPath>") }
     renderColdOpenOverlay(mode: args[2], outPath: args[3])
 case "endcard":
-    guard args.count >= 4 else { die("Usage: endcard <repoURL> <outPath>") }
+    guard args.count == 4 else { die("Usage: endcard <repoURL> <outPath>") }
     renderEndCard(repoURL: args[2], outPath: args[3])
 default:
     die("Unknown mode: \(args[1])")

@@ -1,87 +1,33 @@
-# Telltale video voice-over (read-aloud script)
+# Telltale demo video: narration
 
-**Total:** 2:51 (narration ends 2:45; 6 s silent end card). Read at a calm pace. Beats 2, 5 and 9 are the tightest.
-**Recording:** one audio file per beat (`beat-0.m4a` … `beat-9.m4a`), so the editor can fit each line to its shot.
+This is the narration spoken in the final demo video (176.8 s). The video's 3D opening is an illustration; everything after "That was the idea" is the live QNX 8.0 prototype in QEMU with simulated sensors.
 
-## How to record (about 15 minutes)
+## Opening (01-opening.mp3)
+That dot on your dashboard helps you find your way. You may not know who else sees it. The New York Times reported that abusers tracked partners through car apps. The car itself sends its location. The carmaker's app shows it live. The driver can't see that line or cut it. Telltale, a guardian running inside the car, on QNX, checks each location request against the driver's settings. The driver switches Telltale to Unfollow. The carmaker's app is cut off from the car's location. On the phone following the car, the dot stays at the pool, on Thursday. In the car, navigation continues with the exact location.
 
-1. Use a quiet room. Voice Memos or QuickTime on the Mac is fine. Hold the mic about a hand's width away.
-2. Record each beat as its own file. Leave one second of silence at the start and the end.
-3. If you stumble, just pause and read the sentence again; the editor keeps the clean take.
-4. If you finish a beat early, that's fine. If you run over the "max" time, read it a little faster or tell the Captain.
-5. Save the files to `~/Desktop/telltale-vo/` and tell the Captain. Don't commit them.
+## 1 · It's real (02-beat-1.mp3)
+That was the idea. Now here is the real software. Telltale is running live on QNX 8.0, in an emulator, with simulated sensors. Every app that wants the car's location has to ask Telltale first, and QNX tells Telltale which app is asking.
 
-Words in *italics* are stressed. Pronunciation: **QNX** = "Q-N-X"; **QEMU** = "KEE-moo"; **SOS** = "S-O-S".
+## 2 · Who's watching (03-beat-2-v2.mp3)
+First, Telltale shows the driver who is tracking the car. It finds a tracking tag that keeps showing up, and a device in the car's port asking for location. QNX tells Telltale exactly which device is asking, so the driver can block that one device, and everything else keeps working.
 
----
+## 3 · Unfollow (04-beat-3-v2.mp3)
+Then the driver turns on Unfollow. The carmaker app stops getting the car's location. Navigation still gets the exact location, and the insurer gets speed only. The carmaker app gets zero locations, and even when it tries again, it is refused.
 
-### Beat 0 · 0:00–0:20 (max 20 s)
-*On screen: a car crossing a bridge at night; the camera lifts to reveal the bridge is on someone else's phone beside a coffee cup ("Carmaker app"); a flat map with one pin; the real Telltale screen. Labelled "ILLUSTRATION · not a real incident or place"; source "Reported: The New York Times, Dec 31, 2023".*
+## 4 · A crash (05-beat-4-v2.mp3)
+But what if the car crashes and the driver needs help? The crash sensor sends a high-priority QNX signal, so the SOS goes ahead of lower-priority apps. The simulated SOS gets the exact location, while the carmaker app still gets nothing. So the driver keeps their privacy and still gets help.
 
-Read as if pointing something out to one person. **Stay silent for about 2.5 s after "That's your car."** while the camera lifts.
+## 5 · Killing the guardian (06-beat-5-v2.mp3)
+Next, we test a failure: we kill the guardian. QNX alerts Telltale's supervisor, which restarts it in about fifty milliseconds, still in Unfollow. The driver's choice stays in place, even after a failure.
 
-> That's your car.
-> *(pause)*
-> This isn't your *phone*.
-> Your car can share its location through the carmaker's app.
-> Abusive partners have used that access to follow people.
-> Drivers may never *see* this.
-> Telltale shows the app.
-> *Unfollow* stops that sharing.
+## 6 · Turning sharing back on (07-beat-6.mp3)
+Turning sharing back on is harder on purpose. A request from the dashboard, user 200, is refused. Only the control inside the car, user 205, can confirm it. Next, the proof.
 
-### Beat 1 · 0:20–0:37 (max 17 s)
-*On screen: QNX console with the running processes, then the Telltale screen.*
+## 7 · The proof (08-beat-7-v2.mp3)
+Telltale keeps a signed record of what it shares. We change one byte in a copy of that record, and the checker finds the exact record that changed. The real record is untouched. So the record can be trusted.
 
-> *It* runs live on *QNX 8.0*, in QEMU, as separate processes. Its *guardian* decides which clients get location, through QNX device paths.
-> The sensor inputs here are *simulated*.
+## 8 · AI (09-beat-8-v2.mp3)
+Telltale also uses AI to write the driver a simple summary of who got their location, and when. QNX fills in every number from the signed record, and only approved wording is shown.
 
-### Beat 2 · 0:37–0:48 (max 11 s)
-*On screen: Discovery findings, then the QNX X-ray blocking the unknown port device.*
-
-> First, discovery. Telltale flags a simulated tag and a port dongle asking for location.
-> QNX reports each caller's *user ID*, so we *block* that dongle.
-
-### Beat 3 · 0:48–1:11 (max 23 s)
-*On screen: Unfollow is switched on; the X-ray shows the refused connection and retries.*
-
-> Now, *Unfollow*. It cuts off the demo cloud.
-> Navigation stays exact; the insurer gets speed only. Since Unfollow began, *zero* locations have been sent to the demo cloud.
-> Even the connection the cloud already had open is *refused*, and when the demo client retries, the guardian keeps refusing.
-
-### Beat 4 · 1:11–1:33 (max 22 s)
-*On screen: Crash pulse; the SOS lane turns red; the cloud stays cut off.*
-
-> But what about a *crash*?
-> The crash process sends a *high-priority* QNX pulse, and the guardian gives the simulated SOS client the exact fix. The timings on screen come from QEMU, so they're labelled *emulated*.
-> And the demo cloud? It *stays* cut off.
-
-### Beat 5 · 1:33–1:49 (max 16 s)
-*On screen: the guardian is killed and restarts, still in Unfollow.*
-
-> Next, we *kill the guardian itself*.
-> Telltale's supervisor gets a QNX death notification and restarts it. The guardian reloads its saved mode, checks the signed log, and comes back *still in Unfollow*.
-
-### Beat 6 · 1:49–2:05 (max 16 s)
-*On screen: Sharing is requested and held; the app's user is refused; the in-car control confirms.*
-
-> Turning sharing back on is different. The request is *held*.
-> The dashboard's identity, user 200, is *refused*. The in-car control, user 205, confirms it.
-
-### Beat 7 · 2:05–2:24 (max 19 s)
-*On screen: Verify chain; then the tamper test on a copy.*
-
-> Telltale *signs* its disclosure records and mode changes. Here, the live chain verifies.
-> Now we edit one byte in a *copy* of the log, and the verifier points to the *exact* entry. The live log is untouched.
-
-### Beat 8 · 2:24–2:39 (max 15 s)
-*On screen: the AI referee rejects a bad AI answer.*
-
-> QNX *rejects* our bad test answer. A *real* Gemini answer passes.
-> QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
-
-(Read the last sentence exactly as written. It is the approved claim.)
-
-### Beat 9 · 2:39–2:45 (max 6 s)
-*On screen: the Unfollow proof, then the end card.*
-
-> Telltale: location privacy you can *check*, built on QNX. Open source, MIT licensed.
+## 9 · Close (10-beat-9.mp3)
+So with Telltale, the driver can see who is tracking the car, stop it, and check the record. Telltale: location privacy you can check, built on QNX. Open source, MIT licensed.

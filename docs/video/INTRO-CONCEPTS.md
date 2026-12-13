@@ -1,6 +1,6 @@
 # Telltale · Opening film decision
 
-**Make The Other Side of the Bridge (local review file `frames-v4/concept-bridge.png`, not included in the repo).** “That’s your car.” The camera lifts. The bridge you’re crossing fits on a phone beside a cup of coffee. “This isn’t your phone.” At six seconds the car becomes one map pin. At fourteen the bridge under it (local review file `frames-v4/concept-bridge-match.png`, not included in the repo) becomes the amber line under Exact location in the real dashboard (local review file `frames-v4/check-live-first.png`, not included in the repo). Now the audience knows which connection to watch when Unfollow is tested. The shadow (local review file `frames-v4/concept-shadow.png`, not included in the repo) has the strongest silhouette. The receipt (local review file `frames-v4/concept-receipt.png`, not included in the repo) has the closest tie to the signed log. All four reviewers chose the bridge after challenge, **9.14/10**, because it shows the car and another person’s access in the same shot.
+**Make [The Other Side of the Bridge](../../../../../Desktop/telltale-out/frames-v4/concept-bridge.png).** “That’s your car.” The camera lifts. The bridge you’re crossing fits on a phone beside a cup of coffee. “This isn’t your phone.” At six seconds the car becomes one map pin. At fourteen the [bridge under it](../../../../../Desktop/telltale-out/frames-v4/concept-bridge-match.png) becomes the amber line under [Exact location in the real dashboard](../../../../../Desktop/telltale-out/frames-v4/check-live-first.png). Now the audience knows which connection to watch when Unfollow is tested. The [shadow](../../../../../Desktop/telltale-out/frames-v4/concept-shadow.png) has the strongest silhouette. The [receipt](../../../../../Desktop/telltale-out/frames-v4/concept-receipt.png) has the closest tie to the signed log. All four reviewers chose the bridge after challenge, **9.14/10**, because it shows the car and another person’s access in the same shot.
 
 ## How to read the boards
 
@@ -15,7 +15,7 @@ These are proposals for the opening 20 seconds of [v4](EDIT-v4-NOTES.md). The fi
 
 **Logline.** A driver crosses a bridge and we discover whose view of the journey we’ve been watching.
 
-**Aha at 4.20 s (local review file `frames-v4/concept-bridge.png`, not included in the repo)** · The bridge your car is crossing stands on someone else’s phone.
+**[Aha at 4.20 s](../../../../../Desktop/telltale-out/frames-v4/concept-bridge.png)** · The bridge your car is crossing stands on someone else’s phone.
 
 Start so low the parapet hides the limits of the world. Keep the car near centre throughout a 52 mm crane back. At the stop, the near edge of the phone cuts diagonally across the lower third. Two machined keys catch light. The bridge, white car, open amber pin and roof ring sit on one axis above `Carmaker app`. A soft cup and saucer at upper right put the phone in a kitchen. Leave the owner of the phone out of frame. The ordinary setting is what makes the shot uncomfortable.
 
@@ -25,7 +25,7 @@ Start so low the parapet hides the limits of the world. Keep the car near centre
 | 1.80–4.20 | Rise and pull back on the same lens. Follow the roof in screen space. The river ends at glass. A side key, the complete bezel and the table enter in that order. The pin appears over the roof ring as the scale becomes clear. | *Silence* |
 | 4.20–6.00 | Camera fully settled. Hold the entire handset for 45 frames. Let the car creep forward beneath the pin. `Carmaker app` is on the glass. | This isn’t your phone. |
 | 6.00–10.00 | Cut on the crossing to a straight-down, flat map on that handset. Replace the entire model with a single updated position. The river and crossing preserve the geography. `Carmaker app` stays. | Your car can share its location through the carmaker’s app. |
-| 10.00–14.00 | Hold the map (local review file `frames-v4/concept-bridge-match.png`, not included in the repo). One amber pin over the short amber span. No video feed, trail, second marker or watcher. | Abusive partners have used that access to follow people. |
+| 10.00–14.00 | [Hold the map](../../../../../Desktop/telltale-out/frames-v4/concept-bridge-match.png). One amber pin over the short amber span. No video feed, trail, second marker or watcher. | Abusive partners have used that access to follow people. |
 | 14.00–16.40 | Cut on the span to the underline of `Exact location` in the real `Carmaker app` tile, in the illustrated bezel. Above it, `Who gets your location?` | Drivers may never see this. |
 | 16.40–18.00 | Hold the recorded tiles. Replace the question with `Telltale · QNX 8.0 prototype · Simulated inputs`. | Telltale shows the app. |
 | 18.00–20.00 | Keep that title. A fine editorial outline draws the eye to `Unfollow / Cut off the carmaker app`, then clears. No click. Cut away the bezel at 20.00. | Unfollow stops that sharing. |
@@ -38,7 +38,7 @@ Start so low the parapet hides the limits of the world. Keep the car near centre
 >
 > Drivers may never see this. Telltale shows the app. Unfollow stops that sharing.
 
-**The match.** In the second render, the bridge crosses x713–955 at y576. The pixels of the captured amber rule there span x714–955. Cut straight across that one-pixel difference. Keep the source tiles at 1× and the selector in place through frame 499 and the first live frame (local review file `frames-v4/check-live-first.png`, not included in the repo) at 500. Beat 3 refuses even the connection the demo cloud already had open, then its retries. Beat 9 returns to the same tile marked `Cut off` and zero locations sent to the carmaker cloud in the displayed window. Use that six-second proof as the bookend. No illustrated return, and no suggestion that earlier data disappears.
+**The match.** In the second render, the bridge crosses x713–955 at y576. The pixels of the captured amber rule there span x714–955. Cut straight across that one-pixel difference. Keep the source tiles at 1× and the selector in place through frame 499 and the [first live frame](../../../../../Desktop/telltale-out/frames-v4/check-live-first.png) at 500. Beat 3 refuses even the connection the demo cloud already had open, then its retries. Beat 9 returns to the same tile marked `Cut off` and zero locations sent to the carmaker cloud in the displayed window. Use that six-second proof as the bookend. No illustrated return, and no suggestion that earlier data disappears.
 
 **Look and build.** Walnut under cool sapphire glass, satin metal, teal water, porcelain bodywork and one apricot marker. Warm backlight on the arch, broad cool key on the paint, blue edge on the chamfer. Focus on the roof and bridge, with enough depth for the label. Ease the crane into its stop, leave the wheels turning and keep the type free of motion blur. In Blender EEVEE, budget **91 render seconds per moving second** for the model and **53** for the map at the still settings.
 
@@ -48,7 +48,7 @@ Start so low the parapet hides the limits of the world. Keep the car near centre
 
 **Logline.** A driver has the road to themselves until the light gives away a second kind of following.
 
-**Aha at 4.60 s (local review file `frames-v4/concept-shadow.png`, not included in the repo)** · The only car on an empty road casts the shadow of a giant map pin.
+**[Aha at 4.60 s](../../../../../Desktop/telltale-out/frames-v4/concept-shadow.png)** · The only car on an empty road casts the shadow of a giant map pin.
 
 Keep a 53 mm lens just off profile, the moving hatch low on the right and half the frame behind it empty. A warm pool on the wall has room for a shadow much taller than the car. As the next lamp takes over, the dark shape points back to the rear of the hatch. Its open centre stays lit. The viewer has already seen what an ordinary shadow looks like in this exact framing.
 
@@ -72,7 +72,7 @@ Keep a 53 mm lens just off profile, the moving hatch low on the right and half t
 
 **Logline.** A strip of roadway curls up behind a moving car and hands the driver a record of what just left it.
 
-**Aha at 4.50 s (local review file `frames-v4/concept-receipt.png`, not included in the repo)** · The road rolls up into a receipt for your location.
+**[Aha at 4.50 s](../../../../../Desktop/telltale-out/frames-v4/concept-receipt.png)** · The road rolls up into a receipt for your location.
 
 Look down the strip from the front quarter at 48 mm. The hatch drives towards the lower right. Behind it, the asphalt turns to paper and curls into the upper left. Broken lane paint becomes the dashed rule on the slip. A raking light catches the torn edge. Keep both the bend and the type in focus so the viewer can trace the road into the paper in a single glance.
 
