@@ -5,6 +5,9 @@
   "license": "MIT",
   "type": "module",
   "description": "Telltale in-vehicle privacy dashboard and §4 mock server",
+  "engines": {
+    "node": ">=24 <26"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

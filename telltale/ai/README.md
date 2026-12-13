@@ -4,7 +4,7 @@ This optional Mac-side service polls QNX for facts and sends typed counts to an 
 
 ## Setup
 
-Use Node.js 22+ and run `npm ci` and `npm run build` in `telltale/ai`. The default provider is the Google Gemini API. The optional Claude provider uses Anthropic's Messages API.
+Use Node.js 24 and run `npm ci` and `npm run build` in `telltale/ai`. The default provider is the Google Gemini API. The optional Claude provider uses Anthropic's Messages API.
 
 | Setting | Default | Purpose |
 |---|---|---|
