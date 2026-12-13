@@ -1,7 +1,7 @@
 /*
  * hello.c - your first QNX program. Edit it, then run:
  *
- *     tools/qnx-run.sh playground/hello.c
+ *     tools/qnx-run.sh archive/playground/hello.c
  *
  * It shows three things that are QNX-specific:
  *   1. which OS it is running on (uname)

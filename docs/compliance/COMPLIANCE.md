@@ -20,7 +20,7 @@ Legend: ✅ satisfied (with evidence) · 🟡 in progress · ⏳ due later · �
 
 | # | Requirement | Status | Evidence / action |
 |---|---|---|---|
-| B1 | Working software that runs on QNX 8.0 (QEMU allowed) | 🟡 | `telltale/qnx/` runs on QNX 8.0 aarch64le in QEMU; target B test runs recorded in `telltale/qnx/test/R4_RESULTS.md` and `telltale/qnx/test/logs/r4fix/10-run_ai.log` (early spike in `playground/telltale/RESULTS.md`); final release/recording-target check pending |
+| B1 | Working software that runs on QNX 8.0 (QEMU allowed) | 🟡 | `telltale/qnx/` runs on QNX 8.0 aarch64le in QEMU; target B test runs recorded in `telltale/qnx/test/R4_RESULTS.md` and `telltale/qnx/test/logs/r4fix/10-run_ai.log` (early spike in `archive/playground/telltale/RESULTS.md`); final release/recording-target check pending |
 | B2 | Category: **Automotive & Mobility** (software-defined vehicle) | ✅ | Decided Dec 4 |
 | B3 | Installs and runs consistently, and **functions as depicted** in the video and text | ⏳ | Final QA rehearsal from a clean clone on Dec 12; video recorded only from the real build |
 | B4 | New work created Nov 2 – Dec 15, 2026 | ✅ | This repository's Git history shows commits dated Dec 2–8, 2026 within the submission window (the official rules also permit significant in-window updates to older projects) |

@@ -1,4 +1,5 @@
 #include "ledger.h"
+#include "sha256.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -8,9 +9,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-
-void hmac_sha256(const uint8_t *key, size_t keylen, const uint8_t *msg,
-                 size_t msglen, uint8_t out[32]);
 
 enum { RECORD_MAX = 256 };
 

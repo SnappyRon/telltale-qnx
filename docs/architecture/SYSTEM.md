@@ -175,7 +175,7 @@ flowchart TB
   telltale_h["include/telltale.h<br/>(uids, prios, msg types, paths)"] --> all["every C program"]
   ipc["ipc.c"] --> locd & tt_super & crashd & gnss_sim & obd_gw & tt_httpd
   events["events.c"] --> locd & tt_super & obd_gw & ble_sim
-  ledger["ledger.c + qnx_core/src/sha256.c (legacy tree!)"] --> locd & tt_super & ttctl
+  ledger["ledger.c + sha256.c"] --> locd & tt_super & ttctl
   locd -->|"/dev/location*"| tt_httpd & clients
   obd_gw -->|"/dev/obd"| tt_httpd & obd_sim
   ble_sim -->|"/dev/ble"| tt_httpd

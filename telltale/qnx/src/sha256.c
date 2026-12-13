@@ -1,9 +1,9 @@
 /*
- * Small self-contained SHA-256 and HMAC-SHA256 (FIPS 180-4, RFC 2104), so the
- * cockpit has no dependency on libraries that may be missing from a target image.
+ * Small self-contained SHA-256 and HMAC-SHA256 (FIPS 180-4, RFC 2104), so
+ * Telltale has no dependency on libraries that may be missing from a target image.
  */
 #include <string.h>
-#include "cockpit.h"
+#include "sha256.h"
 
 typedef struct { uint32_t h[8]; uint64_t len; uint8_t buf[64]; size_t used; } sha256_ctx;
 

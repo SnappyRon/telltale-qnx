@@ -1,4 +1,6 @@
-# Project: Self-Healing Digital Cockpit on QNX 8.0
+# Project: Telltale (car location privacy on QNX 8.0)
+
+> Development notes for AI coding agents, not user documentation. For the project, see README.md.
 
 Entry for the QNX Global Hackathon 2026 (Devpost), category **Automotive & Mobility**.
 Deadline: Dec 15, 2026, 2:00 PM ET. Setup notes are in `SETUP.md`.

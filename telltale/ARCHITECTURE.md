@@ -5,7 +5,7 @@
 **Tagline:** "The warning light your car never had: see who's tracking your car, cut them off, and get proof it's really off, while your SOS keeps working."
 
 - **Product brief:** `docs/strategy/telltale-brief.md`
-- **Proven spike:** `playground/telltale/` (see RESULTS.md) and `playground/actiondir/` (revocation, identity)
+- **Proven spike:** `archive/playground/telltale/` (see RESULTS.md) and `archive/playground/actiondir/` (revocation, identity)
 
 ## 1. Runtime picture
 
@@ -44,7 +44,7 @@ Rules that apply everywhere:
 
 | Process | Uid | Priority | Responsibility |
 |---|---|---|---|
-| `tt_super` | root | FIFO 30 | Spawns all processes and restarts them on death (reuse `qnx_core/src/supervisor.c` ideas). After restarting `locd`, the policy is **fail-closed**: `locd` reloads the persisted mode from `/data/telltale/state` before serving anyone, and SOS works immediately |
+| `tt_super` | root | FIFO 30 | Spawns all processes and restarts them on death (reuse `archive/legacy-cockpit/src/supervisor.c` ideas). After restarting `locd`, the policy is **fail-closed**: `locd` reloads the persisted mode from `/data/telltale/state` before serving anyone, and SOS works immediately |
 | `locd` | root (drops abilities after attach) | FIFO 25 | Location guardian (from the spike). Per-uid precision policy, generation revocation, signed hash-chained ledger persisted to `/data/telltale/ledger.log`. **Crash release arrives as a pulse** from `crashd` on a FIFO-40 channel; measure the pulse-to-SOS-release latency with `ClockCycles()` |
 | `gnss_sim` | 250 | FIFO 20 | Replays a fixed route (Sydney loop) at 1 Hz into `locd` through MsgSend. Trips: ignition on/off markers in the route data |
 | `nav`, `cloud`, `insurer`, `sos` | 210, 220, 230, 240 | nav/cloud/insurer OTHER; sos FIFO 35 | Poll `/dev/location` at 1 Hz. `cloud` has a `--noncompliant` mode that keeps retrying after being cut off. `sos` acts on release |

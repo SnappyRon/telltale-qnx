@@ -103,7 +103,7 @@ Audited all 10 source files (`locd.c`, `ledger.c`, `tt_super.c`, `clients.c`, `c
    - `tt_ms()` returns `int64_t` (`-1` on failure, checked at every call site). Monotonic deadlines (`sos_deadline`, `expires_ms`, `restart_ms`, `detected_ms`) use `int64_t` on `CLOCK_MONOTONIC`. `ClockCycles()` delta checks `end >= start && end - start <= INT64_MAX` before casting (`src/locd.c:453`).
 4. **No secrets, PII, binaries, or unattributed third-party code:**
    - `/data/telltale/key` is generated at first boot on target from `/dev/urandom` (`0600`, root-owned) and never exists in the repo.
-   - `qnx_core/src/sha256.c` is repo-original FIPS 180-4 / RFC 2104 C code under the root MIT `LICENSE`; zero external C dependencies.
+   - `telltale/qnx/src/sha256.c` is repo-original FIPS 180-4 / RFC 2104 C code under the root MIT `LICENSE`; zero external C dependencies.
    - Synthetic central-Sydney loop waypoints in `src/gnss_sim.c`; no real user addresses or PII.
 
 ---

@@ -123,4 +123,4 @@ To keep this inventory accurate to the code on this branch:
 - **`slog2_register()`**: Not used (`locd.c` uses `slogf()` from `<sys/slog.h>` for confirmation prompts and outcomes; other daemons log to `stderr` or append-only log files).
 - **`devctl()`**: Not used; custom control operations use `_IO_MSG` (`locd.c:msg_device`, `clients.c:report_sos_e2e`) and text writes to `/dev/location-ctl`, `/dev/location-confirm`, `/dev/obd`, and `/dev/detect-verify`.
 - **`pthread_setschedparam()`**: Not called directly; thread priorities are set via `pthread_attr_setsched*()` at creation and process priorities via `sched_setscheduler()`.
-- **HMAC-SHA256 receipt signing (`telltale/qnx/src/ledger.c`)**: Implemented in plain C (linked with `qnx_core/src/sha256.c`), not a QNX OS API, so it is omitted from the QNX API tables above.
+- **HMAC-SHA256 receipt signing (`telltale/qnx/src/ledger.c`)**: Implemented in plain C (linked with `telltale/qnx/src/sha256.c`), not a QNX OS API, so it is omitted from the QNX API tables above.

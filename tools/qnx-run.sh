@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Compile one C file for QNX, copy it into the running QNX VM, and run it there.
 #
-#   tools/qnx-run.sh playground/hello.c            # build + run
-#   tools/qnx-run.sh playground/hello.c arg1 arg2  # pass arguments
+#   tools/qnx-run.sh archive/playground/hello.c            # build + run
+#   tools/qnx-run.sh archive/playground/hello.c arg1 arg2  # pass arguments
 #
 # Like `flutter run` for a single file: the output you see comes from QNX.
 # Needs: Docker Desktop running, and QNX booted (tools/qemu/run.sh).
@@ -18,7 +18,7 @@ OUT_DIR="$(dirname "$SRC_ABS")/build"
 mkdir -p "$OUT_DIR"
 
 echo "== 1/3 Compiling $SRC for QNX 8.0 (aarch64le)"
-(cd "$ROOT" && tools/qnx-docker.sh "qcc -Vgcc_ntoaarch64le -Wall -O2 -I'$ROOT/qnx_core/include' \
+(cd "$ROOT" && tools/qnx-docker.sh "qcc -Vgcc_ntoaarch64le -Wall -O2 -I'$ROOT/archive/legacy-cockpit/include' \
    -o '$OUT_DIR/$NAME' '$SRC_ABS' -lm -lsocket")
 
 echo "== 2/3 Copying to QNX:/data/playground/$NAME"

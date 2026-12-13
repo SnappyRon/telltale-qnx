@@ -14,9 +14,6 @@ $(BUILD):
 $(BUILD)/%.o: src/%.c include/telltale.h | $(BUILD)
 	$(CC) $(TARGET) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
 
-$(BUILD)/sha256.o: ../../qnx_core/src/sha256.c ../../qnx_core/include/cockpit.h | $(BUILD)
-	$(CC) $(TARGET) $(CPPFLAGS) -I../../qnx_core/include $(CFLAGS) -c $< -o $@
-
 $(BUILD)/locd: $(addprefix $(BUILD)/,locd.o common.o ipc.o events.o ledger.o sha256.o)
 $(BUILD)/gnss_sim: $(addprefix $(BUILD)/,gnss_sim.o common.o ipc.o)
 $(BUILD)/tt_client: $(addprefix $(BUILD)/,clients.o common.o)

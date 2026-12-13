@@ -1,10 +1,11 @@
 # Build the QNX cockpit core for QNX 8.0 aarch64le.
 # Run inside the licensed build container (from the repo root):
-#   tools/qnx-docker.sh 'make -C qnx_core'
+#   tools/qnx-docker.sh 'make -C archive/legacy-cockpit'
+# Archived. sha256.c now lives in telltale/qnx/src and is shared from there.
 CC      := qcc -Vgcc_ntoaarch64le
-CFLAGS  := -O2 -g -Wall -Wextra -std=gnu17 -Iinclude
+CFLAGS  := -O2 -g -Wall -Wextra -std=gnu17 -Iinclude -I../../telltale/qnx/include
 OUT     := build/aarch64le
-COMMON  := src/common.c src/sha256.c
+COMMON  := src/common.c ../../telltale/qnx/src/sha256.c
 HDRS    := include/cockpit.h
 BINS    := $(OUT)/cockpit_supervisor $(OUT)/vehicle_hub $(OUT)/sensor $(OUT)/rogue_ecu
 
