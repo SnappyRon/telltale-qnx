@@ -8,9 +8,9 @@ Connected-car location access can be misused to follow someone. Telltale is a QN
 
 **Demo video:** `<VIDEO_URL>` · **Evidence:** [docs/evidence/PUBLIC-EVIDENCE.md](docs/evidence/PUBLIC-EVIDENCE.md) · **QNX version:** QNX Neutrino 8.0 (QNX SDP 8.0, QNX Everywhere non-commercial license) · **Target:** QEMU `aarch64le` (`qemu-system-aarch64`, TCG software emulation) via `mkqnximage` · **Toolchain:** `qcc -Vgcc_ntoaarch64le` inside the `qsc-linux` Linux Docker container (see [SETUP.md](SETUP.md))
 
-![Telltale dashboard in Sharing mode with simulated data](telltale/web/screenshots/01-sharing.png)
+![Telltale dashboard in Sharing mode, served live from QNX 8.0](telltale/web/screenshots/live-qnx-sharing.png)
 
-*Screen view with mock data.*
+*Captured from the dashboard served by QNX 8.0 in QEMU (`LIVE · QNX` badge, top right); sensor inputs are simulated.*
 
 ## Try it in 2 minutes (no QNX needed)
 
@@ -161,6 +161,9 @@ The full inventory of QNX-specific interfaces and the POSIX support calls, with 
 - **Simulated Emergency SOS**: Crash-triggered SOS delivery is a local simulated client (`tt_client sos`) receiving the fix over QNX IPC inside the QEMU target, not an external cellular eCall dispatch.
 - **Emulated QEMU timings**: Crash-to-SOS and guardian recovery timings are emulated in QEMU with TCG and vary by run. The [target C freeze restart](docs/evidence/PUBLIC-EVIDENCE.md#guardian-restart-trace) is one measured example.
 - **Prototype scope:** Telltale is for demonstration and evaluation in QEMU.
+- **Location path in a real vehicle:** this prototype decides access per caller, using the user ID QNX reports for each client of `/dev/location`. In a production vehicle the GNSS source itself would also have to be reachable only by `locd` (for example through QNX security policies or path-space restrictions), so that every consumer, including a telematics unit, reads through `/dev/location`. That restriction is not part of this prototype.
+- **Demo controls:** the dashboard's fault-injection buttons (crash signal, kill the guardian, tamper test on a copy of the log) exist to run the demo; they are not meant for a production build.
+- **Demo video audio:** the narration uses the entrant's own voice; the sound design was synthesised in code. No third-party music is used.
 - **Bounded AI wording**: QNX referees candidate AI wording. The optional host explainer uses the Google Gemini API with `gemini-3.5-flash-lite` by default. Only counts and fixed labels are sent. Free-tier prompts may be used by the provider. QNX supplies every number; the AI's wording must pass a fixed vocabulary check on QNX before it is shown.
 
 AI-assisted development: Telltale was built with AI coding agents (Claude, Codex, Gemini) working under the entrant's direction. The entrant chose the problem and product direction, approved the scope and key decisions, set up and ran the QNX 8.0 targets, reviewed the results, and the demo narration uses the entrant's own voice. The video's 3D opening was rendered procedurally in Blender by an AI agent; it is labelled as an illustration. AI agents wrote most of the code, tests and documentation. The technical claims are backed by on-target tests whose raw logs are committed in this repo.
