@@ -6,7 +6,7 @@ Connected-car location access can be misused to follow someone. Telltale is a QN
 
 **Why QNX.** Location, OBD-II and Bluetooth data are served through `/dev/*` resource managers that decide per caller, using the user ID supplied by the QNX kernel. Each service is a separate process under a supervisor that receives QNX process-death pulses and restarts crashed children. The crash-to-SOS path runs at a higher `SCHED_FIFO` priority than routine work. In the emulated QEMU SOS study, the worst crash-to-in-memory release time was **86 µs** with one FIFO-34 busy loop, and in the emulated target C freeze run, guardian restart times ranged from **32 to 141 ms** across 40 trials (see [Why a real-time OS](#why-a-real-time-os)).
 
-**Demo video:** `<VIDEO_URL>` · **Evidence:** [docs/evidence/PUBLIC-EVIDENCE.md](docs/evidence/PUBLIC-EVIDENCE.md) · **QNX version:** QNX Neutrino 8.0 (QNX SDP 8.0, QNX Everywhere non-commercial license) · **Target:** QEMU `aarch64le` (`qemu-system-aarch64`, TCG software emulation) via `mkqnximage` · **Toolchain:** `qcc -Vgcc_ntoaarch64le` inside the `qsc-linux` Linux Docker container (see [SETUP.md](SETUP.md))
+**Demo video:** [youtu.be/5wTmfV5eI_c](https://youtu.be/5wTmfV5eI_c) · **Evidence:** [docs/evidence/PUBLIC-EVIDENCE.md](docs/evidence/PUBLIC-EVIDENCE.md) · **QNX version:** QNX Neutrino 8.0 (QNX SDP 8.0, QNX Everywhere non-commercial license) · **Target:** QEMU `aarch64le` (`qemu-system-aarch64`, TCG software emulation) via `mkqnximage` · **Toolchain:** `qcc -Vgcc_ntoaarch64le` inside the `qsc-linux` Linux Docker container (see [SETUP.md](SETUP.md))
 
 ![Telltale dashboard in Sharing mode, served live from QNX 8.0](telltale/web/screenshots/live-qnx-sharing.png)
 
