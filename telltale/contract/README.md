@@ -1,105 +1,48 @@
-# Contract Validation Results
+# Telltale HTTP and SSE contract
 
-**Run:** 2026-12-05T14:48:38.292Z
+These JSON Schemas describe the browser-facing API that `tt_httpd` serves on QNX and that the local mock (`telltale/web/mock/server.ts`) imitates. The prose version of the API is section 4 of [`telltale/ARCHITECTURE.md`](../ARCHITECTURE.md).
 
-## Summary
+## HTTP responses and requests
 
-- **Passed:** 21
-- **Failed:** 0
+| Schema | Covers |
+| --- | --- |
+| `state.schema.json` | `GET /api/state`: mode, data source, flows, guardian, OBD, BLE, proof and pending-request fields |
+| `ledger.schema.json` | `GET /api/ledger`: signed receipt entries |
+| `ledger-verify.schema.json` | `GET /api/ledger/verify`: chain check result (`ok`, `entries`, `bad_entry`) |
+| `history.schema.json` | `GET /api/history`: the synthetic access-history records |
+| `facts.schema.json` | `GET /api/facts`: structured facts from the pattern detector |
+| `insights.schema.json` | `GET /api/insights`: accepted insights |
+| `insight-request.schema.json` | `POST /api/insights` request body |
+| `insight-response.schema.json` | `POST /api/insights` response: 200 accepted or 422 rejected |
+| `control-request.schema.json` | `POST /api/control` request body (`action`) |
+| `control-response.schema.json` | `POST /api/control` response |
 
-## Details
+## Server-sent events (`GET /api/events`)
 
-### ✅ PASS GET /api/state
+| Schema | Event |
+| --- | --- |
+| `mode.schema.json` | `mode`: the privacy mode changed |
+| `mode_request.schema.json` | `mode_request`: a privacy-loosening request was held, committed, expired or cancelled |
+| `disclosure.schema.json` | `disclosure`: a client received data at a stated precision (`exact`, `city`, `speed`, `none`) |
+| `refusal.schema.json` | `refusal`: a client was refused |
+| `crash.schema.json` | `crash`: a crash signal and the SOS latency fields |
+| `guardian_restart.schema.json` | `guardian_restart`: the guardian was restarted (new PID, downtime, restored mode) |
+| `ledger_verify.schema.json` | `ledger_verify`: a chain check result |
+| `obd.schema.json` | `obd`: an OBD-II port query |
+| `obd_request.schema.json` | `obd_request`: an OBD unblock held for in-car confirmation |
+| `ble.schema.json` | `ble`: a Bluetooth tag sighting |
+| `fact.schema.json` | `fact`: a new structured fact |
+| `insight.schema.json` | `insight`: a new accepted insight |
 
-All validations passed.
+## Running the check
 
-### ✅ PASS GET /api/ledger
+From `telltale/web` (Node.js 24):
 
-All validations passed.
+```bash
+npm ci
+npm run contract
+```
 
-### ✅ PASS GET /api/ledger/verify
+This starts the mock on port 9195, calls every endpoint, samples the event stream, validates each response against these schemas, and prints a pass/fail summary. It exits non-zero on any failure. It does not write any files unless you set `CONTRACT_WRITE=1`, which also saves the summary to `telltale/contract/RESULTS.md`.
 
-All validations passed.
-
-### ✅ PASS GET /api/history
-
-All validations passed.
-
-### ✅ PASS GET /api/facts
-
-All validations passed.
-
-### ✅ PASS GET /api/insights
-
-All validations passed.
-
-### ✅ PASS POST /api/insights (accepted)
-
-All validations passed.
-
-### ✅ PASS POST /api/insights (rejected)
-
-All validations passed.
-
-### ✅ PASS POST /api/control (unfollow_on)
-
-All validations passed.
-
-### ✅ PASS POST /api/control (unfollow_off)
-
-All validations passed.
-
-### ✅ PASS POST /api/control (cancel_request)
-
-All validations passed.
-
-### ✅ PASS POST /api/control (unfollow_discreet)
-
-All validations passed.
-
-### ✅ PASS POST /api/control (cancel_request)
-
-All validations passed.
-
-### ✅ PASS POST /api/control (crash)
-
-All validations passed.
-
-### ✅ PASS POST /api/control (kill_guardian)
-
-All validations passed.
-
-### ✅ PASS POST /api/control (cloud_noncompliant_on)
-
-All validations passed.
-
-### ✅ PASS POST /api/control (obd_block)
-
-All validations passed.
-
-### ✅ PASS POST /api/control (obd_unblock)
-
-All validations passed.
-
-### ✅ PASS POST /api/control (tamper_demo)
-
-All validations passed.
-
-### ✅ PASS POST /api/control (reset_demo)
-
-All validations passed.
-
-### ✅ PASS SSE /api/events
-
-All validations passed.
-
-## Mock vs Contract Mismatches
-
-The following mismatches were identified between the mock server and the contract schemas:
-
-- **SSE `guardian_restart.mode_restored`**: Fixed in T-WEB-4 (R2) — mock now emits mode string (`"sharing"|"discreet"|"unfollow"`).
-- **SSE `disclosure` for navigation**: Fixed in T-WEB-4 (INTERFACES.md S2) — mock no longer emits `disclosure` SSE events for `navigation`.
-- **D6 pending loosening**: Added in T-WEB-4 — `state.pending`, `mode_request` SSE events (`held|committed|expired|cancelled`), and `cancel_request` control action.
-- **GET `/api/ledger` lease model**: Updated in T-WEB-4 (ADR-0006) — mock writes one receipt per off-car recipient per 30 s, plus `driver|mode`, `driver|mode-request`, and coalesced `guardian|refused|cloud:<n>` summaries.
-- **SSE `crash`**: Contract allows optional `latency_us` and `e2e_latency_us`; mock includes placeholder mock values (38, 112).
-- **POST `/api/control` request**: Contract defines 11 actions (including `cancel_request`); mock also accepts internal test helper `discover_demo`.
+`CONTRACT_URL=http://127.0.0.1:<port>` validates a running QNX target instead of the mock (loopback addresses only; read-only unless `CONTRACT_ALLOW_POST=1`).

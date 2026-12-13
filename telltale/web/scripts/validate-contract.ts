@@ -765,9 +765,10 @@ async function main() {
     }
     console.log(`\nTotal: ${passed} passed, ${failed} failed`);
 
-    // Write results to README.md when validating standalone mock (default)
-    if (!externalUrl && process.env.CONTRACT_NO_README !== '1') {
-      await writeReadme(results);
+    // Results go to stdout. Set CONTRACT_WRITE=1 to also write them to
+    // telltale/contract/RESULTS.md (standalone mock runs only).
+    if (!externalUrl && process.env.CONTRACT_WRITE === '1' && process.env.CONTRACT_NO_README !== '1') {
+      await writeResults(results);
     }
 
     if (failed > 0) {
@@ -781,8 +782,8 @@ async function main() {
   }
 }
 
-async function writeReadme(results: Array<{ endpoint: string; passed: boolean; errors: ValidationError[] }>) {
-  const readmePath = path.resolve(CONTRACT_DIR, 'README.md');
+async function writeResults(results: Array<{ endpoint: string; passed: boolean; errors: ValidationError[] }>) {
+  const resultsPath = path.resolve(CONTRACT_DIR, 'RESULTS.md');
   const timestamp = new Date().toISOString();
 
   let content = `# Contract Validation Results\n\n`;
@@ -826,8 +827,8 @@ async function writeReadme(results: Array<{ endpoint: string; passed: boolean; e
     content += `- ${m}\n`;
   }
 
-  fs.writeFileSync(readmePath, content);
-  console.log(`\nResults written to ${readmePath}`);
+  fs.writeFileSync(resultsPath, content);
+  console.log(`\nResults written to ${resultsPath}`);
 }
 
 main().catch(err => {
